@@ -33,6 +33,8 @@ pub enum Kind {
     /// The windows of an app, shown on hover.
     Previews(String),
     Overflow,
+    /// The volume of the output and of each app.
+    Mixer,
     /// The name of an icon-only button.
     Tooltip(Tool),
 }
@@ -224,8 +226,14 @@ impl Coral {
 
     pub(super) fn build(&mut self, index: usize, kind: &Kind) -> Option<Built> {
         match kind {
+            Kind::Mixer => Some(Built {
+                content: Popup::placed(Vec::new(), crate::widgets::volume::mixer::SIZE),
+                actions: Vec::new(),
+                windows: Vec::new(),
+                passive: false,
+            }),
             Kind::Tooltip(Tool::Volume) => {
-                let output = self.volume.as_ref()?.output?;
+                let output = self.volume.as_ref()?.sound.output?;
                 // Wide enough for any level, so it can change in place.
                 let widest = "Volume 100%, muted";
                 let mut tip = self.tooltip(widest);

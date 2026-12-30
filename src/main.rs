@@ -138,8 +138,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )));
     let volume_qh = qh.clone();
     handle.insert_source(volume, move |event, _, coral| {
-        if let channel::Event::Msg(output) = event {
-            coral.volume_changed(&volume_qh, output);
+        if let channel::Event::Msg(sound) = event {
+            coral.volume_changed(&volume_qh, sound);
         }
     })?;
     WaylandSource::new(connection, queue).insert(handle)?;

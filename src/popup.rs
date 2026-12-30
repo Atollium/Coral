@@ -44,6 +44,7 @@ use crate::{
         theme::{self, Theme},
         Assets,
     },
+    widgets::volume::mixer::Mixer,
 };
 
 pub use content::{Action, Kind, Tool};
@@ -60,6 +61,8 @@ pub struct OpenPopup {
     /// One for each item of `content`.
     pub actions: Vec<Action>,
     pub kind: Kind,
+    /// Drawn in place of `content`.
+    pub mixer: Option<Mixer>,
     /// It takes the keyboard and closes on a click elsewhere.
     pub grabbed: bool,
     /// The windows a preview popup was built from.
@@ -94,19 +97,36 @@ impl OpenPopup {
         canvas.fill(0);
         let now = Instant::now();
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
-            self.content.paint(
-                &mut pixmap,
-                theme,
-                assets,
-                self.scale as u32,
-                now,
-                self.appear.value(now),
-                toward,
-            );
+            let appear = self.appear.value(now);
+            if let Some(mixer) = &mut self.mixer {
+                mixer.paint(
+                    &mut pixmap,
+                    theme,
+                    assets,
+                    self.scale as u32,
+                    now,
+                    appear,
+                    toward,
+                );
+            } else {
+                self.content.paint(
+                    &mut pixmap,
+                    theme,
+                    assets,
+                    self.scale as u32,
+                    now,
+                    appear,
+                    toward,
+                );
+            }
         }
 
         let surface = self.surface.wl_surface();
-        if !self.frame_pending && (self.appear.animating(now) || self.content.animating(now)) {
+        if !self.frame_pending
+            && (self.appear.animating(now)
+                || self.content.animating(now)
+                || self.mixer.as_ref().is_some_and(|m| m.animating(now)))
+        {
             surface.frame(qh, surface.clone());
             self.frame_pending = true;
         }
@@ -179,6 +199,7 @@ impl Coral {
         let area = match &kind {
             Kind::Menu(app) | Kind::Previews(app) => bar.taskbar.anchor(app),
             Kind::Overflow => bar.taskbar.more_area(),
+            Kind::Mixer => bar.tool_area(Tool::Volume),
             Kind::Tooltip(tool) => bar.tool_area(*tool),
         };
         let (parent, scale) = (bar.layer.wl_surface().clone(), bar.scale);
@@ -197,7 +218,14 @@ impl Coral {
         }
         surface.wl_surface().commit();
 
+        let top = self.edge == Anchor::TOP;
+        let mixer = self
+            .volume
+            .as_ref()
+            .filter(|_| kind == Kind::Mixer)
+            .map(|v| Mixer::new(&v.sound, top));
         let open = OpenPopup {
+            mixer,
             surface,
             parent,
             content: built.content,
@@ -274,6 +302,21 @@ impl Coral {
     pub fn draw_popup(&mut self, qh: &QueueHandle<Self>) {
         let toward = self.popup_toward();
         if let Some(open) = &mut self.popup {
+            // Only the visible panel takes the pointer.
+            if let Some(mixer) = &open.mixer {
+                if let Ok(region) = Region::new(&self.compositor) {
+                    let panel = mixer.panel(Instant::now());
+                    region.add(
+                        panel.x as i32,
+                        panel.y as i32,
+                        panel.width as i32,
+                        panel.height as i32,
+                    );
+                    open.surface
+                        .wl_surface()
+                        .set_input_region(Some(region.wl_region()));
+                }
+            }
             open.draw(qh, &mut self.pool, &self.theme, &mut self.assets, toward);
         }
     }

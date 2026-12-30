@@ -23,11 +23,9 @@ use crate::{
         apps,
         windows::{self, Click},
     },
-    ui::{popup::Key, state::Input},
+    ui::{motion, popup::Key, state::Input},
 };
 
-/// How long the pointer rests on a button before previews open.
-const HOVER_DELAY: Duration = Duration::from_millis(400);
 /// Time to cross from a button to its popup.
 const LEAVE_DELAY: Duration = Duration::from_millis(200);
 
@@ -154,13 +152,14 @@ impl Coral {
             Some(_) => {}
             None if self.popup.is_none() && self.overlay.is_none() => {
                 let bar = self.bars[index].layer.wl_surface().clone();
-                self.control.open_timer = self.after(HOVER_DELAY, qh, move |coral, qh| {
-                    coral.control.open_timer = None;
-                    let resting = coral.control.over.as_deref() == Some(&app);
-                    if let Some(index) = coral.bar_index(&bar).filter(|_| resting) {
-                        coral.open_popup(qh, index, Kind::Previews(app.clone()), None);
-                    }
-                });
+                self.control.open_timer =
+                    self.after(motion::TOOLTIP_DELAY, qh, move |coral, qh| {
+                        coral.control.open_timer = None;
+                        let resting = coral.control.over.as_deref() == Some(&app);
+                        if let Some(index) = coral.bar_index(&bar).filter(|_| resting) {
+                            coral.open_popup(qh, index, Kind::Previews(app.clone()), None);
+                        }
+                    });
             }
             None => {}
         }
@@ -184,7 +183,7 @@ impl Coral {
             return;
         };
         let bar = self.bars[index].layer.wl_surface().clone();
-        self.control.tip_timer = self.after(HOVER_DELAY, qh, move |coral, qh| {
+        self.control.tip_timer = self.after(motion::TOOLTIP_DELAY, qh, move |coral, qh| {
             coral.control.tip_timer = None;
             // A menu or the launcher is more wanted than a name.
             let free = coral.popup.is_none() && coral.overlay.is_none();
@@ -256,18 +255,36 @@ impl Coral {
 
         let (x, y) = event.position;
         if let PointerEventKind::Axis { vertical, .. } = event.kind {
+            // Wheels report steps; touchpads only report distance.
+            let notches = if vertical.value120 != 0 {
+                f64::from(vertical.value120) / 120.0
+            } else if vertical.discrete != 0 {
+                f64::from(vertical.discrete)
+            } else {
+                vertical.absolute / 15.0
+            };
+            let mixer = self
+                .popup
+                .as_ref()
+                .filter(|p| p.surface.wl_surface() == &event.surface)
+                .and_then(|p| p.mixer.as_ref());
+            if mixer.is_some() {
+                let steps = self.volume_steps(notches);
+                let change = self
+                    .popup
+                    .as_ref()
+                    .and_then(|p| p.mixer.as_ref())
+                    .filter(|_| steps != 0)
+                    .and_then(|m| m.scroll(steps));
+                if let Some(change) = change {
+                    self.apply_volume(qh, change);
+                }
+                return;
+            }
             let over_volume = self
                 .bar_index(&event.surface)
                 .is_some_and(|index| self.bars[index].tool_at(x, y) == Some(Tool::Volume));
             if over_volume {
-                // Wheels report steps; touchpads only report distance.
-                let notches = if vertical.value120 != 0 {
-                    f64::from(vertical.value120) / 120.0
-                } else if vertical.discrete != 0 {
-                    f64::from(vertical.discrete)
-                } else {
-                    vertical.absolute / 15.0
-                };
                 self.scroll_volume(qh, notches);
                 return;
             }
@@ -308,6 +325,16 @@ impl Coral {
         };
         if matches!(input, Input::Press) {
             self.control.popup_button = button;
+        }
+        if let Some(mixer) = &mut open.mixer {
+            let (redraw, change) = mixer.handle(input);
+            if let Some(change) = change {
+                self.apply_volume(qh, change);
+            }
+            if redraw {
+                self.draw_popup(qh);
+            }
+            return;
         }
         let response = open.content.handle(input);
         let chosen = response.chosen.map(|i| open.actions[i].clone());
@@ -394,6 +421,9 @@ impl Coral {
         match (input, button) {
             (Input::Press, _) => self.bar_press(qh, index, over.clone(), button, serial, (x, y)),
             (Input::Release, BTN_MIDDLE) => {
+                if tool == Some(Tool::Volume) {
+                    self.toggle_mute(qh);
+                }
                 if let Some(app) = self
                     .control
                     .middle
@@ -441,6 +471,7 @@ impl Coral {
         let on_more = bar.taskbar.more_area().is_some_and(|a| a.contains(x, y));
         let keep = self.popup.as_ref().is_some_and(|p| match &p.kind {
             Kind::Overflow => on_more,
+            Kind::Mixer => bar.tool_at(x, y) == Some(Tool::Volume),
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
             Kind::Menu(_) | Kind::Tooltip(_) => false,
         });
@@ -531,7 +562,11 @@ impl Coral {
             self.toggle_launcher(qh, index);
         }
         if volume.clicked {
-            self.toggle_mute(qh);
+            if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Mixer) {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Mixer, Some(serial));
+            }
         }
         if minimize.clicked {
             self.windows.minimize_all();
@@ -566,6 +601,13 @@ impl Coral {
     pub fn key(&mut self, qh: &QueueHandle<Self>, key: Key, serial: u32) {
         // A popup that has the keyboard gets the keys first.
         if let Some(open) = &mut self.popup {
+            if let Some(mixer) = open.mixer.as_mut().filter(|_| key != Key::Close) {
+                if let Some(change) = mixer.key(key) {
+                    self.apply_volume(qh, change);
+                }
+                self.draw_popup(qh);
+                return;
+            }
             if open.grabbed || self.control.keys.is_some() {
                 let response = open.content.key(key);
                 let chosen = response.chosen.map(|i| open.actions[i].clone());

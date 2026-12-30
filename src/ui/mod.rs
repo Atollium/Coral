@@ -9,6 +9,7 @@ pub mod list;
 pub mod motion;
 pub mod popup;
 pub mod search_panel;
+pub mod slider;
 pub mod state;
 pub mod tabs;
 pub mod text;
@@ -68,7 +69,7 @@ fn outline(x: f32, y: f32, width: f32, height: f32, r: f32) -> Option<Path> {
     path.finish()
 }
 
-fn border(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale: u32) {
+pub fn border(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale: u32) {
     let s = scale as f32;
     let half = s / 2.0;
     if let Some(path) = outline(
@@ -92,7 +93,7 @@ fn paint(color: u32) -> Paint<'static> {
     paint
 }
 
-fn fill_rounded(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale: u32) {
+pub fn fill_rounded(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale: u32) {
     if let Some(path) = rounded(area, radius, scale) {
         canvas.fill_path(
             &path,
@@ -105,7 +106,7 @@ fn fill_rounded(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, sca
 }
 
 /// A line between groups, across or down.
-fn divider(
+pub fn divider(
     canvas: &mut PixmapMut,
     x: u32,
     y: u32,

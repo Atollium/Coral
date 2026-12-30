@@ -10,6 +10,10 @@ pub const QUICK: Duration = Duration::from_millis(80);
 /// Apps opening and closing, and popups.
 pub const SLOW: Duration = Duration::from_millis(120);
 
+/// How long the pointer rests on something before its tooltip or previews
+/// open. Not an animation, so reducing motion keeps it.
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(400);
+
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
 /// Turns all animations off.

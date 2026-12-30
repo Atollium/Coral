@@ -1,11 +1,14 @@
-//! Output volume: scroll to change it, click to mute.
+//! Volume: scroll the speaker to change the output, click it for every app.
+
+pub mod mixer;
 
 use smithay_client_toolkit::reexports::client::QueueHandle;
 
+use self::mixer::Change;
 use crate::{
     app::Coral,
     popup::{Kind, Tool},
-    services::volume::{Control, Output},
+    services::volume::{Control, Level, Sound},
     ui::{
         button,
         button::Button,
@@ -19,8 +22,8 @@ const STEP: u32 = 5;
 
 pub struct Volume {
     control: Control,
-    /// None without a sound server or an output, which hides the button.
-    pub output: Option<Output>,
+    /// Without an output the button is hidden.
+    pub sound: Sound,
     /// Scrolling that does not add up to a step yet.
     scrolled: f64,
 }
@@ -29,13 +32,13 @@ impl Volume {
     pub fn new(control: Control) -> Self {
         Self {
             control,
-            output: None,
+            sound: Sound::default(),
             scrolled: 0.0,
         }
     }
 }
 
-fn symbol(output: Output) -> Icon {
+fn symbol(output: Level) -> Icon {
     match output.percent() {
         _ if output.muted => Icon::VolumeMuted,
         0 => Icon::VolumeNone,
@@ -44,7 +47,7 @@ fn symbol(output: Output) -> Icon {
     }
 }
 
-pub fn text(output: Output) -> String {
+pub fn text(output: Level) -> String {
     let muted = if output.muted { ", muted" } else { "" };
     format!("Volume {}%{muted}", output.percent())
 }
@@ -63,7 +66,7 @@ fn stepped(percent: u32, steps: i32) -> u32 {
 impl Coral {
     /// Adds, updates or removes each bar's button to match the output.
     pub fn show_volume(&mut self, index: usize) {
-        let output = self.volume.as_ref().and_then(|v| v.output);
+        let output = self.volume.as_ref().and_then(|v| v.sound.output);
         let slot = &mut self.bars[index].volume;
         match output {
             Some(output) => {
@@ -76,78 +79,121 @@ impl Coral {
     }
 
     /// The server reports a new state.
-    pub fn volume_changed(&mut self, qh: &QueueHandle<Self>, output: Option<Output>) {
+    pub fn volume_changed(&mut self, qh: &QueueHandle<Self>, sound: Sound) {
         let Some(volume) = &mut self.volume else {
             return;
         };
-        if volume.output == output {
+        if volume.sound == sound {
             return;
         }
-        volume.output = output;
+        let output_changed = volume.sound.output != sound.output;
+        volume.sound = sound;
+        if output_changed {
+            self.show_output(qh);
+        }
+        self.refresh_volume_popup(qh);
+    }
+
+    /// The bar's button follows the output.
+    fn show_output(&mut self, qh: &QueueHandle<Self>) {
         for index in 0..self.bars.len() {
             self.show_volume(index);
             // The taskbar gives way when the button appears.
             self.update_taskbar(index);
             self.draw(qh, index);
         }
-        self.refresh_volume_tip(qh, output);
     }
 
-    fn refresh_volume_tip(&mut self, qh: &QueueHandle<Self>, output: Option<Output>) {
-        let Some(open) = self
-            .popup
-            .as_mut()
-            .filter(|p| p.kind == Kind::Tooltip(Tool::Volume))
-        else {
+    /// Brings an open tooltip or mixer up to date.
+    fn refresh_volume_popup(&mut self, qh: &QueueHandle<Self>) {
+        let (Some(volume), Some(open)) = (&self.volume, &mut self.popup) else {
             return;
         };
-        let Some(output) = output else {
+        let tip = open.kind == Kind::Tooltip(Tool::Volume);
+        if !tip && open.kind != Kind::Mixer {
+            return;
+        }
+        let Some(output) = volume.sound.output else {
             self.close_popup(qh);
             return;
         };
-        if let Some(item) = open.content.items.first_mut() {
+        if let Some(mixer) = &mut open.mixer {
+            mixer.sync(&volume.sound);
+        } else if let Some(item) = open.content.items.first_mut() {
             item.content = label(&text(output));
         }
         self.draw_popup(qh);
     }
 
-    pub fn toggle_mute(&mut self, qh: &QueueHandle<Self>) {
-        let Some(volume) = &self.volume else {
-            return;
-        };
-        let Some(mut output) = volume.output else {
-            return;
-        };
-        output.muted = !output.muted;
-        volume.control.set_muted(output.muted);
-        // Shown at once; the server's event confirms it.
-        self.volume_changed(qh, Some(output));
-    }
-
-    /// `amount` is in wheel notches, positive downward.
-    pub fn scroll_volume(&mut self, qh: &QueueHandle<Self>, amount: f64) {
+    /// Does what the mixer asked, showing it before the server confirms.
+    pub fn apply_volume(&mut self, qh: &QueueHandle<Self>, change: Change) {
         let Some(volume) = &mut self.volume else {
             return;
         };
-        let Some(old) = volume.output else {
+        let mut sound = volume.sound.clone();
+        let target = match change {
+            Change::Volume(target, _) | Change::Mute(target, _) => target,
+        };
+        let level = match target {
+            None => sound.output.as_mut(),
+            Some(stream) => sound
+                .apps
+                .iter_mut()
+                .find(|a| a.stream == stream)
+                .map(|a| &mut a.level),
+        };
+        let Some(level) = level else {
             return;
         };
-        volume.scrolled -= amount;
-        let steps = volume.scrolled.trunc() as i32;
+        match change {
+            Change::Volume(_, new) => {
+                // Turning it up also unmutes.
+                if level.muted && !new.muted {
+                    volume.control.set_muted(target, false);
+                }
+                if level.percent() != new.percent() {
+                    volume.control.set_volume(target, new);
+                }
+                *level = new;
+            }
+            Change::Mute(_, mute) => {
+                volume.control.set_muted(target, mute);
+                level.muted = mute;
+            }
+        }
+        self.volume_changed(qh, sound);
+    }
+
+    pub fn toggle_mute(&mut self, qh: &QueueHandle<Self>) {
+        if let Some(output) = self.volume.as_ref().and_then(|v| v.sound.output) {
+            self.apply_volume(qh, Change::Mute(None, !output.muted));
+        }
+    }
+
+    /// Whole steps from scrolling `notches`, positive downward.
+    pub fn volume_steps(&mut self, notches: f64) -> i32 {
+        let Some(volume) = &mut self.volume else {
+            return 0;
+        };
+        volume.scrolled -= notches;
+        let steps = volume.scrolled.trunc();
+        volume.scrolled -= steps;
+        steps as i32
+    }
+
+    pub fn scroll_volume(&mut self, qh: &QueueHandle<Self>, notches: f64) {
+        let steps = self.volume_steps(notches);
+        let Some(old) = self.volume.as_ref().and_then(|v| v.sound.output) else {
+            return;
+        };
         if steps == 0 {
             return;
         }
-        volume.scrolled -= f64::from(steps);
         let mut new = old.at(stepped(old.percent(), steps));
-        // Turning it up also unmutes.
-        if steps > 0 && old.muted {
+        if steps > 0 {
             new.muted = false;
-            volume.control.set_muted(false);
         }
-        if new.percent() != old.percent() {
-            volume.control.set_volume(new);
-        }
-        self.volume_changed(qh, Some(new));
+        self.apply_volume(qh, Change::Volume(None, new));
     }
 }
 

@@ -183,7 +183,15 @@ impl Coral {
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         let clock_x = self.clock_x(index);
         let top_edge = self.edge == Anchor::TOP;
+        // Active while its mixer is open.
+        let mixing = self
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.mixer.is_some() && &p.parent == self.bars[index].layer.wl_surface());
         let bar = &mut self.bars[index];
+        if let Some(volume) = &mut bar.volume {
+            volume.state.set_active(mixing);
+        }
         let (buffer, canvas) = self
             .pool
             .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)

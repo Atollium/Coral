@@ -13,6 +13,7 @@ const CAPTION: u32 = theme::CAPTION;
 /// The box a window preview is fitted into.
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
+#[derive(Clone)]
 pub enum Element {
     Icon(Icon),
     /// An icon beside text.

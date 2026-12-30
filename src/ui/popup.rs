@@ -19,7 +19,7 @@ pub const PADDING: u32 = theme::SPACE_XS;
 pub const GAP: u32 = theme::SPACE_XXS;
 const RADIUS: u32 = theme::RADIUS_PANEL;
 /// How far a popup slides while it appears.
-const SLIDE: f32 = 8.0;
+pub const SLIDE: f32 = 8.0;
 
 /// What a key asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -173,7 +173,7 @@ impl Popup {
     }
 }
 
-fn fade_and_slide(canvas: &mut PixmapMut, alpha: f32, offset: f32) {
+pub fn fade_and_slide(canvas: &mut PixmapMut, alpha: f32, offset: f32) {
     let row = canvas.width() as usize * 4;
     let data = canvas.data_mut();
     // Premultiplied, so every channel fades alike.
