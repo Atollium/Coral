@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// Space at the right end of the bar.
-const MARGIN: u32 = theme::SPACE_XS;
+const MARGIN: u32 = theme::SPACE_S;
 const CLOCK_GAP: u32 = theme::SPACE_S;
 const CLOCK_TEXT: u32 = theme::CAPTION;
 const DATE_TEXT: u32 = theme::CAPTION;

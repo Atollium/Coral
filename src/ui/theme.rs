@@ -31,7 +31,7 @@ pub const TEXT: u32 = 13;
 pub const CAPTION: u32 = 12;
 
 /// Bar height in logical pixels.
-pub const BAR_HEIGHT: u32 = 40;
+pub const BAR_HEIGHT: u32 = 48;
 
 /// Pink, close to #F26D8E.
 const ACCENT_HUE: f64 = 11.0;

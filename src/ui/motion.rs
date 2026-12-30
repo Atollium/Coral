@@ -6,9 +6,9 @@ use std::{
 };
 
 /// Hover, press, focus and the indicator line.
-pub const QUICK: Duration = Duration::from_millis(120);
+pub const QUICK: Duration = Duration::from_millis(80);
 /// Apps opening and closing, and popups.
-pub const SLOW: Duration = Duration::from_millis(180);
+pub const SLOW: Duration = Duration::from_millis(120);
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 

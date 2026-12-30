@@ -22,7 +22,7 @@ It is a shell only, not a compositor or window manager.
 
 ## Bar
 
-- Top or bottom (default: bottom), about 40 px, attached to the screen edge.
+- Top or bottom (default: bottom), about 48 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
 Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth, Output volume, Input volume, Clock, Minimize all.
@@ -71,12 +71,12 @@ Modelled on Windows 11. It is finished when everything below works.
 
 | What | Motion |
 |---|---|
-| Hover, press, focus highlight | 120 ms fade |
-| Indicator line | 120 ms change of length and color |
-| App opens or closes | 180 ms: icon scales and fades, neighbors slide to re-center |
+| Hover, press, focus highlight | 80 ms fade |
+| Indicator line | 80 ms change of length and color |
+| App opens or closes | 120 ms: icon scales and fades, neighbors slide to re-center |
 | Click | icon shrinks while held and springs back on release |
 | Drag | other icons slide out of the way |
-| Popup | 180 ms fade and short slide |
+| Popup | 120 ms fade and short slide |
 | Minimize and restore | the compositor is told where the button is, so its animation can aim there |
 
 The reduced motion option turns all of these off. No frames are requested when nothing moves.
@@ -116,7 +116,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 | Icon size | 16 beside text, 18 alone, 20 app icons, 24 beside two lines |
 | Text size | 12, 13 |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
-| Motion | 120 ms hover, 180 ms popups |
+| Motion | 80 ms hover, 120 ms popups |
 
 - **Dense:** little rounding and padding, the same everywhere. Sizes are tokens in `ui/theme.rs`.
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
@@ -138,7 +138,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 - **Active** means on, open, selected or focused, depending on the component (toggle on, popup open, focused app).
 - States are built into the shared components and color tokens, so widgets never define them.
 - Each of the six must be visibly distinct, in dark and light themes.
-- Hover, press and active changes use the 120 ms transition.
+- Hover, press and active changes use the 80 ms transition.
 - A keyboard focus ring is drawn on top of any state. A text field shows its caret instead.
 
 **Exceptions:** disabled is a single dimmed style with no hover or press response. A text field keeps one fill, or none as the header of a panel, so selected text stays visible.
