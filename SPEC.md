@@ -31,7 +31,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. A foot row has the user name, settings and power options; options that end the session ask first. No shortcut hints are written in the interface.
+- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab, which also reach the foot row. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. A foot row has the user name, settings and power options; options that end the session ask first. No shortcut hints are written in the interface.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -147,7 +147,7 @@ The selected row of a list shows only once the arrows are in use (with its line)
 
 ## Components
 
-`row`, `column`, `icon`, `label`, `button`, `slider`, `toggle`, `list`, `tabs`, `text_input`, `popup`
+`row`, `column`, `icon`, `label`, `button`, `slider`, `toggle`, `list`, `tabs`, `text_input`, `popup`, `footer`
 
 Each handles its own styling, hover, focus and keyboard input.
 

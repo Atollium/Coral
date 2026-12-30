@@ -8,8 +8,10 @@ Read [SPEC.md](SPEC.md) first. It holds the decisions and rules.
       main.rs      startup and event loop
       app.rs       shared state and Wayland event handlers
       bar.rs       the bar surface and drawing
+      popup.rs     popup surfaces; popup/ holds what goes in them
+      overlay.rs   the launcher's surfaces
       ui/          design system: colors, tokens, then components
-      widgets/     one file per bar widget
+      widgets/     one file per bar widget, with a folder for its parts
       services/    system access: windows, apps, clipboard, later volume
     licenses/      licenses of ported and bundled work
 

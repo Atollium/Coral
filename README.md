@@ -26,6 +26,8 @@ To try the taskbar with some windows open:
 - Middle-click or Shift+click an app to open a new window.
 - Right-click to open a new window, pin, unpin or close.
 - Drag to reorder. Pins are saved in `~/.local/state/coral/pinned`.
+- Rest on a closed pinned app, or on the launcher, overflow or minimize button,
+  to see its name.
 
 In a popup, Tab and the arrows move, Enter chooses and Escape closes.
 
@@ -33,10 +35,15 @@ In a popup, Tab and the arrows move, Enter chooses and Escape closes.
 
 Click the launcher button and type to search all apps. Tabs at the side list
 pinned apps, all apps or one category. Tab and Shift+Tab switch tabs and reach
-the settings and power buttons, arrows and
-Page Up and Page Down move, Enter starts the app, and Escape or a click outside
-closes. The list also scrolls with the wheel. Right-click an app, or press the
-Menu key or Shift+F10, to open or pin it. Ctrl+P pins or unpins the selected app.
+the settings and power buttons. Arrows and Page Up and Page Down move, Enter
+starts the app, and Escape or a click outside closes. The list also scrolls with
+the wheel. Right-click an app, or press the Menu key or Shift+F10, to open or
+pin it. Ctrl+P pins or unpins the selected app.
+
+The bar at the bottom shows your name, a settings button (it does nothing yet)
+and a power button with Restart, Shut down, Suspend and, when `XDG_SESSION_ID`
+is set, Log out. All but Suspend ask first. These use `systemctl` and
+`loginctl`, and act on the real machine even from a nested labwc.
 
 The search field selects with the mouse (double-click for everything) or with
 Shift and the arrows, Home and End. Ctrl+A, C, X and V select, copy, cut and
@@ -96,7 +103,7 @@ Taskbar ([what finished means](SPEC.md#taskbar)):
 Widgets:
 
 - [x] Clock and minimize all
-- [x] Launcher, with category tabs
+- [x] Launcher, with category tabs and power options
 - [ ] Volume, internet and Bluetooth
 - [ ] Timer, clipboard and notifications
 - [ ] Battery, and volume and brightness pop-ups

@@ -13,6 +13,9 @@ for the layout. This file is about how the maintainer works.
 
 ## Rules
 
+- **Work from the maintainer's current files.** GitHub can be behind the machine,
+  and extracting a zip overwrites without asking. Before changing anything, ask
+  whether there is unpushed work, and if so ask for a zip of the project.
 - **Never run tests unless asked.** This also overrides the `cargo test` line in
   CONTRIBUTING.md. Formatting, Clippy and building are fine. Say what was not
   run or checked.
