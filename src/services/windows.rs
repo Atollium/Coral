@@ -143,6 +143,14 @@ impl<H: Clone + PartialEq> Windows<H> {
     }
 }
 
+impl Windows {
+    pub fn minimize_all(&self) {
+        for window in &self.list {
+            window.handle.set_minimized();
+        }
+    }
+}
+
 pub fn focus(window: &Handle, seat: &WlSeat) {
     window.unset_minimized();
     window.activate(seat);

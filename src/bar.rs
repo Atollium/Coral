@@ -20,12 +20,17 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label, Element},
+        layout::{icon, label, Style},
         state::Input,
         theme,
     },
-    widgets::taskbar::Taskbar,
+    widgets::{clock, taskbar::Taskbar},
 };
+
+/// Space at the right end of the bar.
+const MARGIN: u32 = 8;
+const CLOCK_GAP: u32 = 12;
+const CLOCK_TEXT: u32 = 14;
 
 /// One bar on one monitor.
 pub struct Bar {
@@ -35,6 +40,8 @@ pub struct Bar {
     pub scale: i32,
     pub launcher: Button,
     pub taskbar: Taskbar,
+    /// Missing where windows cannot be minimized.
+    pub minimize: Option<Button>,
     /// Where the pointer is, while it is over this bar.
     pub pointer: Option<(f64, f64)>,
     /// A frame callback is on its way, so do not ask for a second one.
@@ -56,15 +63,7 @@ impl Coral {
         layer.set_size(0, theme::BAR_HEIGHT);
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
-        // Temporary: `--demo` shows a label until the clock needs one.
-        let content = if std::env::args().any(|arg| arg == "--demo") {
-            Element::Row(vec![
-                icon(Icon::Launcher),
-                label("Coral AVATo 12:45 🪸 日本語 مرحبا"),
-            ])
-        } else {
-            icon(Icon::Launcher)
-        };
+        let button_y = (theme::BAR_HEIGHT - button::HEIGHT) / 2;
         self.bars.push(Bar {
             output,
             layer,
@@ -73,26 +72,48 @@ impl Coral {
             frame_pending: false,
             taskbar: Taskbar::default(),
             pointer: None,
-            launcher: Button::new(
-                8,
-                (theme::BAR_HEIGHT - button::HEIGHT) / 2,
-                content,
-                &mut self.assets.text,
-            ),
+            launcher: Button::new(8, button_y, icon(Icon::Launcher), &mut self.assets.text),
+            // Placed once the width is known.
+            minimize: self
+                .can_minimize
+                .then(|| Button::new(0, button_y, icon(Icon::Desktop), &mut self.assets.text)),
         });
         self.update_taskbar(self.bars.len() - 1);
+    }
+
+    /// Left edge of the clock. Minimize all sits to its right.
+    fn clock_x(&mut self, index: usize) -> u32 {
+        let width = self.assets.text.measure(&self.time, CLOCK_TEXT).0;
+        let bar = &mut self.bars[index];
+        let mut right = bar.width.saturating_sub(MARGIN);
+        if let Some(minimize) = &mut bar.minimize {
+            right = right.saturating_sub(minimize.area().width);
+            minimize.set_x(right);
+            right = right.saturating_sub(CLOCK_GAP);
+        }
+        right.saturating_sub(width)
+    }
+
+    /// Redraws the clock now and at every new minute.
+    pub fn tick_clock(&mut self, qh: &QueueHandle<Self>) {
+        self.time = clock::text();
+        for index in 0..self.bars.len() {
+            self.update_taskbar(index);
+            self.draw(qh, index);
+        }
     }
 
     /// Returns whether the bar needs redrawing.
     pub fn update_taskbar(&mut self, index: usize) -> bool {
         let apps = self.windows.apps();
         let entries = self.order.entries(&apps);
+        let right = self.clock_x(index).saturating_sub(CLOCK_GAP);
         let bar = &mut self.bars[index];
         let launcher = bar.launcher.area();
         let changed = bar.taskbar.update(
             &entries,
             bar.width,
-            launcher.x + launcher.width + button::SPACING,
+            (launcher.x + launcher.width + button::SPACING, right),
             (theme::BAR_HEIGHT - button::TILE) / 2,
         );
         if changed {
@@ -119,6 +140,8 @@ impl Coral {
         }
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
+        let clock_x = self.clock_x(index);
+        let bar = &mut self.bars[index];
         let (buffer, canvas) = self
             .pool
             .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
@@ -139,11 +162,29 @@ impl Coral {
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             bar.taskbar
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            if let Some(minimize) = &bar.minimize {
+                minimize.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            }
+            let time = label(&self.time);
+            let height = time.size(&mut self.assets.text).1;
+            let style = Style {
+                color: self.theme.text,
+                fill: 0.0,
+                scale,
+                zoom: 1.0,
+                opacity: 1.0,
+            };
+            let y = (theme::BAR_HEIGHT - height) / 2;
+            time.paint(&mut pixmap, &mut self.assets, &style, clock_x, y);
         }
 
         let surface = bar.layer.wl_surface();
         // Frames are only requested while something moves.
-        if !bar.frame_pending && (bar.launcher.animating(now) || bar.taskbar.animating(now)) {
+        if !bar.frame_pending
+            && (bar.launcher.animating(now)
+                || bar.taskbar.animating(now)
+                || bar.minimize.as_ref().is_some_and(|m| m.animating(now)))
+        {
             surface.frame(qh, surface.clone());
             bar.frame_pending = true;
         }

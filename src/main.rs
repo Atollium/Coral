@@ -14,7 +14,10 @@ use smithay_client_toolkit::{
     compositor::CompositorState,
     output::OutputState,
     reexports::{
-        calloop::EventLoop,
+        calloop::{
+            timer::{TimeoutAction, Timer},
+            EventLoop,
+        },
         calloop_wayland_source::WaylandSource,
         client::{globals::registry_queue_init, Connection},
     },
@@ -86,16 +89,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         qh: qh.clone(),
         popup: None,
         windows: services::windows::Windows::default(),
+        can_minimize: false,
+        time: widgets::clock::text(),
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
 
     // Without this protocol the taskbar stays empty.
-    let _windows = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
+    let windows = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
+    // niri takes the request and ignores it.
+    let niri = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.eq_ignore_ascii_case("niri"));
+    coral.can_minimize = windows.is_ok() && !niri;
 
     if let Err(error) = ipc::listen(&handle) {
         eprintln!("coral: taskbar commands are off: {error}");
     }
+    let clock = Timer::from_duration(widgets::clock::until_next_minute());
+    let clock_qh = qh.clone();
+    handle.insert_source(clock, move |_, _, coral| {
+        coral.tick_clock(&clock_qh);
+        TimeoutAction::ToDuration(widgets::clock::until_next_minute())
+    })?;
     WaylandSource::new(connection, queue).insert(handle)?;
 
     // Sleeps until the compositor, a command or a timer wakes it.

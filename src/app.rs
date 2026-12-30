@@ -58,6 +58,9 @@ pub struct Coral {
     pub qh: QueueHandle<Coral>,
     pub popup: Option<OpenPopup>,
     pub windows: Windows,
+    pub can_minimize: bool,
+    /// What the clocks show.
+    pub time: String,
     pub assets: Assets,
     pub bars: Vec<Bar>,
 }

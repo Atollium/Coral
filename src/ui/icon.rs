@@ -18,6 +18,8 @@ pub enum Icon {
     Close,
     /// The apps that do not fit on the bar.
     More,
+    /// Minimize all.
+    Desktop,
 }
 
 impl Icon {
@@ -31,6 +33,8 @@ impl Icon {
             (Icon::Close, true) => include_str!("../../assets/icons/x-fill.svg"),
             (Icon::More, false) => include_str!("../../assets/icons/dots-three.svg"),
             (Icon::More, true) => include_str!("../../assets/icons/dots-three-fill.svg"),
+            (Icon::Desktop, false) => include_str!("../../assets/icons/desktop.svg"),
+            (Icon::Desktop, true) => include_str!("../../assets/icons/desktop-fill.svg"),
         }
     }
 }

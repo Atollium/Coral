@@ -409,6 +409,9 @@ impl Coral {
                 bar.taskbar.grab(x, y);
                 bar.taskbar.handle(Input::Press);
                 bar.launcher.handle(Input::Press);
+                if let Some(minimize) = &mut bar.minimize {
+                    minimize.handle(Input::Press);
+                }
                 // Shift is only known to whoever has the keyboard, so take it
                 // while the button is held.
                 if self.control.pressed.is_some() {
@@ -425,6 +428,8 @@ impl Coral {
         let bar = &mut self.bars[index];
         let tasks = bar.taskbar.handle(input);
         let launcher = bar.launcher.handle(input);
+        let minimize = bar.minimize.as_mut().map(|m| m.handle(input));
+        let minimize = minimize.unwrap_or_default();
         let released = matches!(input, Input::Release);
         let shift = self.keyboard.shift();
         let pressed = released.then(|| self.control.pressed.take()).flatten();
@@ -466,8 +471,11 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Launcher, Some(serial));
             }
         }
+        if minimize.clicked {
+            self.windows.minimize_all();
+        }
         // Redraw only when the look changes.
-        if tasks.redraw || launcher.redraw || released {
+        if tasks.redraw || launcher.redraw || minimize.redraw || released {
             self.draw(qh, index);
         }
     }

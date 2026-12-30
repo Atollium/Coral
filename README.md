@@ -2,11 +2,13 @@
 
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
-Early development: it draws a bar on each monitor with a launcher button and a
-taskbar. The launcher popup still has placeholder entries.
+Early development: it draws a bar on each monitor with a launcher button, a
+taskbar, a clock and a button that minimizes all windows. The launcher popup still has placeholder entries.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
+
+You need Nix. `shell.nix` provides everything else.
 
     nix-shell --run 'labwc -s "cargo run"'
 
@@ -42,7 +44,6 @@ Options go after `cargo run --`:
 - `--top` puts the bar at the top.
 - `--light` uses the light theme.
 - `--reduced-motion` turns animations off.
-- `--demo` shows sample text on the launcher button (temporary).
 
 For example: `nix-shell --run 'labwc -s "cargo run -- --top --light"'`
 
@@ -77,7 +78,7 @@ Taskbar ([what finished means](SPEC.md#taskbar)):
 
 Widgets:
 
-- [ ] Clock and minimize all
+- [x] Clock and minimize all
 - [ ] Launcher
 - [ ] Volume, internet and Bluetooth
 - [ ] Timer, clipboard and notifications
@@ -86,6 +87,11 @@ Widgets:
 Also:
 
 - [ ] Config file, reloaded on change
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout, and [AGENTS.md](AGENTS.md)
+when working with an AI agent.
 
 ## Credits
 

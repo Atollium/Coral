@@ -80,25 +80,34 @@ fn fit(count: usize, room: u32) -> (usize, u32) {
 }
 
 /// Where the first of `count` buttons goes: centered on the whole bar, but
-/// never left of `min`.
-fn start(count: usize, width: u32, bar_width: u32, min: u32) -> u32 {
+/// kept between `min` and `max`.
+fn start(count: usize, width: u32, bar_width: u32, min: u32, max: u32) -> u32 {
     let total = (count as u32 * (width + SPACING)).saturating_sub(SPACING);
-    (bar_width.saturating_sub(total) / 2).max(min)
+    (bar_width.saturating_sub(total) / 2)
+        .min(max.saturating_sub(total))
+        .max(min)
 }
 
 impl Taskbar {
     /// Matches the buttons to the apps. Buttons that stay keep their state
-    /// and slide to their new places. Returns whether anything changed.
-    pub fn update(&mut self, entries: &[Entry], bar_width: u32, min_x: u32, y: u32) -> bool {
+    /// and slide to their new places, between `min_x` and `max_x`. Returns
+    /// whether anything changed.
+    pub fn update(
+        &mut self,
+        entries: &[Entry],
+        bar_width: u32,
+        (min_x, max_x): (u32, u32),
+        y: u32,
+    ) -> bool {
         if bar_width == 0 {
             return false; // Not configured yet.
         }
         let now = Instant::now();
-        let room = bar_width.saturating_sub(min_x + 8);
+        let room = max_x.saturating_sub(min_x);
         let (shown, width) = fit(entries.len(), room);
         let overflow = shown < entries.len();
         let count = shown + usize::from(overflow);
-        let mut x = start(count, width, bar_width, min_x);
+        let mut x = start(count, width, bar_width, min_x, max_x);
 
         let mut old = std::mem::take(&mut self.items);
         let before = old.iter().filter(|item| !item.leaving).count();
@@ -372,9 +381,11 @@ mod tests {
 
     #[test]
     fn buttons_are_centered_shrink_and_overflow() {
-        assert_eq!(start(1, TILE, 1000, 48), 480);
-        assert_eq!(start(2, TILE, 1000, 48), 458);
-        assert_eq!(start(30, TILE, 1000, 48), 48);
+        assert_eq!(start(1, TILE, 1000, 48, 900), 480);
+        assert_eq!(start(2, TILE, 1000, 48, 900), 458);
+        assert_eq!(start(30, TILE, 1000, 48, 900), 48);
+        // A wide clock pushes the buttons left.
+        assert_eq!(start(10, TILE, 1000, 48, 600), 164);
         assert_eq!(fit(2, 500), (2, TILE));
         assert_eq!(fit(12, 424), (12, 31));
         assert_eq!(fit(30, 316), (9, MIN_TILE));
@@ -390,11 +401,11 @@ mod tests {
             windows: 1,
         };
         let both = [app("a", false), app("b", false)];
-        assert!(taskbar.update(&both, 1000, 48, 4));
-        assert!(!taskbar.update(&both, 1000, 48, 4));
-        assert!(taskbar.update(&both, 800, 48, 4));
-        assert!(taskbar.update(&[app("a", true), app("b", false)], 800, 48, 4));
-        assert!(taskbar.update(&[app("b", false)], 800, 48, 4));
+        assert!(taskbar.update(&both, 1000, (48, 1000), 4));
+        assert!(!taskbar.update(&both, 1000, (48, 1000), 4));
+        assert!(taskbar.update(&both, 800, (48, 800), 4));
+        assert!(taskbar.update(&[app("a", true), app("b", false)], 800, (48, 800), 4));
+        assert!(taskbar.update(&[app("b", false)], 800, (48, 800), 4));
         assert_eq!(taskbar.count(), 1);
     }
 }
