@@ -77,7 +77,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 - **Active** means on, open, selected or focused, depending on the component (toggle on, popup open, focused app).
 - States are built into the shared components and color tokens, so widgets never define them.
 - Each of the six must be visibly distinct, in dark and light themes.
-- Pressed appears instantly; hover uses the 120 ms transition.
+- Hover, press and active changes use the 120 ms transition.
 - A keyboard focus ring is drawn on top of any state.
 
 **Disabled** is the one exception: a single dimmed style with no hover or press response.
@@ -104,7 +104,7 @@ button(row![icon(Icon::SpeakerHigh), label("40%")])
 | Keyboard | `kbvm` |
 | Event loop | `calloop` |
 | Drawing | `tiny-skia` |
-| Text | `swash` with the Clearstem crate |
+| Text | `cosmic-text` for shaping and fallback, `swash` with the Clearstem crate |
 | Icons | `resvg` |
 | Network, Bluetooth, notifications | `zbus` |
 | Volume | `pulseaudio` crate |

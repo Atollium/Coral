@@ -5,7 +5,7 @@ use smithay_client_toolkit::{
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
     delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
-    reexports::client::protocol::{wl_pointer, wl_seat},
+    reexports::client::protocol::{wl_keyboard, wl_pointer, wl_seat},
     reexports::client::{
         protocol::{wl_output, wl_surface},
         Connection, QueueHandle,
@@ -21,6 +21,7 @@ use smithay_client_toolkit::{
     },
     shell::{
         wlr_layer::{Anchor, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
+        xdg::XdgShell,
         WaylandSurface,
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
@@ -28,6 +29,8 @@ use smithay_client_toolkit::{
 
 use crate::{
     bar::Bar,
+    keyboard::Keyboard,
+    popup::OpenPopup,
     ui::{state::Input, theme, Assets},
 };
 
@@ -36,25 +39,39 @@ pub struct Coral {
     pub outputs: OutputState,
     pub compositor: CompositorState,
     pub layer_shell: LayerShell,
+    pub xdg: XdgShell,
     pub shm: Shm,
     pub pool: SlotPool,
     pub edge: Anchor,
     pub theme: theme::Theme,
     pub seats: SeatState,
     pub pointer: Option<ThemedPointer>,
+    pub seat: Option<wl_seat::WlSeat>,
+    pub keyboard_device: Option<wl_keyboard::WlKeyboard>,
+    pub keyboard: Keyboard,
+    /// Needed to ask for a popup grab.
+    pub press_serial: u32,
+    pub popup: Option<OpenPopup>,
     pub assets: Assets,
     pub bars: Vec<Bar>,
 }
 
 impl LayerShellHandler for Coral {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|p| &p.parent == layer.wl_surface())
+        {
+            self.popup = None;
+        }
         self.bars.retain(|bar| &bar.layer != layer);
     }
 
     fn configure(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         layer: &LayerSurface,
         configure: LayerSurfaceConfigure,
         _: u32,
@@ -63,7 +80,7 @@ impl LayerShellHandler for Coral {
             return;
         };
         self.bars[index].width = configure.new_size.0;
-        self.draw(index);
+        self.draw(qh, index);
     }
 }
 
@@ -84,7 +101,18 @@ impl OutputHandler for Coral {
         _: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
-        self.bars.retain(|bar| bar.output != output);
+        let popup = &mut self.popup;
+        self.bars.retain(|bar| {
+            let keep = bar.output != output;
+            if !keep
+                && popup
+                    .as_ref()
+                    .is_some_and(|p| &p.parent == bar.layer.wl_surface())
+            {
+                *popup = None;
+            }
+            keep
+        });
     }
 }
 
@@ -92,7 +120,7 @@ impl CompositorHandler for Coral {
     fn scale_factor_changed(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         surface: &wl_surface::WlSurface,
         scale: i32,
     ) {
@@ -104,7 +132,7 @@ impl CompositorHandler for Coral {
             return;
         };
         self.bars[index].scale = scale;
-        self.draw(index);
+        self.draw(qh, index);
     }
 
     fn transform_changed(
@@ -116,7 +144,30 @@ impl CompositorHandler for Coral {
     ) {
     }
 
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        _: u32,
+    ) {
+        if let Some(open) = &mut self.popup {
+            if open.surface.wl_surface() == surface {
+                open.frame_pending = false;
+                self.draw_popup(qh);
+                return;
+            }
+        }
+        let Some(index) = self
+            .bars
+            .iter()
+            .position(|bar| bar.layer.wl_surface() == surface)
+        else {
+            return;
+        };
+        self.bars[index].frame_pending = false;
+        self.draw(qh, index);
+    }
 
     fn surface_enter(
         &mut self,
@@ -176,6 +227,10 @@ impl SeatHandler for Coral {
                 .seats
                 .get_pointer_with_theme(qh, &seat, self.shm.wl_shm(), surface, ThemeSpec::default())
                 .ok();
+            self.seat = Some(seat.clone());
+        }
+        if capability == Capability::Keyboard && self.keyboard_device.is_none() {
+            self.keyboard_device = Some(seat.get_keyboard(qh, ()));
         }
     }
 
@@ -189,6 +244,11 @@ impl SeatHandler for Coral {
         if capability == Capability::Pointer {
             self.pointer = None;
         }
+        if capability == Capability::Keyboard {
+            if let Some(keyboard) = self.keyboard_device.take() {
+                keyboard.release();
+            }
+        }
     }
 
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
@@ -198,20 +258,13 @@ impl PointerHandler for Coral {
     fn pointer_frame(
         &mut self,
         connection: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         _: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
         use PointerEventKind::{Enter, Leave, Motion, Press, Release};
 
         for event in events {
-            let Some(index) = self
-                .bars
-                .iter()
-                .position(|bar| bar.layer.wl_surface() == &event.surface)
-            else {
-                continue;
-            };
             if let (Enter { .. }, Some(pointer)) = (&event.kind, &self.pointer) {
                 let _ = pointer.set_cursor(connection, CursorIcon::Default);
             }
@@ -219,21 +272,47 @@ impl PointerHandler for Coral {
                 Enter { .. } | Motion { .. } => Input::At(event.position.0, event.position.1),
                 Leave { .. } => Input::Gone,
                 Press {
-                    button: BTN_LEFT, ..
-                } => Input::Press,
+                    button: BTN_LEFT,
+                    serial,
+                    ..
+                } => {
+                    self.press_serial = serial;
+                    Input::Press
+                }
                 Release {
                     button: BTN_LEFT, ..
                 } => Input::Release,
                 _ => continue,
             };
-            let launcher = &mut self.bars[index].launcher;
-            let response = launcher.handle(input);
-            if response.clicked {
-                launcher.state.active = !launcher.state.active;
+            if let Some(open) = &mut self.popup {
+                if open.surface.wl_surface() == &event.surface {
+                    let response = open.content.handle(input);
+                    self.popup_response(qh, response);
+                    continue;
+                }
             }
-            // Redraw only when the look changes.
-            if response.redraw || response.clicked {
-                self.draw(index);
+            let Some(index) = self
+                .bars
+                .iter()
+                .position(|bar| bar.layer.wl_surface() == &event.surface)
+            else {
+                continue;
+            };
+            // A press elsewhere on the bar closes the popup too.
+            let area = self.bars[index].launcher.area();
+            if matches!(input, Input::Press) && !area.contains(event.position.0, event.position.1) {
+                self.close_popup(qh);
+            }
+            let response = self.bars[index].launcher.handle(input);
+            if response.clicked {
+                if self.bars[index].launcher.state.active() {
+                    self.close_popup(qh);
+                } else {
+                    self.open_popup(qh, index, self.press_serial);
+                }
+            } else if response.redraw {
+                // Redraw only when the look changes.
+                self.draw(qh, index);
             }
         }
     }

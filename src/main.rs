@@ -2,6 +2,8 @@
 
 mod app;
 mod bar;
+mod keyboard;
+mod popup;
 mod ui;
 
 use smithay_client_toolkit::{
@@ -10,7 +12,10 @@ use smithay_client_toolkit::{
     reexports::client::{globals::registry_queue_init, Connection},
     registry::RegistryState,
     seat::SeatState,
-    shell::wlr_layer::{Anchor, LayerShell},
+    shell::{
+        wlr_layer::{Anchor, LayerShell},
+        xdg::XdgShell,
+    },
     shm::{slot::SlotPool, Shm},
 };
 
@@ -41,12 +46,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         outputs: OutputState::new(&globals, &qh),
         compositor: CompositorState::bind(&globals, &qh)?,
         layer_shell: LayerShell::bind(&globals, &qh)?,
+        xdg: XdgShell::bind(&globals, &qh)?,
         shm,
         pool,
         edge,
         theme,
         seats: SeatState::new(&globals, &qh),
         pointer: None,
+        seat: None,
+        keyboard_device: None,
+        keyboard: keyboard::Keyboard::default(),
+        press_serial: 0,
+        popup: None,
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };

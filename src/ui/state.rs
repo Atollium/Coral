@@ -1,6 +1,11 @@
 //! The six interaction states, shared by every interactive component.
 
+use std::time::{Duration, Instant};
+
 use super::theme::Theme;
+
+/// How long hover takes to fade in or out.
+const FADE: Duration = Duration::from_millis(120);
 
 /// A position and size in logical pixels.
 #[derive(Clone, Copy, Default)]
@@ -35,60 +40,131 @@ pub struct Response {
     pub clicked: bool,
 }
 
+/// An on/off value that takes `FADE` to get from one end to the other.
+#[derive(Clone, Copy, Default)]
+pub struct Fade {
+    on: bool,
+    /// Level (0 to 1) and time at the last change.
+    since: Option<(f32, Instant)>,
+}
+
+impl Fade {
+    pub fn set(&mut self, on: bool, now: Instant) {
+        if on != self.on {
+            self.since = Some((self.level(now), now));
+            self.on = on;
+        }
+    }
+
+    fn level(&self, now: Instant) -> f32 {
+        let target = if self.on { 1.0 } else { 0.0 };
+        let Some((from, since)) = self.since else {
+            return target;
+        };
+        let step = now.saturating_duration_since(since).as_secs_f32() / FADE.as_secs_f32();
+        if self.on {
+            (from + step).min(target)
+        } else {
+            (from - step).max(target)
+        }
+    }
+
+    fn animating(&self, now: Instant) -> bool {
+        self.level(now) != if self.on { 1.0 } else { 0.0 }
+    }
+}
+
 #[derive(Default)]
 pub struct State {
-    pub active: bool,
+    active: Fade,
+    hovered: Fade,
+    /// Held down with the pointer still on it.
+    pressed: Fade,
+    held: bool,
+    /// Has the keyboard. Drawn as a ring on top of any state.
+    pub focused: bool,
     #[allow(dead_code)] // No widget disables anything yet.
     pub disabled: bool,
-    hovered: bool,
-    pressed: bool,
+}
+
+/// Blends two 0xAARRGGBB colors, `t` from 0 to 1.
+fn mix(from: u32, to: u32, t: f32) -> u32 {
+    let (from, to) = (from.to_be_bytes(), to.to_be_bytes());
+    u32::from_be_bytes(std::array::from_fn(|i| {
+        (from[i] as f32 + (to[i] as f32 - from[i] as f32) * t).round() as u8
+    }))
 }
 
 impl State {
     pub fn handle(&mut self, area: Rect, input: Input) -> Response {
+        let now = Instant::now();
         let before = self.look();
+        let mut hovered = self.hovered.on;
         let mut clicked = false;
         match input {
-            Input::At(x, y) => self.hovered = area.contains(x, y),
-            Input::Gone => self.hovered = false,
-            Input::Press => self.pressed = self.hovered,
+            Input::At(x, y) => hovered = area.contains(x, y),
+            Input::Gone => hovered = false,
+            Input::Press => self.held = hovered,
             // Releasing outside cancels the click.
             Input::Release => {
-                clicked = self.pressed && self.hovered && !self.disabled;
-                self.pressed = false;
+                clicked = self.held && hovered && !self.disabled;
+                self.held = false;
             }
         }
+        self.hovered.set(hovered, now);
+        self.pressed.set(self.held && hovered, now);
         Response {
             redraw: before != self.look(),
             clicked,
         }
     }
 
-    /// Disabled has one look. Leaving while held shows idle.
+    pub fn active(&self) -> bool {
+        self.active.on
+    }
+
+    /// How far the look has moved to active, 0 to 1.
+    pub fn active_level(&self, now: Instant) -> f32 {
+        self.active.level(now)
+    }
+
+    pub fn set_active(&mut self, active: bool) {
+        self.active.set(active, Instant::now());
+    }
+
+    /// Disabled has one look.
     fn look(&self) -> (bool, bool, bool) {
         if self.disabled {
             return (false, false, false);
         }
-        (self.active, self.hovered, self.pressed && self.hovered)
+        (self.active.on, self.hovered.on, self.pressed.on)
+    }
+
+    /// Whether another frame is needed to finish a fade.
+    pub fn animating(&self, now: Instant) -> bool {
+        !self.disabled
+            && [self.active, self.hovered, self.pressed]
+                .iter()
+                .any(|fade| fade.animating(now))
     }
 
     /// Background (None means the surface shows through) and foreground.
-    pub fn colors(&self, theme: &Theme) -> (Option<u32>, u32) {
+    pub fn colors(&self, theme: &Theme, now: Instant) -> (Option<u32>, u32) {
         if self.disabled {
             return (None, theme.muted);
         }
-        let (active, hovered, pressed) = self.look();
-        let background = match (active, hovered, pressed) {
-            (false, _, true) => Some(theme.pressed),
-            (false, true, _) => Some(theme.hover),
-            (false, false, _) => None,
-            (true, _, true) => Some(theme.accent_pressed),
-            (true, true, _) => Some(theme.accent_hover),
-            (true, false, _) => Some(theme.accent),
-        };
+        let active = self.active.level(now);
+        let hovered = self.hovered.level(now);
+        // Inactive hover fades in from fully transparent.
+        let idle = mix(theme.hover & 0x00ff_ffff, theme.hover, hovered);
+        let background = mix(
+            mix(idle, mix(theme.accent, theme.accent_hover, hovered), active),
+            mix(theme.pressed, theme.accent_pressed, active),
+            self.pressed.level(now),
+        );
         (
-            background,
-            if active { theme.on_accent } else { theme.text },
+            (background >> 24 != 0).then_some(background),
+            mix(theme.text, theme.on_accent, active),
         )
     }
 }
@@ -110,13 +186,14 @@ mod tests {
             let mut seen = Vec::new();
             for active in [false, true] {
                 for (hovered, pressed) in [(false, false), (true, false), (true, true)] {
+                    let at = |on| Fade { on, since: None };
                     let state = State {
-                        active,
-                        hovered,
-                        pressed,
+                        active: at(active),
+                        hovered: at(hovered),
+                        pressed: at(pressed),
                         ..Default::default()
                     };
-                    let colors = state.colors(&theme);
+                    let colors = state.colors(&theme, Instant::now());
                     assert!(!seen.contains(&colors));
                     seen.push(colors);
                 }
@@ -125,7 +202,7 @@ mod tests {
                 disabled: true,
                 ..Default::default()
             };
-            assert!(!seen.contains(&disabled.colors(&theme)));
+            assert!(!seen.contains(&disabled.colors(&theme, Instant::now())));
         }
     }
 
@@ -139,6 +216,23 @@ mod tests {
         state.handle(AREA, Input::Press);
         state.handle(AREA, Input::At(100.0, 5.0));
         assert!(!state.handle(AREA, Input::Release).clicked);
+    }
+
+    #[test]
+    fn hover_and_press_fade() {
+        let theme = Theme::dark();
+        let mut state = State::default();
+        state.handle(AREA, Input::At(5.0, 5.0));
+        let (_, start) = state.hovered.since.unwrap();
+        assert!(state.animating(start + FADE / 2));
+        assert!(!state.animating(start + FADE));
+        assert_eq!(state.colors(&theme, start + FADE).0, Some(theme.hover));
+
+        state.handle(AREA, Input::Press);
+        let (_, start) = state.pressed.since.unwrap();
+        let half = state.colors(&theme, start + FADE / 2).0;
+        assert_ne!(half, Some(theme.pressed));
+        assert_eq!(state.colors(&theme, start + FADE).0, Some(theme.pressed));
     }
 
     #[test]

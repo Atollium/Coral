@@ -2,7 +2,7 @@
 
 use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
 
-use super::{icon::Icon, text::measure, Assets};
+use super::{icon::Icon, text::Text, Assets};
 
 const ICON: u32 = 20;
 const GAP: u32 = 4;
@@ -27,32 +27,37 @@ pub fn label(text: &str) -> Element {
 /// What every element is painted with.
 pub struct Style {
     pub color: u32,
-    /// Active controls use the Fill icon weight.
-    pub filled: bool,
+    /// Active controls use the Fill icon weight. 0 is Regular, 1 is Fill, and
+    /// in between the two cross-fade.
+    pub fill: f32,
     pub scale: u32,
 }
 
 impl Element {
     /// Width and height in logical pixels.
-    pub fn size(&self) -> (u32, u32) {
+    pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
             Element::Icon(_) => (ICON, ICON),
-            Element::Label(text) => measure(text, TEXT),
+            Element::Label(label) => text.measure(label, TEXT),
             Element::Row(children) => {
-                let sizes = children.iter().map(Element::size);
-                let gaps = GAP * children.len().saturating_sub(1) as u32;
-                (
-                    sizes.clone().map(|s| s.0).sum::<u32>() + gaps,
-                    sizes.map(|s| s.1).max().unwrap_or(0),
-                )
+                children
+                    .iter()
+                    .enumerate()
+                    .fold((0, 0), |(width, height), (i, child)| {
+                        let (w, h) = child.size(text);
+                        let gap = if i == 0 { 0 } else { GAP };
+                        (width + gap + w, height.max(h))
+                    })
             }
             Element::Column(children) => {
-                let sizes = children.iter().map(Element::size);
-                let gaps = GAP * children.len().saturating_sub(1) as u32;
-                (
-                    sizes.clone().map(|s| s.0).max().unwrap_or(0),
-                    sizes.map(|s| s.1).sum::<u32>() + gaps,
-                )
+                children
+                    .iter()
+                    .enumerate()
+                    .fold((0, 0), |(width, height), (i, child)| {
+                        let (w, h) = child.size(text);
+                        let gap = if i == 0 { 0 } else { GAP };
+                        (width.max(w), height + gap + h)
+                    })
             }
         }
     }
@@ -67,35 +72,38 @@ impl Element {
         x: u32,
         y: u32,
     ) {
-        let (width, height) = self.size();
+        let (width, height) = self.size(&mut assets.text);
         match self {
             Element::Icon(name) => {
-                canvas.draw_pixmap(
-                    (x * style.scale) as i32,
-                    (y * style.scale) as i32,
-                    assets
-                        .icons
-                        .get(*name, style.filled, ICON * style.scale, style.color),
-                    &PixmapPaint::default(),
-                    Transform::identity(),
-                    None,
-                );
+                for (filled, opacity) in [(false, 1.0 - style.fill), (true, style.fill)] {
+                    if opacity <= 0.0 {
+                        continue;
+                    }
+                    canvas.draw_pixmap(
+                        (x * style.scale) as i32,
+                        (y * style.scale) as i32,
+                        assets
+                            .icons
+                            .get(*name, filled, ICON * style.scale, style.color),
+                        &PixmapPaint {
+                            opacity,
+                            ..PixmapPaint::default()
+                        },
+                        Transform::identity(),
+                        None,
+                    );
+                }
             }
             Element::Label(text) => {
                 let scale = style.scale;
-                assets.text.draw(
-                    canvas,
-                    text,
-                    TEXT * scale,
-                    style.color,
-                    x * scale,
-                    y * scale,
-                );
+                assets
+                    .text
+                    .draw(canvas, text, TEXT, scale, style.color, x * scale, y * scale);
             }
             Element::Row(children) => {
                 let mut left = x;
                 for child in children {
-                    let (w, h) = child.size();
+                    let (w, h) = child.size(&mut assets.text);
                     child.paint(canvas, assets, style, left, y + (height - h) / 2);
                     left += w + GAP;
                 }
@@ -103,7 +111,7 @@ impl Element {
             Element::Column(children) => {
                 let mut top = y;
                 for child in children {
-                    let (w, h) = child.size();
+                    let (w, h) = child.size(&mut assets.text);
                     child.paint(canvas, assets, style, x + (width - w) / 2, top);
                     top += h + GAP;
                 }
@@ -118,9 +126,10 @@ mod tests {
 
     #[test]
     fn rows_and_columns_add_their_gaps() {
+        let text = &mut Text::default();
         let two = || vec![icon(Icon::Launcher), icon(Icon::Launcher)];
-        assert_eq!(Element::Row(two()).size(), (44, 20));
-        assert_eq!(Element::Column(two()).size(), (20, 44));
-        assert_eq!(Element::Row(Vec::new()).size(), (0, 0));
+        assert_eq!(Element::Row(two()).size(text), (44, 20));
+        assert_eq!(Element::Column(two()).size(text), (20, 44));
+        assert_eq!(Element::Row(Vec::new()).size(text), (0, 0));
     }
 }

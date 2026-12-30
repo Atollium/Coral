@@ -3,7 +3,7 @@
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
 Early development: it draws a bar on each monitor with a launcher button.
-The button doesn't open anything yet.
+The button opens a popup with placeholder entries.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -11,6 +11,14 @@ See [SPEC.md](SPEC.md) for the plan.
     nix-shell --run 'labwc -s "cargo run"'
 
 From a desktop session, this opens labwc in a window with the bar inside.
+
+In the popup:
+
+- Tab or Down moves to the next entry, Shift+Tab or Up to the previous one.
+- Enter or Space chooses it.
+- Escape, or a click elsewhere, closes the popup.
+
+Choosing an entry only closes the popup for now.
 
 Options go after `cargo run --`:
 
@@ -24,16 +32,17 @@ For example: `nix-shell --run 'labwc -s "cargo run -- --top --light"'`
 
 Text:
 
-- [ ] Font shaping
-- [ ] Kerning
-- [ ] Font fallback and emoji
-- [ ] Bundle Geist Mono
+- [x] Font shaping
+- [x] Kerning
+- [x] Font fallback and emoji
+- [x] Bundle Geist Mono
 
 Components:
 
 - [x] Six interaction states, `icon`, `label`, `button`, `row`, `column`
-- [ ] Hover transition, keyboard focus ring and keyboard input
-- [ ] `popup`, `list`, `slider`, `toggle`, `text_input`
+- [x] Hover, press and active transitions
+- [x] `popup`, keyboard input and focus ring
+- [ ] `list`, `slider`, `toggle`, `text_input`
 
 Widgets:
 
@@ -52,5 +61,5 @@ Also:
 
 - [Evenlab](https://meetevenlab.vercel.app) color space ([license](licenses/Evenlab.txt))
 - [Phosphor](https://phosphoricons.com) icons ([license](licenses/Phosphor.txt))
-- [Geist](https://vercel.com/font) font ([license](licenses/Geist.txt))
+- [Geist](https://vercel.com/font) fonts ([Sans license](licenses/Geist.txt), [Mono license](licenses/GeistMono.txt))
 - [Clearstem](https://github.com/aurora-silicon/clearstem) text rendering ([license](licenses/Clearstem.txt))

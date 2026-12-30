@@ -1,110 +1,222 @@
-//! All text: Geist, rasterized by swash, darkened and blended by Clearstem.
-//!
-//! One glyph per character. Emoji and complex scripts need shaping and font
-//! fallback, which is not here yet.
+//! All text: shaped by cosmic-text, rasterized by swash, darkened and blended
+//! by Clearstem. Geist first; other scripts and emoji come from system fonts.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use clearstem::{
     blend_srgb_with_mode, compute_darkening, swash_ext::apply_darkening, CoverageLut,
     DarkeningParams, Mode,
 };
+use cosmic_text::{
+    fontdb, Attrs, Buffer, CacheKey, Family, FontSystem, LayoutGlyph, Metrics, Shaping, Wrap,
+};
 use resvg::tiny_skia::PixmapMut;
 use swash::{
-    scale::{image::Image, Render, ScaleContext, Source},
-    FontRef, GlyphId,
+    scale::{
+        image::{Content, Image},
+        Render, ScaleContext, Source, StrikeWith,
+    },
+    zeno::Vector,
+    FontRef,
 };
 
-const FONT: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
+const SANS: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
+const MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
 const WEIGHT: f32 = 400.0;
+/// Shaped strings kept before starting over, so changing text cannot pile up.
+const LINES: usize = 256;
 
-fn font() -> FontRef<'static> {
-    FontRef::from_index(FONT, 0).expect("bundled font is valid")
+/// The bundled fonts go in first, so they win over installed copies.
+fn fonts() -> FontSystem {
+    let mut db = fontdb::Database::new();
+    for font in [SANS, MONO] {
+        db.load_font_source(fontdb::Source::Binary(Arc::new(font)));
+    }
+    db.load_system_fonts();
+    db.set_sans_serif_family("Geist");
+    db.set_monospace_family("Geist Mono");
+    // Only picks between the Chinese, Japanese and Korean forms of a character.
+    let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default();
+    let locale = locale
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .replace('_', "-");
+    let locale = match locale.split('-').next() {
+        Some(language @ ("ja" | "ko")) => language.to_string(),
+        _ => locale,
+    };
+    FontSystem::new_with_locale_and_db(locale, db)
 }
 
-/// Width and line height in logical pixels.
-pub fn measure(text: &str, size: u32) -> (u32, u32) {
-    let font = font();
-    let metrics = font.metrics(&[]).scale(size as f32);
-    let advances = font.glyph_metrics(&[]).scale(size as f32);
-    let width: f32 = text
-        .chars()
-        .map(|c| advances.advance_width(font.charmap().map(c)))
-        .sum();
-    (
-        width.ceil() as u32,
-        (metrics.ascent + metrics.descent).ceil() as u32,
-    )
+struct Line {
+    glyphs: Vec<LayoutGlyph>,
+    width: f32,
 }
 
 pub struct Text {
+    fonts: FontSystem,
     context: ScaleContext,
     lut: CoverageLut,
-    /// Glyph masks by glyph and size in physical pixels.
-    cache: HashMap<(GlyphId, u32), Option<Image>>,
+    /// Shaped text by string and size in logical pixels.
+    lines: HashMap<(String, u32), Line>,
+    /// Glyph images by font, glyph, size and subpixel position.
+    glyphs: HashMap<CacheKey, Option<Image>>,
 }
 
 impl Default for Text {
     fn default() -> Self {
         Self {
+            fonts: fonts(),
             context: ScaleContext::new(),
             lut: CoverageLut::new(Mode::CoreText),
-            cache: HashMap::new(),
+            lines: HashMap::new(),
+            glyphs: HashMap::new(),
         }
     }
 }
 
+/// Ascent and descent of Geist, which set the line box even when another font
+/// draws some of the glyphs.
+fn line_box(size: f32) -> (f32, f32) {
+    let font = FontRef::from_index(SANS, 0).expect("bundled font is valid");
+    let metrics = font.metrics(&[]).scale(size);
+    (metrics.ascent, metrics.descent)
+}
+
 impl Text {
+    /// Applies kerning, ligatures, text direction and font fallback.
+    fn shape(&mut self, text: &str, size: u32) -> &Line {
+        let key = (text.to_string(), size);
+        if self.lines.len() >= LINES && !self.lines.contains_key(&key) {
+            self.lines.clear();
+        }
+        let fonts = &mut self.fonts;
+        self.lines.entry(key).or_insert_with(|| {
+            let size = size as f32;
+            let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
+            buffer.set_wrap(Wrap::None);
+            buffer.set_size(None, None);
+            buffer.set_text(
+                // Labels are one line.
+                &text.replace(['\n', '\r'], " "),
+                &Attrs::new().family(Family::SansSerif),
+                Shaping::Advanced,
+                None,
+            );
+            buffer.shape_until_scroll(fonts, false);
+            buffer.layout_runs().next().map_or(
+                Line {
+                    glyphs: Vec::new(),
+                    width: 0.0,
+                },
+                |run| Line {
+                    glyphs: run.glyphs.to_vec(),
+                    width: run.line_w,
+                },
+            )
+        })
+    }
+
+    /// Width and line height in logical pixels.
+    pub fn measure(&mut self, text: &str, size: u32) -> (u32, u32) {
+        let (ascent, descent) = line_box(size as f32);
+        (
+            self.shape(text, size).width.ceil() as u32,
+            (ascent + descent).ceil() as u32,
+        )
+    }
+
     /// Draws with the top left corner at (x, y), in physical pixels, over
-    /// whatever is already on the canvas.
+    /// whatever is already on the canvas. `size` is in logical pixels.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         canvas: &mut PixmapMut,
         text: &str,
         size: u32,
+        scale: u32,
         color: u32,
         x: u32,
         y: u32,
     ) {
-        let font = font();
-        let ppem = size as f32;
-        let baseline = y as i32 + font.metrics(&[]).scale(ppem).ascent.round() as i32;
-        let advances = font.glyph_metrics(&[]).scale(ppem);
+        self.shape(text, size);
+        let Self {
+            fonts,
+            context,
+            lut,
+            lines,
+            glyphs,
+        } = self;
+        let Some(line) = lines.get(&(text.to_string(), size)) else {
+            return;
+        };
+        let baseline = y as f32 + line_box((size * scale) as f32).0.round();
         let [_, r, g, b] = color.to_be_bytes();
 
         let (width, height) = (canvas.width() as i32, canvas.height() as i32);
         let pixels = canvas.data_mut().as_chunks_mut::<4>().0;
-        let mut pen = x as f32;
 
-        for c in text.chars() {
-            let glyph = font.charmap().map(c);
-            let context = &mut self.context;
-            let image = self.cache.entry((glyph, size)).or_insert_with(|| {
-                let mut scaler = context.builder(font).size(ppem).build();
-                let darkening = compute_darkening(&DarkeningParams::DEFAULT, ppem, WEIGHT, 1);
-                let mut render = Render::new(&[Source::Outline]);
-                apply_darkening(&mut render, darkening).render(&mut scaler, glyph)
-            });
-
-            if let Some(image) = image {
-                let left = pen.round() as i32 + image.placement.left;
-                let top = baseline - image.placement.top;
-                for (i, &alpha) in image.data.iter().enumerate() {
-                    let px = left + (i as u32 % image.placement.width) as i32;
-                    let py = top + (i as u32 / image.placement.width) as i32;
+        for glyph in &line.glyphs {
+            let glyph = glyph.physical((x as f32, baseline), scale as f32);
+            let image = glyphs
+                .entry(glyph.cache_key)
+                .or_insert_with(|| rasterize(fonts, context, glyph.cache_key));
+            let Some(image) = image else {
+                continue;
+            };
+            let left = glyph.x + image.placement.left;
+            let top = glyph.y - image.placement.top;
+            for row in 0..image.placement.height {
+                for column in 0..image.placement.width {
+                    let (px, py) = (left + column as i32, top + row as i32);
                     if px < 0 || py < 0 || px >= width || py >= height {
                         continue;
                     }
+                    let i = (row * image.placement.width + column) as usize;
                     // The canvas is BGRA, as Wayland wants it.
                     let pixel = &mut pixels[(py * width + px) as usize];
                     let under = [pixel[2], pixel[1], pixel[0]];
-                    let [r, g, b] = blend_srgb_with_mode(&self.lut, [r, g, b], under, alpha);
+                    let [r, g, b] = match image.content {
+                        // Emoji keep their own colors.
+                        Content::Color => {
+                            let source = &image.data[i * 4..i * 4 + 4];
+                            let alpha = source[3] as u32;
+                            std::array::from_fn(|c| {
+                                let mixed =
+                                    source[c] as u32 * alpha + under[c] as u32 * (255 - alpha);
+                                ((mixed + 127) / 255) as u8
+                            })
+                        }
+                        _ => blend_srgb_with_mode(lut, [r, g, b], under, image.data[i]),
+                    };
                     *pixel = [b, g, r, 255];
                 }
             }
-            pen += advances.advance_width(glyph);
         }
     }
+}
+
+fn rasterize(fonts: &mut FontSystem, context: &mut ScaleContext, key: CacheKey) -> Option<Image> {
+    let font = fonts.get_font(key.font_id, key.font_weight)?;
+    let ppem = f32::from_bits(key.font_size_bits);
+    let mut scaler = context
+        .builder(font.as_swash())
+        .size(ppem)
+        // Variable system fonts may default to another weight.
+        .variations([("wght", WEIGHT)])
+        .build();
+    let darkening = compute_darkening(&DarkeningParams::DEFAULT, ppem, WEIGHT, 1);
+    let mut render = Render::new(&[
+        Source::ColorOutline(0),
+        Source::ColorBitmap(StrikeWith::BestFit),
+        Source::Outline,
+    ]);
+    render.offset(Vector::new(key.x_bin.as_float(), key.y_bin.as_float()));
+    apply_darkening(&mut render, darkening).render(&mut scaler, key.glyph_id)
 }
 
 #[cfg(test)]
@@ -113,10 +225,11 @@ mod tests {
 
     #[test]
     fn text_marks_the_canvas_within_its_width() {
-        let (width, height) = measure("Coral", 14);
+        let mut text = Text::default();
+        let (width, height) = text.measure("Coral", 14);
         let mut data = vec![0; 100 * 30 * 4];
         let mut canvas = PixmapMut::from_bytes(&mut data, 100, 30).unwrap();
-        Text::default().draw(&mut canvas, "Coral", 14, 0xffff_ffff, 0, 0);
+        text.draw(&mut canvas, "Coral", 14, 1, 0xffff_ffff, 0, 0);
 
         let marked: Vec<_> = data
             .as_chunks::<4>()
@@ -128,5 +241,26 @@ mod tests {
             .collect();
         assert!(!marked.is_empty());
         assert!(marked.iter().all(|&(x, y)| x <= width && y <= height));
+    }
+
+    #[test]
+    fn kerns_and_uses_the_bundled_fonts() {
+        let mut text = Text::default();
+        let apart = text.shape("A", 100).width + text.shape("V", 100).width;
+        assert!(text.shape("AV", 100).width < apart);
+
+        for (family, name) in [
+            (fontdb::Family::SansSerif, "Geist"),
+            (fontdb::Family::Monospace, "Geist Mono"),
+        ] {
+            let query = fontdb::Query {
+                families: &[family],
+                ..Default::default()
+            };
+            let id = text.fonts.db().query(&query).expect("bundled font");
+            let face = text.fonts.db().face(id).unwrap();
+            assert_eq!(face.families[0].0, name);
+            assert!(matches!(face.source, fontdb::Source::Binary(_)));
+        }
     }
 }
