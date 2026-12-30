@@ -20,6 +20,34 @@ Options go after `cargo run --`:
 
 For example: `nix-shell --run 'labwc -s "cargo run -- --top --light"'`
 
+## To do
+
+Text:
+
+- [ ] Font shaping
+- [ ] Kerning
+- [ ] Font fallback and emoji
+- [ ] Bundle Geist Mono
+
+Components:
+
+- [x] Six interaction states, `icon`, `label`, `button`, `row`, `column`
+- [ ] Hover transition, keyboard focus ring and keyboard input
+- [ ] `popup`, `list`, `slider`, `toggle`, `text_input`
+
+Widgets:
+
+- [ ] Taskbar
+- [ ] Clock and minimize all
+- [ ] Launcher
+- [ ] Volume, internet and Bluetooth
+- [ ] Timer, clipboard and notifications
+- [ ] Battery, and volume and brightness pop-ups
+
+Also:
+
+- [ ] Config file, reloaded on change
+
 ## Credits
 
 - [Evenlab](https://meetevenlab.vercel.app) color space ([license](licenses/Evenlab.txt))
