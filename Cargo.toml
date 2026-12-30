@@ -6,8 +6,10 @@ license = "MIT"
 description = "A minimal, fast Wayland desktop shell for Linux"
 
 [dependencies]
+clearstem = { git = "https://github.com/aurora-silicon/clearstem", rev = "05fc0120d615d78548209c0ed008b67fd0093db2", features = ["swash"] }
 resvg = { version = "0.51.0", default-features = false }
 smithay-client-toolkit = { version = "0.20", default-features = false }
+swash = "0.2.11"
 
 [profile.release]
 lto = true

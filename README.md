@@ -2,7 +2,8 @@
 
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
-Early development: it currently draws an empty bar on each monitor.
+Early development: it draws a bar on each monitor with a launcher button.
+The button doesn't open anything yet.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -10,4 +11,18 @@ See [SPEC.md](SPEC.md) for the plan.
     nix-shell --run 'labwc -s "cargo run"'
 
 From a desktop session, this opens labwc in a window with the bar inside.
-Use `labwc -s "cargo run -- --top"` for a top bar.
+
+Options go after `cargo run --`:
+
+- `--top` puts the bar at the top.
+- `--light` uses the light theme.
+- `--demo` shows sample text on the launcher button (temporary).
+
+For example: `nix-shell --run 'labwc -s "cargo run -- --top --light"'`
+
+## Credits
+
+- [Evenlab](https://meetevenlab.vercel.app) color space ([license](licenses/Evenlab.txt))
+- [Phosphor](https://phosphoricons.com) icons ([license](licenses/Phosphor.txt))
+- [Geist](https://vercel.com/font) font ([license](licenses/Geist.txt))
+- [Clearstem](https://github.com/aurora-silicon/clearstem) text rendering ([license](licenses/Clearstem.txt))

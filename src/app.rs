@@ -28,7 +28,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     bar::Bar,
-    ui::{icon::Icon, theme},
+    ui::{state::Input, theme, Assets},
 };
 
 pub struct Coral {
@@ -42,7 +42,7 @@ pub struct Coral {
     pub theme: theme::Theme,
     pub seats: SeatState,
     pub pointer: Option<ThemedPointer>,
-    pub launcher_icon: Icon,
+    pub assets: Assets,
     pub bars: Vec<Bar>,
 }
 
@@ -215,20 +215,24 @@ impl PointerHandler for Coral {
             if let (Enter { .. }, Some(pointer)) = (&event.kind, &self.pointer) {
                 let _ = pointer.set_cursor(connection, CursorIcon::Default);
             }
-            let button = &mut self.bars[index].launcher;
-            let changed = match event.kind {
-                Enter { .. } | Motion { .. } => button.pointer_at(Some(event.position)),
-                Leave { .. } => button.pointer_at(None),
+            let input = match event.kind {
+                Enter { .. } | Motion { .. } => Input::At(event.position.0, event.position.1),
+                Leave { .. } => Input::Gone,
                 Press {
                     button: BTN_LEFT, ..
-                } => button.press(),
+                } => Input::Press,
                 Release {
                     button: BTN_LEFT, ..
-                } => button.release(),
-                _ => false,
+                } => Input::Release,
+                _ => continue,
             };
+            let launcher = &mut self.bars[index].launcher;
+            let response = launcher.handle(input);
+            if response.clicked {
+                launcher.state.active = !launcher.state.active;
+            }
             // Redraw only when the look changes.
-            if changed {
+            if response.redraw || response.clicked {
                 self.draw(index);
             }
         }

@@ -14,7 +14,13 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    ui::{button, button::IconButton, theme},
+    ui::{
+        button,
+        button::Button,
+        icon::Icon,
+        layout::{icon, label, Element},
+        theme,
+    },
 };
 
 /// One bar on one monitor.
@@ -23,7 +29,7 @@ pub struct Bar {
     pub layer: LayerSurface,
     pub width: u32,
     pub scale: i32,
-    pub launcher: IconButton,
+    pub launcher: Button,
 }
 
 impl Coral {
@@ -41,12 +47,18 @@ impl Coral {
         layer.set_size(0, theme::BAR_HEIGHT);
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
+        // Temporary: `--demo` shows a label until the clock needs one.
+        let content = if std::env::args().any(|arg| arg == "--demo") {
+            Element::Row(vec![icon(Icon::Launcher), label("Coral 12:45 Wed 30 Dec")])
+        } else {
+            icon(Icon::Launcher)
+        };
         self.bars.push(Bar {
             output,
             layer,
             width: 0,
             scale: 1,
-            launcher: IconButton::new(8, (theme::BAR_HEIGHT - button::SIZE) / 2),
+            launcher: Button::new(8, (theme::BAR_HEIGHT - button::HEIGHT) / 2, content),
         });
     }
 
@@ -62,16 +74,12 @@ impl Coral {
             .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
             .expect("failed to create buffer");
 
-        for pixel in canvas.chunks_exact_mut(4) {
-            pixel.copy_from_slice(&self.theme.bg.to_le_bytes());
+        for pixel in canvas.as_chunks_mut::<4>().0 {
+            *pixel = self.theme.bg.to_le_bytes();
         }
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
-            bar.launcher.paint(
-                &mut pixmap,
-                &self.theme,
-                &mut self.launcher_icon,
-                bar.scale as u32,
-            );
+            bar.launcher
+                .paint(&mut pixmap, &self.theme, &mut self.assets, bar.scale as u32);
         }
 
         let surface = bar.layer.wl_surface();

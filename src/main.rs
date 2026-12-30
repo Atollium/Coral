@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         theme,
         seats: SeatState::new(&globals, &qh),
         pointer: None,
-        launcher_icon: ui::icon::Icon::launcher(),
+        assets: ui::Assets::default(),
         bars: Vec::new(),
     };
 
