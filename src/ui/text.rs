@@ -3,6 +3,8 @@
 
 use std::{collections::HashMap, sync::Arc};
 
+use super::theme;
+
 use clearstem::{
     blend_srgb_with_mode, compute_darkening, swash_ext::apply_darkening, CoverageLut,
     DarkeningParams, Mode,
@@ -132,7 +134,7 @@ impl Text {
 
     /// `text` cut with an ellipsis so it is at most `max` logical pixels wide.
     pub fn truncate(&mut self, text: &str, max: u32) -> String {
-        self.truncate_at(text, max, 14)
+        self.truncate_at(text, max, theme::TEXT)
     }
 
     pub fn truncate_at(&mut self, text: &str, max: u32, size: u32) -> String {

@@ -16,15 +16,23 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    ui::{button, button::Button, icon::Icon, layout::icon, state::Input, theme},
+    popup::Tool,
+    ui::{
+        button,
+        button::Button,
+        icon::Icon,
+        layout::icon,
+        state::{Input, Rect},
+        theme,
+    },
     widgets::{clock, taskbar::Taskbar},
 };
 
 /// Space at the right end of the bar.
-const MARGIN: u32 = 8;
-const CLOCK_GAP: u32 = 12;
-const CLOCK_TEXT: u32 = 14;
-const DATE_TEXT: u32 = 12;
+const MARGIN: u32 = theme::SPACE_XS;
+const CLOCK_GAP: u32 = theme::SPACE_S;
+const CLOCK_TEXT: u32 = theme::CAPTION;
+const DATE_TEXT: u32 = theme::CAPTION;
 
 /// One bar on one monitor.
 pub struct Bar {
@@ -40,6 +48,22 @@ pub struct Bar {
     pub pointer: Option<(f64, f64)>,
     /// A frame callback is on its way, so do not ask for a second one.
     pub frame_pending: bool,
+}
+
+impl Bar {
+    pub fn tool_area(&self, tool: Tool) -> Option<Rect> {
+        match tool {
+            Tool::Launcher => Some(self.launcher.area()),
+            Tool::Minimize => self.minimize.as_ref().map(Button::area),
+        }
+    }
+
+    /// The tool whose button is at (x, y).
+    pub fn tool_at(&self, x: f64, y: f64) -> Option<Tool> {
+        [Tool::Launcher, Tool::Minimize]
+            .into_iter()
+            .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
+    }
 }
 
 impl Coral {
@@ -58,7 +82,7 @@ impl Coral {
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
         let button_y = (theme::BAR_HEIGHT - button::TILE) / 2;
-        let launcher = Button::tile(8, button_y, icon(Icon::Launcher));
+        let launcher = Button::tile(MARGIN, button_y, icon(Icon::Launcher));
         self.bars.push(Bar {
             output,
             layer,

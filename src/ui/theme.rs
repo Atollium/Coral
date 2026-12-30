@@ -3,31 +3,35 @@
 use super::color::lch;
 
 // Sizes in logical pixels. Components use these and define none of their own.
+/// Between stacked controls, as in menus and tabs.
+pub const SPACE_XXS: u32 = 2;
 pub const SPACE_XS: u32 = 4;
 pub const SPACE_S: u32 = 8;
 /// Buttons, rows and fields.
 pub const RADIUS: u32 = 4;
 /// Panels and popups: `RADIUS` plus their `SPACE_XS` padding.
 pub const RADIUS_PANEL: u32 = 8;
-/// Small controls, such as a close button.
 /// Icons beside text.
 pub const ICON_S: u32 = 16;
 /// Icons alone in a button.
-pub const ICON: u32 = 20;
-/// App icons.
+pub const ICON: u32 = 18;
+/// App icons on the bar and in popups.
+pub const ICON_APP: u32 = 20;
+/// App icons beside two lines of text.
 pub const ICON_L: u32 = 24;
 /// Thickness of a dividing line.
 pub const DIVIDER: u32 = 1;
+/// Small controls, such as a close button.
 pub const CONTROL_S: u32 = 24;
-/// Buttons and menu rows.
+/// Buttons, menu rows and taskbar tiles.
 pub const CONTROL: u32 = 32;
-/// List rows, fields and taskbar tiles.
+/// List rows and fields.
 pub const CONTROL_L: u32 = 40;
-pub const TEXT: u32 = 14;
+pub const TEXT: u32 = 13;
 pub const CAPTION: u32 = 12;
 
 /// Bar height in logical pixels.
-pub const BAR_HEIGHT: u32 = 48;
+pub const BAR_HEIGHT: u32 = 40;
 
 /// Pink, close to #F26D8E.
 const ACCENT_HUE: f64 = 11.0;
@@ -69,13 +73,13 @@ impl Theme {
     pub fn dark() -> Self {
         let gray = |l| lch(l, TINT, ACCENT_HUE);
         Self {
-            bg: gray(0.07),
-            surface: gray(0.11),
-            hover: gray(0.17),
-            pressed: gray(0.22),
-            selected: gray(0.14),
-            selected_hover: gray(0.20),
-            selected_pressed: gray(0.25),
+            bg: gray(0.04),
+            surface: gray(0.07),
+            hover: gray(0.13),
+            pressed: gray(0.18),
+            selected: gray(0.11),
+            selected_hover: gray(0.16),
+            selected_pressed: gray(0.20),
             text: gray(0.94),
             muted: gray(0.68),
             accent: lch(0.63, 0.31, ACCENT_HUE),
@@ -84,11 +88,11 @@ impl Theme {
             on_accent: gray(0.12),
             accent_text: lch(0.63, 0.31, ACCENT_HUE),
             danger: lch(0.70, 0.34, 28.0),
-            border: gray(0.21),
+            border: gray(0.18),
             selection: lch(0.42, 0.18, ACCENT_HUE),
-            row: gray(0.19),
-            row_hover: gray(0.22),
-            row_pressed: gray(0.26),
+            row: gray(0.14),
+            row_hover: gray(0.17),
+            row_pressed: gray(0.21),
         }
     }
 

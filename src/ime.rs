@@ -6,7 +6,7 @@ use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_v3::{self, ZwpTextInputV3},
 };
 
-use crate::app::Coral;
+use crate::{app::Coral, ui::theme};
 
 pub struct Ime {
     manager: Option<ZwpTextInputManagerV3>,
@@ -69,7 +69,7 @@ impl Dispatch<ZwpTextInputV3, ()> for Coral {
             zwp_text_input_v3::Event::Enter { .. } => {
                 if let Some((x, y)) = coral.cursor_area() {
                     input.enable();
-                    input.set_cursor_rectangle(x, y, 1, 48);
+                    input.set_cursor_rectangle(x, y, 1, theme::CONTROL_L as i32);
                     input.commit();
                 }
             }

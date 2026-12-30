@@ -18,12 +18,13 @@ use super::{
 
 pub const HEIGHT: u32 = theme::CONTROL;
 /// Side of a square icon button, as on the taskbar.
-pub const TILE: u32 = theme::CONTROL_L;
+pub const TILE: u32 = theme::CONTROL;
 const PADDING: u32 = theme::SPACE_S;
 const RADIUS: u32 = theme::RADIUS;
 /// Space between neighboring buttons.
-pub const SPACING: u32 = 4;
+pub const SPACING: u32 = theme::SPACE_XS;
 const MARK_HEIGHT: u32 = 3;
+const CURSOR_HEIGHT: u32 = 16;
 
 /// The line along the bottom of a button.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -48,7 +49,7 @@ pub struct Button {
     /// Content starts at the left edge, as in a menu.
     pub left: bool,
     pub trailing: Option<Icon>,
-    /// The line at the left of a row chosen with the keyboard.
+    /// The line at the left of a selected tab, or a row chosen with the keyboard.
     pub cursor: Fade,
     area: Rect,
     pub content: Element,
@@ -194,9 +195,9 @@ impl Button {
         if cursor > 0.0 {
             let pill = Rect {
                 x: area.x,
-                y: area.y + area.height.saturating_sub(20) / 2,
+                y: area.y + area.height.saturating_sub(CURSOR_HEIGHT) / 2,
                 width: 3,
-                height: 20,
+                height: CURSOR_HEIGHT,
             };
             // It fades in from the color under it.
             let under = background.unwrap_or(theme.surface);

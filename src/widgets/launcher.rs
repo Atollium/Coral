@@ -1,12 +1,9 @@
-use std::{collections::HashMap, path::PathBuf, time::Instant};
+use std::{collections::HashMap, path::PathBuf, rc::Rc, time::Instant};
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
 use crate::{
-    services::{
-        apps::{self, App},
-        order::Order,
-    },
+    services::{apps::App, order::Order},
     ui::{
         icon::Icon,
         layout::{label, Element},
@@ -20,9 +17,9 @@ use crate::{
     },
 };
 
-const NAME: u32 = 300;
+const NAME: u32 = 280;
 /// Wide enough to leave clear room after the longest tab name.
-const TABS: u32 = 168;
+const TABS: u32 = 144;
 
 /// The tabs, with the desktop categories each one shows.
 const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
@@ -30,7 +27,7 @@ const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
     (Icon::Launcher, "All apps", &[]),
     (Icon::Globe, "Internet", &["Network"]),
     (
-        Icon::Play,
+        Icon::Music,
         "Media",
         &["AudioVideo", "Audio", "Video", "Graphics"],
     ),
@@ -75,7 +72,7 @@ struct Menu {
 pub struct Launcher {
     panel: SearchPanel,
     menu: Option<Menu>,
-    apps: Vec<App>,
+    apps: Rc<[App]>,
     tabs: Tabs,
     tab: usize,
     /// The query and tab the matches are for.
@@ -112,12 +109,12 @@ fn local(input: Input, x: u32, y: u32) -> Input {
 }
 
 impl Launcher {
-    pub fn open(order: &Order, assets: &mut Assets) -> Self {
+    pub fn open(apps: Rc<[App]>, order: &Order, assets: &mut Assets) -> Self {
         let mut launcher = Self {
             panel: SearchPanel::new("Search apps", TABS),
             tabs: Tabs::new(
                 search_panel::PADDING,
-                theme::CONTROL_L + 3 * search_panel::PADDING,
+                search_panel::TOP,
                 TABS,
                 &[
                     // The lists of apps, then the categories.
@@ -127,7 +124,7 @@ impl Launcher {
             ),
             tab: ALL,
             menu: None,
-            apps: apps::all(),
+            apps,
             query: None,
             matches: Vec::new(),
             icons: HashMap::new(),
@@ -187,10 +184,13 @@ impl Launcher {
                 .clone();
             let mut lines = vec![label(&text.truncate(&app.name, NAME))];
             if !app.description.is_empty() {
-                let description = text.truncate_at(&app.description, NAME, 12);
+                let description = text.truncate_at(&app.description, NAME, theme::CAPTION);
                 lines.push(Element::Caption(description));
             }
-            let row = Element::Row(vec![Element::Image(file), Element::Stack(lines)]);
+            let row = Element::Row(vec![
+                Element::Image(file, theme::ICON_L),
+                Element::Stack(lines),
+            ]);
             (row, pinned(order, app).then_some(Icon::Pin))
         });
     }
@@ -399,7 +399,7 @@ impl Launcher {
                 scale,
                 theme.muted,
                 x * scale,
-                96 * scale,
+                (search_panel::TOP + theme::CONTROL_S) * scale,
             );
         }
         let menu = self.menu.as_ref().map(|m| (&m.popup, m.x, m.y));

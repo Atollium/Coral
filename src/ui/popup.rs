@@ -16,7 +16,7 @@ use super::{
 
 const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::SPACE_XS;
-pub const GAP: u32 = theme::SPACE_XS;
+pub const GAP: u32 = theme::SPACE_XXS;
 const RADIUS: u32 = theme::RADIUS_PANEL;
 /// How far a popup slides while it appears.
 const SLIDE: f32 = 8.0;

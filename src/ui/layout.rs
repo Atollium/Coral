@@ -7,7 +7,7 @@ use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef,
 use super::{icon::Icon, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
-const LINE_GAP: u32 = 1;
+const LINE_GAP: u32 = 0;
 const TEXT: u32 = theme::TEXT;
 const CAPTION: u32 = theme::CAPTION;
 /// The box a window preview is fitted into.
@@ -20,8 +20,8 @@ pub enum Element {
     Label(String),
     Caption(String),
     Stack(Vec<Element>),
-    /// An icon file in its own colors, such as an app's.
-    Image(Option<PathBuf>),
+    /// An icon file in its own colors, such as an app's, and its size.
+    Image(Option<PathBuf>, u32),
     /// A window preview. Empty until the first frame arrives.
     Thumbnail(Option<Rc<Pixmap>>),
     Row(Vec<Element>),
@@ -37,7 +37,7 @@ pub fn label(text: &str) -> Element {
 }
 
 pub fn image(path: Option<PathBuf>) -> Element {
-    Element::Image(path)
+    Element::Image(path, theme::ICON_APP)
 }
 
 /// What every element is painted with.
@@ -77,7 +77,7 @@ impl Element {
         match self {
             Element::Icon(_) => (theme::ICON, theme::ICON),
             Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
-            Element::Image(_) => (theme::ICON_L, theme::ICON_L),
+            Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, CAPTION),
             Element::Stack(children) => {
                 children
@@ -138,7 +138,7 @@ impl Element {
                     stamp(canvas, image, x, y, style.zoom, opacity * style.opacity);
                 }
             }
-            Element::Image(path) => {
+            Element::Image(path, _) => {
                 let size = width * style.scale;
                 let image = path
                     .as_deref()
@@ -229,8 +229,8 @@ mod tests {
     fn rows_and_columns_add_their_gaps() {
         let text = &mut Text::default();
         let two = || vec![icon(Icon::Launcher), icon(Icon::Launcher)];
-        assert_eq!(Element::Row(two()).size(text), (48, 20));
-        assert_eq!(Element::Column(two()).size(text), (20, 44));
+        assert_eq!(Element::Row(two()).size(text), (44, 18));
+        assert_eq!(Element::Column(two()).size(text), (18, 40));
         assert_eq!(Element::Row(Vec::new()).size(text), (0, 0));
     }
 }

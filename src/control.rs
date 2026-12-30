@@ -18,7 +18,7 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_h
 use crate::{
     app::Coral,
     ipc::Command,
-    popup::{Action, Kind},
+    popup::{Action, Kind, Tool},
     services::{
         apps,
         windows::{self, Click},
@@ -36,6 +36,9 @@ const LEAVE_DELAY: Duration = Duration::from_millis(200);
 pub struct Control {
     open_timer: Option<RegistrationToken>,
     close_timer: Option<RegistrationToken>,
+    /// The other button under the pointer, and the wait for its tooltip.
+    tool: Option<Tool>,
+    tip_timer: Option<RegistrationToken>,
     /// The app button under the pointer.
     over: Option<String>,
     /// The app under a held left button, and what a click will do. Decided
@@ -160,6 +163,40 @@ impl Coral {
                 });
             }
             None => {}
+        }
+    }
+
+    /// The pointer is over another icon-only button, or none.
+    fn hover_tool(&mut self, qh: &QueueHandle<Self>, index: usize, tool: Option<Tool>) {
+        if tool == self.control.tool {
+            return;
+        }
+        self.control.tool = tool;
+        self.cancel_tip();
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|p| matches!(p.kind, Kind::Tooltip(_)))
+        {
+            self.close_popup(qh);
+        }
+        let Some(tool) = tool else {
+            return;
+        };
+        let bar = self.bars[index].layer.wl_surface().clone();
+        self.control.tip_timer = self.after(HOVER_DELAY, qh, move |coral, qh| {
+            coral.control.tip_timer = None;
+            // A menu or the launcher is more wanted than a name.
+            let free = coral.popup.is_none() && coral.overlay.is_none();
+            if let Some(index) = coral.bar_index(&bar).filter(|_| free) {
+                coral.open_popup(qh, index, Kind::Tooltip(tool), None);
+            }
+        });
+    }
+
+    fn cancel_tip(&mut self) {
+        if let Some(timer) = self.control.tip_timer.take() {
+            self.handle.remove(timer);
         }
     }
 
@@ -337,6 +374,7 @@ impl Coral {
             Input::Press | Input::Release => {}
         }
         let over = bar.taskbar.app_at(x, y).map(str::to_string);
+        let tool = bar.tool_at(x, y);
 
         match (input, button) {
             (Input::Press, _) => self.bar_press(qh, index, over.clone(), button, serial, (x, y)),
@@ -356,10 +394,14 @@ impl Coral {
 
         match input {
             Input::At(..) => {
+                self.hover_tool(qh, index, tool);
                 let over = over.filter(|_| !self.bars[index].taskbar.dragging());
                 self.hover(qh, index, over);
             }
-            Input::Gone => self.hover(qh, index, None),
+            Input::Gone => {
+                self.hover_tool(qh, index, None);
+                self.hover(qh, index, None);
+            }
             Input::Press | Input::Release => {}
         }
     }
@@ -375,6 +417,7 @@ impl Coral {
     ) {
         self.cancel_open();
         self.cancel_close();
+        self.cancel_tip();
         self.leave_keys(qh);
 
         // A press elsewhere on the bar closes the popup.
@@ -384,7 +427,7 @@ impl Coral {
         let keep = self.popup.as_ref().is_some_and(|p| match &p.kind {
             Kind::Overflow => on_more,
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
-            Kind::Menu(_) => false,
+            Kind::Menu(_) | Kind::Tooltip(_) => false,
         });
         if !keep {
             self.close_popup(qh);

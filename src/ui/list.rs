@@ -15,7 +15,7 @@ use super::{
 
 const NOTCH: f64 = 15.0;
 const ROW: u32 = theme::CONTROL_L;
-const BETWEEN: u32 = 2;
+const BETWEEN: u32 = 0;
 const STEP: u32 = ROW + BETWEEN;
 
 pub struct List {

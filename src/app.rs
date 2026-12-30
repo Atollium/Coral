@@ -3,7 +3,7 @@
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
-    delegate_seat, delegate_shm,
+    delegate_seat, delegate_shm, delegate_subcompositor,
     output::{OutputHandler, OutputState},
     reexports::calloop::LoopHandle,
     reexports::client::protocol::{wl_keyboard, wl_pointer, wl_seat},
@@ -25,6 +25,7 @@ use smithay_client_toolkit::{
         WaylandSurface,
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
+    subcompositor::SubcompositorState,
 };
 
 use crate::{
@@ -33,7 +34,9 @@ use crate::{
     keyboard::Keyboard,
     overlay::Overlay,
     popup::OpenPopup,
-    services::{capture::Captures, clipboard::Clipboard, order::Order, windows::Windows},
+    services::{
+        apps::Catalog, capture::Captures, clipboard::Clipboard, order::Order, windows::Windows,
+    },
     ui::{theme, Assets},
 };
 
@@ -41,6 +44,7 @@ pub struct Coral {
     pub registry: RegistryState,
     pub outputs: OutputState,
     pub compositor: CompositorState,
+    pub subcompositor: SubcompositorState,
     pub layer_shell: LayerShell,
     pub xdg: XdgShell,
     pub shm: Shm,
@@ -57,6 +61,7 @@ pub struct Coral {
     pub clipboard: Clipboard,
     pub control: Control,
     pub order: Order,
+    pub catalog: Catalog,
     pub captures: Captures,
     pub handle: LoopHandle<'static, Coral>,
     pub qh: QueueHandle<Coral>,
@@ -240,6 +245,7 @@ impl ProvidesRegistryState for Coral {
 }
 
 delegate_compositor!(Coral);
+delegate_subcompositor!(Coral);
 delegate_output!(Coral);
 delegate_layer!(Coral);
 delegate_shm!(Coral);

@@ -3,8 +3,11 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
     env, fs,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    rc::Rc,
+    time::SystemTime,
 };
 
 /// The usual places for apps and icons, most important first.
@@ -170,6 +173,9 @@ fn listed(entry: &str, desktops: &str) -> bool {
         && names("NotShowIn") != Some(true)
 }
 
+/// How many folders deep apps are looked for.
+const DEPTH: u8 = 3;
+
 fn scan(dir: &Path, prefix: &str, depth: u8, found: &mut HashMap<String, String>) {
     for file in fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = file.path();
@@ -195,7 +201,7 @@ fn scan(dir: &Path, prefix: &str, depth: u8, found: &mut HashMap<String, String>
 fn collect(dirs: &[PathBuf], desktops: &str) -> Vec<App> {
     let mut found = HashMap::new();
     for dir in dirs {
-        scan(&dir.join("applications"), "", 3, &mut found);
+        scan(&dir.join("applications"), "", DEPTH, &mut found);
     }
     let locales = locales();
     let mut apps: Vec<App> = found
@@ -232,9 +238,47 @@ fn collect(dirs: &[PathBuf], desktops: &str) -> Vec<App> {
     apps
 }
 
-pub fn all() -> Vec<App> {
-    let desktops = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    collect(&data_dirs(), &desktops)
+/// Where each applications folder leads and when it last changed. The path
+/// matters on NixOS, where store files all carry the same time.
+type Stamp = Vec<(PathBuf, Option<SystemTime>)>;
+
+fn stamp(dir: &Path, depth: u8, found: &mut Stamp) {
+    let Ok(real) = fs::canonicalize(dir) else {
+        return;
+    };
+    let changed = fs::metadata(&real).and_then(|m| m.modified()).ok();
+    found.push((real, changed));
+    for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if depth > 0 && file.path().is_dir() {
+            stamp(&file.path(), depth - 1, found);
+        }
+    }
+}
+
+/// Every listed app, read again only after an applications folder changed.
+#[derive(Default)]
+pub struct Catalog {
+    stamp: Stamp,
+    apps: Rc<[App]>,
+}
+
+impl Catalog {
+    pub fn apps(&mut self) -> Rc<[App]> {
+        self.read(&data_dirs())
+    }
+
+    fn read(&mut self, dirs: &[PathBuf]) -> Rc<[App]> {
+        let mut now = Stamp::new();
+        for dir in dirs {
+            stamp(&dir.join("applications"), DEPTH, &mut now);
+        }
+        if now != self.stamp {
+            let desktops = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+            self.apps = collect(dirs, &desktops).into();
+            self.stamp = now;
+        }
+        self.apps.clone()
+    }
 }
 
 impl App {
@@ -344,6 +388,8 @@ impl Info {
             shell.arg("-e");
         }
         shell.args(&self.exec).stdin(Stdio::null());
+        // Its own group, so Ctrl+C on Coral does not reach the app.
+        shell.process_group(0);
         if let Some(dir) = &self.dir {
             shell.current_dir(dir);
         }

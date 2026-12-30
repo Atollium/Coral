@@ -30,6 +30,7 @@ use smithay_client_toolkit::{
         xdg::XdgShell,
     },
     shm::{slot::SlotPool, Shm},
+    subcompositor::SubcompositorState,
 };
 
 use app::Coral;
@@ -74,11 +75,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let handle = event_loop.handle();
 
     let shm = Shm::bind(&globals, &qh)?;
+    let compositor = CompositorState::bind(&globals, &qh)?;
+    let subcompositor =
+        SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh)?;
     let pool = SlotPool::new(4096, &shm)?;
     let mut coral = Coral {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
-        compositor: CompositorState::bind(&globals, &qh)?,
+        compositor,
+        subcompositor,
         layer_shell: LayerShell::bind(&globals, &qh)?,
         xdg: XdgShell::bind(&globals, &qh)?,
         shm,
@@ -95,6 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         control: control::Control::default(),
         order: services::order::Order::load(),
         captures: services::capture::Captures::bind(&globals, &qh),
+        catalog: services::apps::Catalog::default(),
         handle: handle.clone(),
         qh: qh.clone(),
         popup: None,

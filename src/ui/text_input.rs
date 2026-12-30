@@ -67,6 +67,8 @@ pub struct TextInput {
     clicked: Option<Instant>,
     preedit: String,
     state: State,
+    /// Without a fill, as the header of a panel.
+    pub bare: bool,
 }
 
 impl TextInput {
@@ -92,6 +94,7 @@ impl TextInput {
             clicked: None,
             preedit: String::new(),
             state,
+            bare: false,
         }
     }
 
@@ -269,7 +272,9 @@ impl TextInput {
     ) {
         let area = self.area;
         // A field keeps one fill, so the selection stands out in every state.
-        fill_rounded(canvas, area, RADIUS, theme.hover, scale);
+        if !self.bare {
+            fill_rounded(canvas, area, RADIUS, theme.hover, scale);
+        }
         let color = theme.text;
         if let Some(name) = self.icon {
             let image = assets.icons.get(name, false, ICON * scale, theme.muted);

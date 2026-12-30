@@ -4,6 +4,7 @@ use std::{rc::Rc, time::Instant};
 
 use resvg::tiny_skia::{Pixmap, PixmapMut};
 use smithay_client_toolkit::{
+    compositor::Region,
     delegate_xdg_popup,
     globals::GlobalData,
     reexports::{
@@ -48,7 +49,7 @@ use crate::{
 /// Space between the bar and the popup.
 const OFFSET: i32 = 8;
 const CARD_WIDTH: u32 = 216;
-const CARD_HEIGHT: u32 = 164;
+const CARD_HEIGHT: u32 = 156;
 /// Room for an app's or window's name beside its icon.
 const NAME: u32 = 128;
 const CLOSE: u32 = theme::CONTROL_S;
@@ -60,6 +61,24 @@ pub enum Kind {
     /// The windows of an app, shown on hover.
     Previews(String),
     Overflow,
+    /// The name of an icon-only button.
+    Tooltip(Tool),
+}
+
+/// The buttons on the bar that show only an icon and are not apps.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tool {
+    Launcher,
+    Minimize,
+}
+
+impl Tool {
+    fn name(self) -> &'static str {
+        match self {
+            Tool::Launcher => "Apps",
+            Tool::Minimize => "Minimize all",
+        }
+    }
 }
 
 /// What choosing an item does.
@@ -164,7 +183,7 @@ impl Coral {
                 x: area.x + area.width - CLOSE - theme::SPACE_XS,
                 y: area.y
                     + if cards {
-                        theme::SPACE_S
+                        theme::SPACE_XS
                     } else {
                         (button::HEIGHT - CLOSE) / 2
                     },
@@ -229,8 +248,25 @@ impl Coral {
         })
     }
 
+    fn tooltip(&mut self, tool: Tool) -> Built {
+        let name = tool.name();
+        let width = self.assets.text.measure(name, theme::TEXT).0 + 2 * theme::SPACE_S;
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width,
+            height: CLOSE,
+        };
+        Built {
+            content: Popup::placed(vec![Button::sized(area, label(name))], (width, CLOSE)),
+            actions: vec![Action::Nothing],
+            windows: Vec::new(),
+        }
+    }
+
     fn build(&mut self, index: usize, kind: &Kind) -> Option<Built> {
         match kind {
+            Kind::Tooltip(tool) => Some(self.tooltip(*tool)),
             Kind::Previews(app) => self.previews(index, app),
             Kind::Menu(app) => self.menu(index, app),
             Kind::Overflow => {
@@ -276,6 +312,7 @@ impl Coral {
         let area = match &kind {
             Kind::Menu(app) | Kind::Previews(app) => bar.taskbar.anchor(app),
             Kind::Overflow => bar.taskbar.more_area(),
+            Kind::Tooltip(tool) => bar.tool_area(*tool),
         };
         let Some(area) = area else {
             return;
@@ -309,6 +346,14 @@ impl Coral {
             return;
         };
         bar.layer.get_popup(surface.xdg_popup());
+        // A tooltip is only read, so it never takes the pointer.
+        if let Kind::Tooltip(_) = kind {
+            if let Ok(nothing) = Region::new(&self.compositor) {
+                surface
+                    .wl_surface()
+                    .set_input_region(Some(nothing.wl_region()));
+            }
+        }
         let grab = serial.zip(self.seat.as_ref());
         if let Some((serial, seat)) = grab {
             surface.xdg_popup().grab(seat, serial);

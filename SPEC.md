@@ -22,7 +22,7 @@ It is a shell only, not a compositor or window manager.
 
 ## Bar
 
-- Top or bottom (default: bottom), about 48 px, attached to the screen edge.
+- Top or bottom (default: bottom), about 40 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
 Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth, Output volume, Input volume, Clock, Minimize all.
@@ -109,12 +109,12 @@ The reduced motion option turns all of these off. No frames are requested when n
 
 | Token | Values |
 |---|---|
-| Spacing | 4, 8 |
+| Spacing | 2, 4, 8 |
 | Radius | 4 controls, 8 panels |
 | Control height | 24, 32, 40 |
 | Shadows | none |
-| Icon size | 16 beside text, 20 alone, 24 app icons |
-| Text size | 12, 14 |
+| Icon size | 16 beside text, 18 alone, 20 app icons, 24 beside two lines |
+| Text size | 12, 13 |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
 | Motion | 120 ms hover, 180 ms popups |
 
@@ -141,7 +141,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 - Hover, press and active changes use the 120 ms transition.
 - A keyboard focus ring is drawn on top of any state. A text field shows its caret instead.
 
-**Exceptions:** disabled is a single dimmed style with no hover or press response. A text field keeps one fill, so selected text stays visible.
+**Exceptions:** disabled is a single dimmed style with no hover or press response. A text field keeps one fill, or none as the header of a panel, so selected text stays visible.
 
 The selected row of a list shows only once the arrows are in use (with its line) or while searching.
 

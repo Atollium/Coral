@@ -2,8 +2,9 @@ use std::time::Instant;
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 use smithay_client_toolkit::{
+    compositor::Region,
     reexports::client::{
-        protocol::{wl_shm, wl_surface},
+        protocol::{wl_shm, wl_subsurface::WlSubsurface, wl_surface},
         QueueHandle,
     },
     shell::{
@@ -23,6 +24,7 @@ use crate::{
 };
 
 const MARGIN: u32 = 8;
+/// How far the panel slides as it appears. No more than `MARGIN`.
 const SLIDE: f32 = 8.0;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_LEFT: u32 = 0x110;
@@ -32,7 +34,11 @@ struct Shade {
 }
 
 pub struct Overlay {
+    /// Covers the screen to catch clicks outside. It is drawn only when sized.
     layer: LayerSurface,
+    /// The launcher itself, so a redraw touches no more than the panel.
+    panel: wl_surface::WlSurface,
+    place: WlSubsurface,
     shades: Vec<Shade>,
     parent: wl_surface::WlSurface,
     launcher: Launcher,
@@ -44,9 +50,17 @@ pub struct Overlay {
     pointer: Option<(f64, f64)>,
 }
 
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        self.place.destroy();
+        self.panel.destroy();
+    }
+}
+
 impl Overlay {
     pub fn owns(&self, surface: &wl_surface::WlSurface) -> bool {
         self.layer.wl_surface() == surface
+            || &self.panel == surface
             || self.shades.iter().any(|s| s.layer.wl_surface() == surface)
     }
 
@@ -100,7 +114,8 @@ impl Coral {
         self.leave_keys(qh);
         self.close_popup(qh);
         self.keyboard.reset_compose();
-        let launcher = Launcher::open(&self.order, &mut self.assets);
+        let apps = self.catalog.apps();
+        let launcher = Launcher::open(apps, &self.order, &mut self.assets);
         let layer = self.cover(qh, index, KeyboardInteractivity::Exclusive);
         let shades = (0..self.bars.len())
             .filter(|&other| other != index)
@@ -108,12 +123,22 @@ impl Coral {
                 layer: self.cover(qh, other, KeyboardInteractivity::None),
             })
             .collect();
+        let (place, panel) = self
+            .subcompositor
+            .create_subsurface(layer.wl_surface().clone(), qh);
+        place.set_desync();
+        // No input, so the pointer is read from the surface under it.
+        if let Ok(nothing) = Region::new(&self.compositor) {
+            panel.set_input_region(Some(nothing.wl_region()));
+        }
         let mut appear = Tween::new(0.0);
         appear.go(1.0, motion::SLOW, Instant::now());
         let bar = &mut self.bars[index];
         bar.launcher.state.set_active(true);
         self.overlay = Some(Overlay {
             layer,
+            panel,
+            place,
             shades,
             parent: bar.layer.wl_surface().clone(),
             launcher,
@@ -144,16 +169,22 @@ impl Coral {
         layer: &LayerSurface,
         size: (u32, u32),
     ) -> bool {
+        let top = self.edge == Anchor::TOP;
         let Some(overlay) = &mut self.overlay else {
             return false;
         };
-        if &overlay.layer == layer {
-            overlay.size = size;
-            self.draw_launcher(qh);
-            return true;
-        }
-        if !overlay.shades.iter().any(|s| &s.layer == layer) {
+        let main = &overlay.layer == layer;
+        if !main && !overlay.shades.iter().any(|s| &s.layer == layer) {
             return false;
+        }
+        if main {
+            overlay.size = size;
+            let (x, y) = overlay.origin(top);
+            // Room above the panel for it to slide down from a top bar.
+            let slack = if top { SLIDE as u32 } else { 0 };
+            overlay
+                .place
+                .set_position(x as i32, y.saturating_sub(slack) as i32);
         }
         let (width, height) = (size.0.max(1) as i32, size.1.max(1) as i32);
         if let Ok((buffer, canvas)) =
@@ -166,6 +197,9 @@ impl Coral {
             if buffer.attach_to(surface).is_ok() {
                 surface.commit();
             }
+        }
+        if main {
+            self.draw_launcher(qh);
         }
         true
     }
@@ -208,11 +242,6 @@ impl Coral {
             return;
         }
         let scale = overlay.scale as u32;
-        let (width, height) = (
-            (overlay.size.0 * scale) as i32,
-            (overlay.size.1 * scale) as i32,
-        );
-        let (x, y) = overlay.origin(top);
         let panel = overlay.launcher.size();
         let Some(mut layer) = Pixmap::new(panel.0 * scale, panel.1 * scale) else {
             return;
@@ -225,6 +254,10 @@ impl Coral {
             scale,
             now,
         );
+        let (width, height) = (
+            (panel.0 * scale) as i32,
+            ((panel.1 + SLIDE as u32) * scale) as i32,
+        );
         let Ok((buffer, canvas)) =
             self.pool
                 .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
@@ -233,39 +266,25 @@ impl Coral {
         };
         canvas.fill(0);
         let appear = overlay.appear.value(now);
+        // It comes out of the bar.
+        let rest = if top { SLIDE } else { 0.0 };
         let slide = SLIDE * (1.0 - appear) * if top { -1.0 } else { 1.0 };
-        let left = (x * scale) as i32;
-        let down = ((y as f32 + slide) * scale as f32) as i32;
+        let down = ((rest + slide) * scale as f32) as i32;
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
             let paint = PixmapPaint {
                 opacity: appear.clamp(0.0, 1.0),
                 ..PixmapPaint::default()
             };
-            pixmap.draw_pixmap(
-                left,
-                down,
-                layer.as_ref(),
-                &paint,
-                Transform::identity(),
-                None,
-            );
+            pixmap.draw_pixmap(0, down, layer.as_ref(), &paint, Transform::identity(), None);
         }
-        let surface = overlay.layer.wl_surface();
+        let surface = &overlay.panel;
         let moving = overlay.appear.animating(now) || overlay.launcher.animating(now);
         if !overlay.frame_pending && moving {
             surface.frame(qh, surface.clone());
             overlay.frame_pending = true;
         }
         surface.set_buffer_scale(overlay.scale);
-        // Only the panel and its slide change. The rest stays transparent, so
-        // the compositor need not redraw the whole screen.
-        let slack = (SLIDE as u32 * scale) as i32;
-        surface.damage_buffer(
-            left,
-            (y * scale) as i32 - slack,
-            (panel.0 * scale) as i32,
-            (panel.1 * scale) as i32 + 2 * slack,
-        );
+        surface.damage_buffer(0, 0, width, height);
         if buffer.attach_to(surface).is_ok() {
             surface.commit();
         }
@@ -314,7 +333,7 @@ impl Coral {
     pub fn cursor_area(&self) -> Option<(i32, i32)> {
         let overlay = self.overlay.as_ref()?;
         let (x, y) = overlay.origin(self.edge == Anchor::TOP);
-        Some((x as i32 + 40, y as i32 + 8))
+        Some((x as i32 + 36, y as i32))
     }
 
     pub fn scroll(&mut self, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, amount: f64) {

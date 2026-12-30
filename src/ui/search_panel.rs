@@ -13,9 +13,12 @@ use super::{
 };
 
 const RADIUS: u32 = theme::RADIUS_PANEL;
-const WIDTH: u32 = 400;
-pub const PADDING: u32 = theme::SPACE_S;
+/// Width of the list and the space around it.
+const WIDTH: u32 = 367;
+pub const PADDING: u32 = theme::SPACE_XS;
 const FIELD: u32 = theme::CONTROL_L;
+/// Where the column and the list start, below the search field and its line.
+pub const TOP: u32 = FIELD + theme::DIVIDER + PADDING;
 const ROWS: usize = 8;
 
 pub struct SearchPanel {
@@ -32,14 +35,10 @@ impl SearchPanel {
         let column = side + 2 * PADDING + theme::DIVIDER;
         let full = column + WIDTH;
         let width = full - 2 * PADDING;
-        let input = TextInput::new(PADDING, PADDING, width, placeholder, Some(Icon::Search));
-        let list = List::new(
-            column + PADDING,
-            FIELD + 3 * PADDING,
-            WIDTH - 2 * PADDING,
-            ROWS,
-        );
-        let height = FIELD + 4 * PADDING + list.height();
+        let mut input = TextInput::new(PADDING, 0, width, placeholder, Some(Icon::Search));
+        input.bare = true;
+        let list = List::new(column + PADDING, TOP, WIDTH - 2 * PADDING, ROWS);
+        let height = TOP + list.height() + PADDING;
         Self {
             input,
             list,
@@ -81,16 +80,15 @@ impl SearchPanel {
         divider(
             canvas,
             self.side + 2 * PADDING,
-            FIELD + 2 * PADDING,
-            height - (FIELD + 2 * PADDING) - 1,
+            FIELD + theme::DIVIDER,
+            height - FIELD - 2 * theme::DIVIDER,
             true,
             theme.border,
             scale,
         );
         self.input.paint(canvas, theme, assets, scale, now);
         self.list.paint(canvas, theme, assets, scale, now);
-        let across = FIELD + 2 * PADDING - 1;
-        divider(canvas, 1, across, width - 2, false, theme.border, scale);
+        divider(canvas, 1, FIELD, width - 2, false, theme.border, scale);
         border(canvas, panel, RADIUS, theme.border, scale);
     }
 }

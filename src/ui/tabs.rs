@@ -28,15 +28,15 @@ impl Tabs {
         let mut top = y;
         for (i, group) in groups.iter().enumerate() {
             if i > 0 {
-                // `top` is already `SPACE_XS` below the last tab.
-                top += theme::SPACE_XS;
+                // `top` is already `SPACE_XXS` below the last tab.
+                top += theme::SPACE_XXS;
                 dividers.push(Rect {
                     x,
                     y: top,
                     width,
                     height: theme::DIVIDER,
                 });
-                top += theme::DIVIDER + theme::SPACE_S;
+                top += theme::DIVIDER + theme::SPACE_XS;
             }
             for &(name, text) in *group {
                 let area = Rect {
@@ -49,16 +49,20 @@ impl Tabs {
                 let mut tab = Button::sized(area, content);
                 tab.left = true;
                 tab.state.on_surface = true;
+                // A quiet fill. The accent is only the line beside it.
+                tab.state.row = true;
                 buttons.push(tab);
-                top += button::HEIGHT + theme::SPACE_XS;
+                top += button::HEIGHT + theme::SPACE_XXS;
             }
         }
         Self { buttons, dividers }
     }
 
     pub fn select(&mut self, selected: usize) {
+        let now = Instant::now();
         for (i, tab) in self.buttons.iter_mut().enumerate() {
             tab.state.set_active(i == selected);
+            tab.cursor.set(i == selected, now);
         }
     }
 
