@@ -33,6 +33,10 @@ pub enum Icon {
     Moon,
     Restart,
     SignOut,
+    VolumeHigh,
+    VolumeLow,
+    VolumeNone,
+    VolumeMuted,
 }
 
 impl Icon {
@@ -72,6 +76,14 @@ impl Icon {
             (Icon::Restart, true) => include_str!("../../assets/icons/arrows-clockwise-fill.svg"),
             (Icon::SignOut, false) => include_str!("../../assets/icons/sign-out.svg"),
             (Icon::SignOut, true) => include_str!("../../assets/icons/sign-out-fill.svg"),
+            (Icon::VolumeHigh, false) => include_str!("../../assets/icons/speaker-high.svg"),
+            (Icon::VolumeHigh, true) => include_str!("../../assets/icons/speaker-high-fill.svg"),
+            (Icon::VolumeLow, false) => include_str!("../../assets/icons/speaker-low.svg"),
+            (Icon::VolumeLow, true) => include_str!("../../assets/icons/speaker-low-fill.svg"),
+            (Icon::VolumeNone, false) => include_str!("../../assets/icons/speaker-none.svg"),
+            (Icon::VolumeNone, true) => include_str!("../../assets/icons/speaker-none-fill.svg"),
+            (Icon::VolumeMuted, false) => include_str!("../../assets/icons/speaker-x.svg"),
+            (Icon::VolumeMuted, true) => include_str!("../../assets/icons/speaker-x-fill.svg"),
             (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
             (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }

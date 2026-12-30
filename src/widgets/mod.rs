@@ -3,3 +3,4 @@
 pub mod clock;
 pub mod launcher;
 pub mod taskbar;
+pub mod volume;

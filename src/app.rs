@@ -76,6 +76,7 @@ pub struct Coral {
     pub can_minimize: bool,
     /// What the clocks show.
     pub time: String,
+    pub volume: Option<crate::widgets::volume::Volume>,
     pub assets: Assets,
     pub bars: Vec<Bar>,
 }

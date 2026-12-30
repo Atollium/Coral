@@ -17,6 +17,7 @@ use smithay_client_toolkit::{
     output::OutputState,
     reexports::{
         calloop::{
+            channel,
             timer::{TimeoutAction, Timer},
             EventLoop,
         },
@@ -111,6 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         windows: services::windows::Windows::default(),
         can_minimize: false,
         time: widgets::clock::text(),
+        volume: None,
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
@@ -129,6 +131,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(clock, move |_, _, coral| {
         coral.tick_clock(&clock_qh);
         TimeoutAction::ToDuration(widgets::clock::until_next_minute())
+    })?;
+    let (updates, volume) = channel::channel();
+    coral.volume = Some(widgets::volume::Volume::new(services::volume::start(
+        updates,
+    )));
+    let volume_qh = qh.clone();
+    handle.insert_source(volume, move |event, _, coral| {
+        if let channel::Event::Msg(output) = event {
+            coral.volume_changed(&volume_qh, output);
+        }
     })?;
     WaylandSource::new(connection, queue).insert(handle)?;
 

@@ -3,7 +3,7 @@
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
 Early development: it draws a bar on each monitor with a launcher button, a
-taskbar, a clock and a button that minimizes all windows.
+taskbar, output volume, a clock and a button that minimizes all windows.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -30,6 +30,13 @@ To try the taskbar with some windows open:
   to see its name.
 
 In a popup, Tab and the arrows move, Enter chooses and Escape closes.
+
+## Volume
+
+The speaker left of the clock shows the default output. Scroll over it to
+change the volume in steps of 5%, up to 100%, and click it to mute. Rest on it
+to see the level. It needs PipeWire or PulseAudio, and is hidden without one.
+There is no keyboard control yet.
 
 ## Launcher
 
@@ -104,7 +111,8 @@ Widgets:
 
 - [x] Clock and minimize all
 - [x] Launcher, with category tabs and power options
-- [ ] Volume, internet and Bluetooth
+- [ ] Volume: output on the bar is done; slider, popup and input are not
+- [ ] Internet and Bluetooth
 - [ ] Timer, clipboard and notifications
 - [ ] Battery, and volume and brightness pop-ups
 

@@ -42,6 +42,8 @@ pub struct Bar {
     pub scale: i32,
     pub launcher: Button,
     pub taskbar: Taskbar,
+    /// Missing without a sound output.
+    pub volume: Option<Button>,
     /// Missing where windows cannot be minimized.
     pub minimize: Option<Button>,
     /// Where the pointer is, while it is over this bar.
@@ -55,13 +57,14 @@ impl Bar {
         match tool {
             Tool::Launcher => Some(self.launcher.area()),
             Tool::More => self.taskbar.more_area(),
+            Tool::Volume => self.volume.as_ref().map(Button::area),
             Tool::Minimize => self.minimize.as_ref().map(Button::area),
         }
     }
 
     /// The tool whose button is at (x, y).
     pub fn tool_at(&self, x: f64, y: f64) -> Option<Tool> {
-        [Tool::Launcher, Tool::More, Tool::Minimize]
+        [Tool::Launcher, Tool::More, Tool::Volume, Tool::Minimize]
             .into_iter()
             .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
     }
@@ -93,11 +96,13 @@ impl Coral {
             taskbar: Taskbar::default(),
             pointer: None,
             launcher,
+            volume: None,
             // Placed once the width is known.
             minimize: self
                 .can_minimize
                 .then(|| Button::tile(0, button_y, icon(Icon::Desktop))),
         });
+        self.show_volume(self.bars.len() - 1);
         self.update_taskbar(self.bars.len() - 1);
     }
 
@@ -120,6 +125,16 @@ impl Coral {
         right.saturating_sub(width)
     }
 
+    /// Places the widgets left of the clock and returns where they start.
+    fn widgets_x(&mut self, index: usize) -> u32 {
+        let mut left = self.clock_x(index);
+        if let Some(volume) = &mut self.bars[index].volume {
+            left = left.saturating_sub(CLOCK_GAP + volume.area().width);
+            volume.set_x(left);
+        }
+        left
+    }
+
     /// Redraws the clock now and at every new minute.
     pub fn tick_clock(&mut self, qh: &QueueHandle<Self>) {
         self.time = clock::text();
@@ -133,7 +148,7 @@ impl Coral {
     pub fn update_taskbar(&mut self, index: usize) -> bool {
         let apps = self.windows.apps();
         let entries = self.order.entries(&apps);
-        let right = self.clock_x(index).saturating_sub(CLOCK_GAP);
+        let right = self.widgets_x(index).saturating_sub(CLOCK_GAP);
         let bar = &mut self.bars[index];
         let launcher = bar.launcher.area();
         let changed = bar.taskbar.update(
@@ -193,6 +208,9 @@ impl Coral {
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             bar.taskbar
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            if let Some(volume) = &bar.volume {
+                volume.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            }
             if let Some(minimize) = &bar.minimize {
                 minimize.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
@@ -222,6 +240,7 @@ impl Coral {
         if !bar.frame_pending
             && (bar.launcher.animating(now)
                 || bar.taskbar.animating(now)
+                || bar.volume.as_ref().is_some_and(|v| v.animating(now))
                 || bar.minimize.as_ref().is_some_and(|m| m.animating(now)))
         {
             surface.frame(qh, surface.clone());

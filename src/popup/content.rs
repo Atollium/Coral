@@ -43,6 +43,7 @@ pub enum Tool {
     Launcher,
     /// Opens the apps that do not fit.
     More,
+    Volume,
     Minimize,
 }
 
@@ -51,6 +52,7 @@ impl Tool {
         match self {
             Tool::Launcher => "Apps",
             Tool::More => "More apps",
+            Tool::Volume => "Volume",
             Tool::Minimize => "Minimize all",
         }
     }
@@ -222,6 +224,14 @@ impl Coral {
 
     pub(super) fn build(&mut self, index: usize, kind: &Kind) -> Option<Built> {
         match kind {
+            Kind::Tooltip(Tool::Volume) => {
+                let output = self.volume.as_ref()?.output?;
+                // Wide enough for any level, so it can change in place.
+                let widest = "Volume 100%, muted";
+                let mut tip = self.tooltip(widest);
+                tip.content.items[0].content = label(&crate::widgets::volume::text(output));
+                Some(tip)
+            }
             Kind::Tooltip(tool) => Some(self.tooltip(tool.name())),
             Kind::Previews(app) => self.previews(index, app),
             Kind::Menu(app) => self.menu(index, app),

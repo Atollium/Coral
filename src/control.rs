@@ -256,6 +256,21 @@ impl Coral {
 
         let (x, y) = event.position;
         if let PointerEventKind::Axis { vertical, .. } = event.kind {
+            let over_volume = self
+                .bar_index(&event.surface)
+                .is_some_and(|index| self.bars[index].tool_at(x, y) == Some(Tool::Volume));
+            if over_volume {
+                // Wheels report steps; touchpads only report distance.
+                let notches = if vertical.value120 != 0 {
+                    f64::from(vertical.value120) / 120.0
+                } else if vertical.discrete != 0 {
+                    f64::from(vertical.discrete)
+                } else {
+                    vertical.absolute / 15.0
+                };
+                self.scroll_volume(qh, notches);
+                return;
+            }
             self.scroll(qh, &event.surface, vertical.absolute);
             return;
         }
@@ -452,6 +467,9 @@ impl Coral {
                 bar.taskbar.grab(x, y);
                 bar.taskbar.handle(Input::Press);
                 bar.launcher.handle(Input::Press);
+                if let Some(volume) = &mut bar.volume {
+                    volume.handle(Input::Press);
+                }
                 if let Some(minimize) = &mut bar.minimize {
                     minimize.handle(Input::Press);
                 }
@@ -471,6 +489,8 @@ impl Coral {
         let bar = &mut self.bars[index];
         let tasks = bar.taskbar.handle(input);
         let launcher = bar.launcher.handle(input);
+        let volume = bar.volume.as_mut().map(|v| v.handle(input));
+        let volume = volume.unwrap_or_default();
         let minimize = bar.minimize.as_mut().map(|m| m.handle(input));
         let minimize = minimize.unwrap_or_default();
         let released = matches!(input, Input::Release);
@@ -510,11 +530,14 @@ impl Coral {
         if launcher.clicked {
             self.toggle_launcher(qh, index);
         }
+        if volume.clicked {
+            self.toggle_mute(qh);
+        }
         if minimize.clicked {
             self.windows.minimize_all();
         }
         // Redraw only when the look changes.
-        if tasks.redraw || launcher.redraw || minimize.redraw || released {
+        if tasks.redraw || launcher.redraw || volume.redraw || minimize.redraw || released {
             self.draw(qh, index);
         }
     }

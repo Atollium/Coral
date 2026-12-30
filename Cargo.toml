@@ -10,6 +10,7 @@ clearstem = { git = "https://github.com/aurora-silicon/clearstem", rev = "05fc01
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
 jiff = "1"
 kbvm = { version = "0.1", default-features = false, features = ["compose"] }
+pulseaudio = "0.3.2"
 resvg = { version = "0.51.0", default-features = false }
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
 swash = "0.2.11"

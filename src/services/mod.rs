@@ -5,4 +5,5 @@ pub mod capture;
 pub mod clipboard;
 pub mod order;
 pub mod session;
+pub mod volume;
 pub mod windows;
