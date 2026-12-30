@@ -7,10 +7,10 @@ use resvg::tiny_skia::PixmapMut;
 use super::{
     faded, fill_rounded,
     icon::Icon,
-    layout::{icon, Element, Style},
+    layout::{Element, Style},
     motion::{self, Tween},
     ring,
-    state::{mix, Input, Rect, Response, State},
+    state::{mix, Fade, Input, Rect, Response, State},
     text::Text,
     theme::{self, Theme},
     Assets,
@@ -47,8 +47,9 @@ pub struct Button {
     pub presence: f32,
     /// Content starts at the left edge, as in a menu.
     pub left: bool,
-    pub tinted: bool,
     pub trailing: Option<Icon>,
+    /// The line at the left of a row chosen with the keyboard.
+    pub cursor: Fade,
     area: Rect,
     pub content: Element,
 }
@@ -75,8 +76,8 @@ impl Button {
             zoom: Tween::new(1.0),
             presence: 1.0,
             left: false,
-            tinted: false,
             trailing: None,
+            cursor: Fade::default(),
             area,
             content,
         }
@@ -97,6 +98,10 @@ impl Button {
 
     pub fn area(&self) -> Rect {
         self.area
+    }
+
+    pub fn set_y(&mut self, y: u32) {
+        self.area.y = y;
     }
 
     pub fn set_x(&mut self, x: u32) {
@@ -135,7 +140,10 @@ impl Button {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.state.animating(now) || self.line.animating(now) || self.zoom.animating(now)
+        self.state.animating(now)
+            || self.cursor.animating(now)
+            || self.line.animating(now)
+            || self.zoom.animating(now)
     }
 
     pub fn paint(
@@ -154,11 +162,8 @@ impl Button {
         }
         let (width, height) = self.content.size(&mut assets.text);
         let style = Style {
-            color: if self.tinted {
-                theme.accent_text
-            } else {
-                color
-            },
+            color,
+            muted: theme.muted,
             fill: self.state.active_level(now),
             scale,
             zoom: self.zoom.value(now) * (0.5 + 0.5 * self.presence),
@@ -175,23 +180,28 @@ impl Button {
         if let Some(name) = self.trailing {
             let style = Style {
                 color: theme.muted,
+                muted: theme.muted,
                 fill: 1.0,
                 scale,
-                zoom: 0.8,
+                zoom: 1.0,
                 opacity: self.presence,
             };
-            let x = area.x + area.width.saturating_sub(20 + PADDING);
-            let y = area.y + area.height.saturating_sub(20) / 2;
-            icon(name).paint(canvas, assets, &style, x, y);
+            let x = area.x + area.width.saturating_sub(theme::ICON_S + PADDING);
+            let y = area.y + area.height.saturating_sub(theme::ICON_S) / 2;
+            Element::SmallIcon(name).paint(canvas, assets, &style, x, y);
         }
-        if self.state.row && self.state.active() {
+        let cursor = self.cursor.level(now);
+        if cursor > 0.0 {
             let pill = Rect {
                 x: area.x,
                 y: area.y + area.height.saturating_sub(20) / 2,
                 width: 3,
                 height: 20,
             };
-            fill_rounded(canvas, pill, 1, theme.accent_text, scale);
+            // It fades in from the color under it.
+            let under = background.unwrap_or(theme.surface);
+            let color = mix(under, theme.accent_text, cursor);
+            fill_rounded(canvas, pill, 1, color, scale);
         }
 
         let length = self.line.value(now).round() as u32;

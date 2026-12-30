@@ -50,6 +50,15 @@ impl Overlay {
             || self.shades.iter().any(|s| s.layer.wl_surface() == surface)
     }
 
+    pub fn over_text(&self) -> bool {
+        self.launcher.over_text()
+    }
+
+    /// The selected part of the search text.
+    pub fn selection(&self) -> Option<String> {
+        self.launcher.selection().map(str::to_string)
+    }
+
     fn origin(&self, top: bool) -> (u32, u32) {
         let height = self.launcher.size().1;
         let y = if top {
@@ -305,7 +314,7 @@ impl Coral {
     pub fn cursor_area(&self) -> Option<(i32, i32)> {
         let overlay = self.overlay.as_ref()?;
         let (x, y) = overlay.origin(self.edge == Anchor::TOP);
-        Some((x as i32 + 40, y as i32 + 4))
+        Some((x as i32 + 40, y as i32 + 8))
     }
 
     pub fn scroll(&mut self, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, amount: f64) {

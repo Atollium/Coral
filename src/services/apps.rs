@@ -148,6 +148,8 @@ pub struct App {
     pub description: String,
     pub id: String,
     pub terms: String,
+    /// The `Categories` of the desktop entry, separated by `;`.
+    pub categories: String,
     icon: String,
     entry: String,
 }
@@ -218,6 +220,7 @@ fn collect(dirs: &[PathBuf], desktops: &str) -> Vec<App> {
                 ]
                 .join(" ")
                 .to_lowercase(),
+                categories: original("Categories").to_string(),
                 icon: original("Icon").to_string(),
                 id,
                 entry,

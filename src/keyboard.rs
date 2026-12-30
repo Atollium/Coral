@@ -134,14 +134,16 @@ impl Keyboard {
             edits.extend(match sym {
                 syms::Escape => Some(Edit::Cancel),
                 syms::Return | syms::KP_Enter => Some(Edit::Submit),
-                syms::Up | syms::ISO_Left_Tab => Some(Edit::Up),
-                syms::Down | syms::Tab => Some(Edit::Down),
+                syms::Up => Some(Edit::Up),
+                syms::ISO_Left_Tab => Some(Edit::PreviousTab),
+                syms::Down => Some(Edit::Down),
+                syms::Tab => Some(Edit::NextTab),
                 syms::Page_Up => Some(Edit::PageUp),
                 syms::Page_Down => Some(Edit::PageDown),
-                syms::Left => Some(Edit::Left),
-                syms::Right => Some(Edit::Right),
-                syms::Home => Some(Edit::Home),
-                syms::End => Some(Edit::End),
+                syms::Left => Some(Edit::Left(shift)),
+                syms::Right => Some(Edit::Right(shift)),
+                syms::Home => Some(Edit::Home(shift)),
+                syms::End => Some(Edit::End(shift)),
                 syms::Delete => Some(Edit::Delete),
                 syms::Menu => Some(Edit::Menu),
                 syms::F10 if shift => Some(Edit::Menu),
@@ -150,6 +152,10 @@ impl Keyboard {
                 syms::w if ctrl => Some(Edit::DeleteWord),
                 syms::u if ctrl => Some(Edit::Clear),
                 syms::p if ctrl => Some(Edit::Pin),
+                syms::a | syms::A if ctrl => Some(Edit::SelectAll),
+                syms::c | syms::C if ctrl => Some(Edit::Copy),
+                syms::x | syms::X if ctrl => Some(Edit::Cut),
+                syms::v | syms::V if ctrl => Some(Edit::Paste),
                 _ if shortcut => None,
                 _ => character.filter(|c| !c.is_control()).map(Edit::Insert),
             });
@@ -162,8 +168,26 @@ impl Coral {
     fn press(&mut self, qh: &QueueHandle<Self>, code: u32, serial: u32) {
         if self.overlay.is_some() {
             for edit in self.keyboard.edits(code) {
+                match edit {
+                    Edit::Copy | Edit::Cut => {
+                        if let Some(text) = self.overlay.as_ref().and_then(|o| o.selection()) {
+                            self.clipboard.copy(text, serial, qh);
+                        }
+                    }
+                    Edit::Paste => self.paste(),
+                    _ => {}
+                }
                 self.edit(qh, edit);
-                if !matches!(edit, Edit::Submit | Edit::Cancel | Edit::Menu | Edit::Pin) {
+                if !matches!(
+                    edit,
+                    Edit::Submit
+                        | Edit::Cancel
+                        | Edit::Menu
+                        | Edit::Pin
+                        | Edit::Copy
+                        | Edit::Cut
+                        | Edit::Paste
+                ) {
                     self.start_repeat(qh, code, edit);
                 }
             }

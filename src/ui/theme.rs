@@ -10,6 +10,14 @@ pub const RADIUS: u32 = 4;
 /// Panels and popups: `RADIUS` plus their `SPACE_XS` padding.
 pub const RADIUS_PANEL: u32 = 8;
 /// Small controls, such as a close button.
+/// Icons beside text.
+pub const ICON_S: u32 = 16;
+/// Icons alone in a button.
+pub const ICON: u32 = 20;
+/// App icons.
+pub const ICON_L: u32 = 24;
+/// Thickness of a dividing line.
+pub const DIVIDER: u32 = 1;
 pub const CONTROL_S: u32 = 24;
 /// Buttons and menu rows.
 pub const CONTROL: u32 = 32;
@@ -50,6 +58,8 @@ pub struct Theme {
     pub accent_text: u32,
     pub danger: u32,
     pub border: u32,
+    /// Behind selected text.
+    pub selection: u32,
     pub row: u32,
     pub row_hover: u32,
     pub row_pressed: u32,
@@ -75,6 +85,7 @@ impl Theme {
             accent_text: lch(0.63, 0.31, ACCENT_HUE),
             danger: lch(0.70, 0.34, 28.0),
             border: gray(0.27),
+            selection: lch(0.42, 0.18, ACCENT_HUE),
             row: gray(0.25),
             row_hover: gray(0.27),
             row_pressed: gray(0.31),
@@ -100,6 +111,7 @@ impl Theme {
             accent_text: lch(0.45, 0.28, ACCENT_HUE),
             danger: lch(0.48, 0.38, 28.0),
             border: gray(0.87),
+            selection: lch(0.85, 0.12, ACCENT_HUE),
             row: gray(0.925),
             row_hover: gray(0.90),
             row_pressed: gray(0.84),

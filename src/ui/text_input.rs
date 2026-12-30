@@ -1,23 +1,27 @@
-use std::time::Instant;
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
-use resvg::tiny_skia::PixmapMut;
+use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
 
 use super::{
     fill_rounded,
     icon::Icon,
-    layout::{icon, Style},
     state::{Input, Rect, State},
+    text::Text,
     theme::{self, Theme},
     Assets,
 };
 
 const RADIUS: u32 = theme::RADIUS;
 const PADDING: u32 = theme::SPACE_S;
-const ICON: u32 = 20;
+const ICON: u32 = theme::ICON_S;
 const GAP: u32 = theme::SPACE_S;
 const TEXT: u32 = theme::TEXT;
 const HEIGHT: u32 = theme::CONTROL_L;
 const CARET: u32 = 2;
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const LIMIT: usize = 100;
 
 #[derive(Clone, Copy)]
@@ -27,12 +31,19 @@ pub enum Edit {
     Delete,
     DeleteWord,
     Clear,
-    Left,
-    Right,
-    Home,
-    End,
+    /// The cursor moves. True keeps the other end of the selection.
+    Left(bool),
+    Right(bool),
+    Home(bool),
+    End(bool),
+    SelectAll,
+    Copy,
+    Cut,
+    Paste,
     Up,
     Down,
+    NextTab,
+    PreviousTab,
     PageUp,
     PageDown,
     Menu,
@@ -43,15 +54,24 @@ pub enum Edit {
 
 pub struct TextInput {
     area: Rect,
+    icon: Option<Icon>,
     placeholder: &'static str,
     value: String,
     cursor: usize,
+    /// The other end of the selection. At the cursor when nothing is selected.
+    anchor: usize,
+    /// The first byte in view, so long text scrolls only when it has to.
+    scroll: Cell<usize>,
+    pointer: f64,
+    dragging: bool,
+    clicked: Option<Instant>,
     preedit: String,
     state: State,
 }
 
 impl TextInput {
-    pub fn new(x: u32, y: u32, width: u32, placeholder: &'static str) -> Self {
+    /// `icon` leads the field, such as a magnifying glass for a search.
+    pub fn new(x: u32, y: u32, width: u32, placeholder: &'static str, icon: Option<Icon>) -> Self {
         let mut state = State::default();
         state.subtle = true;
         Self {
@@ -61,9 +81,15 @@ impl TextInput {
                 width,
                 height: HEIGHT,
             },
+            icon,
             placeholder,
             value: String::new(),
             cursor: 0,
+            anchor: 0,
+            scroll: Cell::new(0),
+            pointer: 0.0,
+            dragging: false,
+            clicked: None,
             preedit: String::new(),
             state,
         }
@@ -87,33 +113,76 @@ impl TextInput {
             .map_or(self.cursor, |c| self.cursor + c.len_utf8())
     }
 
+    pub fn selection(&self) -> Option<&str> {
+        let (from, to) = self.range();
+        (from < to).then(|| &self.value[from..to])
+    }
+
+    fn range(&self) -> (usize, usize) {
+        (self.cursor.min(self.anchor), self.cursor.max(self.anchor))
+    }
+
+    fn move_to(&mut self, cursor: usize, selecting: bool) {
+        self.cursor = cursor;
+        if !selecting {
+            self.anchor = cursor;
+        }
+    }
+
+    /// Removes the selection. Returns whether there was one.
+    fn remove_selection(&mut self) -> bool {
+        let (from, to) = self.range();
+        self.value.replace_range(from..to, "");
+        self.move_to(from, false);
+        from < to
+    }
+
     pub fn edit(&mut self, edit: Edit) {
         match edit {
-            Edit::Insert(c) if self.value.chars().count() < LIMIT => {
-                self.value.insert(self.cursor, c);
-                self.cursor += c.len_utf8();
+            Edit::Insert(c) => {
+                self.remove_selection();
+                if self.value.chars().count() < LIMIT {
+                    self.value.insert(self.cursor, c);
+                    self.move_to(self.cursor + c.len_utf8(), false);
+                }
             }
-            Edit::Backspace if self.cursor > 0 => {
-                self.cursor = self.before();
-                self.value.remove(self.cursor);
+            Edit::Backspace => {
+                if !self.remove_selection() && self.cursor > 0 {
+                    self.move_to(self.before(), false);
+                    self.value.remove(self.cursor);
+                }
             }
-            Edit::Delete if self.cursor < self.value.len() => {
-                self.value.remove(self.cursor);
+            Edit::Delete => {
+                if !self.remove_selection() && self.cursor < self.value.len() {
+                    self.value.remove(self.cursor);
+                }
             }
             Edit::DeleteWord => {
-                let head = self.value[..self.cursor].trim_end();
-                let start = head.rfind(' ').map_or(0, |space| space + 1);
-                self.value.replace_range(start..self.cursor, "");
-                self.cursor = start;
+                if !self.remove_selection() {
+                    let head = self.value[..self.cursor].trim_end();
+                    let start = head.rfind(' ').map_or(0, |space| space + 1);
+                    self.value.replace_range(start..self.cursor, "");
+                    self.move_to(start, false);
+                }
+            }
+            Edit::Cut => {
+                self.remove_selection();
             }
             Edit::Clear => {
                 self.value.clear();
-                self.cursor = 0;
+                self.move_to(0, false);
             }
-            Edit::Left => self.cursor = self.before(),
-            Edit::Right => self.cursor = self.after(),
-            Edit::Home => self.cursor = 0,
-            Edit::End => self.cursor = self.value.len(),
+            Edit::SelectAll => {
+                self.anchor = 0;
+                self.cursor = self.value.len();
+            }
+            // Without Shift, an arrow goes to that end of the selection.
+            Edit::Left(false) if self.selection().is_some() => self.move_to(self.range().0, false),
+            Edit::Right(false) if self.selection().is_some() => self.move_to(self.range().1, false),
+            Edit::Left(selecting) => self.move_to(self.before(), selecting),
+            Edit::Right(selecting) => self.move_to(self.after(), selecting),
+            Edit::Home(selecting) => self.move_to(0, selecting),
+            Edit::End(selecting) => self.move_to(self.value.len(), selecting),
             _ => {}
         }
     }
@@ -122,11 +191,68 @@ impl TextInput {
         for c in commit.chars().filter(|c| !c.is_control()) {
             self.edit(Edit::Insert(c));
         }
+        if !preedit.is_empty() {
+            self.remove_selection();
+        }
         self.preedit = preedit;
     }
 
-    pub fn handle(&mut self, input: Input) -> bool {
-        self.state.handle(self.area, input).redraw
+    /// Where the text starts, and the width it has.
+    fn span(&self) -> (u32, u32) {
+        let lead = if self.icon.is_some() { ICON + GAP } else { 0 };
+        let left = self.area.x + PADDING + lead;
+        (left, self.area.x + self.area.width - PADDING - CARET - left)
+    }
+
+    /// The character boundary nearest to the pointer.
+    fn index_at(&self, x: f64, text: &mut Text) -> usize {
+        let start = self.scroll.get().min(self.value.len());
+        let left = self.span().0 as f64;
+        self.value
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain([self.value.len()])
+            .filter(|&i| i >= start)
+            .map(|i| {
+                let at = left + text.measure(&self.value[start..i], TEXT).0 as f64;
+                (i, (at - x).abs())
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(start, |(i, _)| i)
+    }
+
+    pub fn handle(&mut self, input: Input, text: &mut Text) -> bool {
+        let mut redraw = self.state.handle(self.area, input).redraw;
+        match input {
+            Input::At(x, _) => {
+                self.pointer = x;
+                if self.dragging {
+                    let cursor = self.index_at(x, text);
+                    redraw |= cursor != self.cursor;
+                    self.move_to(cursor, true);
+                }
+            }
+            Input::Press if self.state.hovered() => {
+                let now = Instant::now();
+                // A second click selects everything.
+                if self.clicked.is_some_and(|at| now - at < DOUBLE_CLICK) {
+                    self.edit(Edit::SelectAll);
+                } else {
+                    let cursor = self.index_at(self.pointer, text);
+                    self.move_to(cursor, false);
+                    self.dragging = true;
+                }
+                self.clicked = Some(now);
+                redraw = true;
+            }
+            Input::Release => self.dragging = false,
+            Input::Press | Input::Gone => {}
+        }
+        redraw
+    }
+
+    pub fn hovered(&self) -> bool {
+        self.state.hovered()
     }
 
     pub fn animating(&self, now: Instant) -> bool {
@@ -139,29 +265,46 @@ impl TextInput {
         theme: &Theme,
         assets: &mut Assets,
         scale: u32,
-        now: Instant,
+        _: Instant,
     ) {
         let area = self.area;
-        let (background, color) = self.state.colors(theme, now);
-        if let Some(background) = background {
-            fill_rounded(canvas, area, RADIUS, background, scale);
+        // A field keeps one fill, so the selection stands out in every state.
+        fill_rounded(canvas, area, RADIUS, theme.hover, scale);
+        let color = theme.text;
+        if let Some(name) = self.icon {
+            let image = assets.icons.get(name, false, ICON * scale, theme.muted);
+            let x = (area.x + PADDING) * scale;
+            let y = (area.y + (area.height - ICON) / 2) * scale;
+            canvas.draw_pixmap(
+                x as i32,
+                y as i32,
+                image,
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
         }
-        let style = |color| Style {
-            color,
-            fill: 0.0,
-            scale,
-            zoom: 1.0,
-            opacity: 1.0,
-        };
-        let top = area.y + (area.height - ICON) / 2;
-        icon(Icon::Search).paint(canvas, assets, &style(theme.muted), area.x + PADDING, top);
-
-        let left = area.x + PADDING + ICON + GAP;
-        let room = area.x + area.width - PADDING - CARET - left;
-        let mut start = 0;
+        let (left, room) = self.span();
+        let mut start = self.scroll.get().min(self.cursor);
+        while !self.value.is_char_boundary(start) {
+            start -= 1;
+        }
         while assets.text.measure(&self.value[start..self.cursor], TEXT).0 > room {
             start += self.value[start..].chars().next().map_or(1, char::len_utf8);
         }
+        // Scroll back when deleting leaves room.
+        while let Some(c) = self.value[..start].chars().next_back() {
+            if assets
+                .text
+                .measure(&self.value[start - c.len_utf8()..], TEXT)
+                .0
+                > room
+            {
+                break;
+            }
+            start -= c.len_utf8();
+        }
+        self.scroll.set(start);
         let mut end = self.value.len();
         while end > self.cursor && assets.text.measure(&self.value[start..end], TEXT).0 > room {
             end -= self.value[..end]
@@ -182,6 +325,19 @@ impl TextInput {
         } else {
             (assets.text.truncate_at(&typed, room, TEXT), color)
         };
+        let (from, to) = self.range();
+        let (from, to) = (from.max(start), to.min(end));
+        if from < to {
+            let x = assets.text.measure(&self.value[start..from], TEXT).0;
+            let right = assets.text.measure(&self.value[start..to], TEXT).0;
+            let selected = Rect {
+                x: left + x,
+                y: top,
+                width: right.min(room).saturating_sub(x),
+                height,
+            };
+            fill_rounded(canvas, selected, 0, theme.selection, scale);
+        }
         assets.text.draw(
             canvas,
             &shown,
@@ -220,7 +376,7 @@ mod tests {
 
     #[test]
     fn edits_whole_characters_and_words() {
-        let mut input = TextInput::new(0, 0, 200, "");
+        let mut input = TextInput::new(0, 0, 200, "", None);
         for c in "foot é".chars() {
             input.edit(Edit::Insert(c));
         }

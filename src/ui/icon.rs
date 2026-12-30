@@ -22,6 +22,12 @@ pub enum Icon {
     Desktop,
     Search,
     Pin,
+    Globe,
+    Play,
+    Game,
+    Code,
+    Gear,
+    Wrench,
 }
 
 impl Icon {
@@ -39,6 +45,18 @@ impl Icon {
             (Icon::Desktop, true) => include_str!("../../assets/icons/desktop-fill.svg"),
             (Icon::Pin, false) => include_str!("../../assets/icons/push-pin.svg"),
             (Icon::Pin, true) => include_str!("../../assets/icons/push-pin-fill.svg"),
+            (Icon::Globe, false) => include_str!("../../assets/icons/globe.svg"),
+            (Icon::Globe, true) => include_str!("../../assets/icons/globe-fill.svg"),
+            (Icon::Play, false) => include_str!("../../assets/icons/play.svg"),
+            (Icon::Play, true) => include_str!("../../assets/icons/play-fill.svg"),
+            (Icon::Game, false) => include_str!("../../assets/icons/game-controller.svg"),
+            (Icon::Game, true) => include_str!("../../assets/icons/game-controller-fill.svg"),
+            (Icon::Code, false) => include_str!("../../assets/icons/code.svg"),
+            (Icon::Code, true) => include_str!("../../assets/icons/code-fill.svg"),
+            (Icon::Gear, false) => include_str!("../../assets/icons/gear-six.svg"),
+            (Icon::Gear, true) => include_str!("../../assets/icons/gear-six-fill.svg"),
+            (Icon::Wrench, false) => include_str!("../../assets/icons/wrench.svg"),
+            (Icon::Wrench, true) => include_str!("../../assets/icons/wrench-fill.svg"),
             (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
             (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }
@@ -80,9 +98,13 @@ fn load(path: &Path, size: u32) -> Option<Pixmap> {
         Transform::from_row(scale, 0.0, 0.0, scale, x, y)
     };
     if path.extension().is_some_and(|e| e == "png") {
-        let source = Pixmap::load_png(path).ok()?;
+        let mut source = Pixmap::load_png(path).ok()?;
+        // A filter reads only a few pixels, so shrink by halves first.
+        while source.width().max(source.height()) >= 2 * size {
+            source = halve(&source)?;
+        }
         let paint = PixmapPaint {
-            quality: FilterQuality::Bicubic,
+            quality: FilterQuality::Bilinear,
             ..PixmapPaint::default()
         };
         let transform = fit(source.width() as f32, source.height() as f32);
@@ -103,6 +125,35 @@ fn load(path: &Path, size: u32) -> Option<Pixmap> {
         pixel.swap(0, 2);
     }
     Some(pixmap)
+}
+
+/// Half the size, each pixel the average of four (premultiplied, so correct
+/// at transparent edges).
+fn halve(source: &Pixmap) -> Option<Pixmap> {
+    let (width, height) = (source.width(), source.height());
+    let mut half = Pixmap::new(width.div_ceil(2), height.div_ceil(2))?;
+    let row = half.width() as usize;
+    for (i, out) in half
+        .data_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let (x, y) = (2 * (i % row) as u32, 2 * (i / row) as u32);
+        let right = (x + 1).min(width - 1);
+        let below = (y + 1).min(height - 1);
+        let four = [(x, y), (right, y), (x, below), (right, below)];
+        let mut sum = [0u16; 4];
+        for (x, y) in four {
+            let at = 4 * (y * width + x) as usize;
+            for (total, &channel) in sum.iter_mut().zip(&source.data()[at..at + 4]) {
+                *total += u16::from(channel);
+            }
+        }
+        *out = sum.map(|total| ((total + 2) / 4) as u8);
+    }
+    Some(half)
 }
 
 fn rasterize(svg: &str, size: u32, color: u32) -> Pixmap {

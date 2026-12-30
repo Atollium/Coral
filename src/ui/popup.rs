@@ -67,7 +67,10 @@ impl Popup {
     }
 
     /// Buttons that are already in place. Later ones lie on top.
-    pub fn placed(items: Vec<Button>, size: (u32, u32)) -> Self {
+    pub fn placed(mut items: Vec<Button>, size: (u32, u32)) -> Self {
+        for item in &mut items {
+            item.state.on_surface = true;
+        }
         Self {
             items,
             size,

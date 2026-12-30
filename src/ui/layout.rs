@@ -6,21 +6,19 @@ use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef,
 
 use super::{icon::Icon, text::Text, theme, Assets};
 
-const ICON: u32 = 20;
-const IMAGE: u32 = 24;
 const GAP: u32 = theme::SPACE_XS;
 const LINE_GAP: u32 = 1;
 const TEXT: u32 = theme::TEXT;
 const CAPTION: u32 = theme::CAPTION;
-const LARGE: u32 = theme::CONTROL_S;
 /// The box a window preview is fitted into.
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
 pub enum Element {
     Icon(Icon),
+    /// An icon beside text.
+    SmallIcon(Icon),
     Label(String),
     Caption(String),
-    LargeImage(Option<PathBuf>),
     Stack(Vec<Element>),
     /// An icon file in its own colors, such as an app's.
     Image(Option<PathBuf>),
@@ -45,6 +43,8 @@ pub fn image(path: Option<PathBuf>) -> Element {
 /// What every element is painted with.
 pub struct Style {
     pub color: u32,
+    /// Secondary text.
+    pub muted: u32,
     /// Active controls use the Fill icon weight. 0 is Regular, 1 is Fill, and
     /// in between the two cross-fade.
     pub fill: f32,
@@ -75,9 +75,9 @@ impl Element {
     /// Width and height in logical pixels.
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
-            Element::Icon(_) => (ICON, ICON),
-            Element::Image(_) => (IMAGE, IMAGE),
-            Element::LargeImage(_) => (LARGE, LARGE),
+            Element::Icon(_) => (theme::ICON, theme::ICON),
+            Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
+            Element::Image(_) => (theme::ICON_L, theme::ICON_L),
             Element::Caption(caption) => text.measure(caption, CAPTION),
             Element::Stack(children) => {
                 children
@@ -126,19 +126,19 @@ impl Element {
     ) {
         let (width, height) = self.size(&mut assets.text);
         match self {
-            Element::Icon(name) => {
+            Element::Icon(name) | Element::SmallIcon(name) => {
                 for (filled, opacity) in [(false, 1.0 - style.fill), (true, style.fill)] {
                     if opacity <= 0.0 {
                         continue;
                     }
                     let image = assets
                         .icons
-                        .get(*name, filled, ICON * style.scale, style.color);
+                        .get(*name, filled, width * style.scale, style.color);
                     let (x, y) = (x * style.scale, y * style.scale);
                     stamp(canvas, image, x, y, style.zoom, opacity * style.opacity);
                 }
             }
-            Element::Image(path) | Element::LargeImage(path) => {
+            Element::Image(path) => {
                 let size = width * style.scale;
                 let image = path
                     .as_deref()
@@ -189,7 +189,7 @@ impl Element {
                     text,
                     CAPTION,
                     scale,
-                    super::faded(style.color, style.opacity * 0.65),
+                    super::faded(style.muted, style.opacity),
                     x * scale,
                     y * scale,
                 );

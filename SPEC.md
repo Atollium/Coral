@@ -31,7 +31,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only. Type to search; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar.
+- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -113,10 +113,12 @@ The reduced motion option turns all of these off. No frames are requested when n
 | Radius | 4 controls, 8 panels |
 | Control height | 24, 32, 40 |
 | Shadows | none |
+| Icon size | 16 beside text, 20 alone, 24 app icons |
 | Text size | 12, 14, 18 |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
 | Motion | 120 ms hover, 180 ms popups |
 
+- **Solid colors:** every state and text color is a token. Opacity is only for motion.
 - **Color:** Evenlab, ported to Rust and tested against the original's output. Keep its MIT notice.
 - **Theme:** dark (default) and light.
 - **Accent:** pink (#F26D8E, Evenlab 0.63 0.31 11), changeable. Dark text on it; a deeper shade for accent text and lines in light mode.

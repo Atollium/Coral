@@ -58,8 +58,7 @@ impl Coral {
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
         let button_y = (theme::BAR_HEIGHT - button::TILE) / 2;
-        let mut launcher = Button::tile(8, button_y, icon(Icon::Launcher));
-        launcher.tinted = true;
+        let launcher = Button::tile(8, button_y, icon(Icon::Launcher));
         self.bars.push(Bar {
             output,
             layer,

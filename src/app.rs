@@ -33,7 +33,7 @@ use crate::{
     keyboard::Keyboard,
     overlay::Overlay,
     popup::OpenPopup,
-    services::{capture::Captures, order::Order, windows::Windows},
+    services::{capture::Captures, clipboard::Clipboard, order::Order, windows::Windows},
     ui::{theme, Assets},
 };
 
@@ -49,9 +49,12 @@ pub struct Coral {
     pub theme: theme::Theme,
     pub seats: SeatState,
     pub pointer: Option<ThemedPointer>,
+    /// The pointer shape last asked for.
+    pub cursor: CursorIcon,
     pub seat: Option<wl_seat::WlSeat>,
     pub keyboard_device: Option<wl_keyboard::WlKeyboard>,
     pub keyboard: Keyboard,
+    pub clipboard: Clipboard,
     pub control: Control,
     pub order: Order,
     pub captures: Captures,
@@ -267,6 +270,7 @@ impl SeatHandler for Coral {
         if capability == Capability::Keyboard && self.keyboard_device.is_none() {
             self.keyboard_device = Some(seat.get_keyboard(qh, ()));
             self.ime.attach(&seat, qh);
+            self.clipboard.attach(&seat, qh);
         }
     }
 
@@ -299,10 +303,19 @@ impl PointerHandler for Coral {
         events: &[PointerEvent],
     ) {
         for event in events {
-            if let (PointerEventKind::Enter { .. }, Some(pointer)) = (&event.kind, &self.pointer) {
-                let _ = pointer.set_cursor(connection, CursorIcon::Default);
-            }
             self.pointer(qh, event);
+            let wanted = if self.overlay.as_ref().is_some_and(|o| o.over_text()) {
+                CursorIcon::Text
+            } else {
+                CursorIcon::Default
+            };
+            let entered = matches!(event.kind, PointerEventKind::Enter { .. });
+            if let Some(pointer) = &self.pointer {
+                if entered || wanted != self.cursor {
+                    let _ = pointer.set_cursor(connection, wanted);
+                    self.cursor = wanted;
+                }
+            }
         }
     }
 }

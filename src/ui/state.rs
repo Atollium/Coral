@@ -56,7 +56,7 @@ impl Fade {
         }
     }
 
-    fn level(&self, now: Instant) -> f32 {
+    pub fn level(&self, now: Instant) -> f32 {
         let target = if self.on { 1.0 } else { 0.0 };
         let Some((from, since)) = self.since.filter(|_| !motion::reduced()) else {
             return target;
@@ -69,7 +69,7 @@ impl Fade {
         }
     }
 
-    fn animating(&self, now: Instant) -> bool {
+    pub fn animating(&self, now: Instant) -> bool {
         self.level(now) != if self.on { 1.0 } else { 0.0 }
     }
 }
@@ -84,6 +84,8 @@ pub struct State {
     /// Active is a quiet highlight and not an accent fill.
     pub subtle: bool,
     pub row: bool,
+    /// Sits on a panel and not on the bar, so fades start from its color.
+    pub on_surface: bool,
     /// Has the keyboard. Drawn as a ring on top of any state.
     pub focused: bool,
     pub disabled: bool,
@@ -166,8 +168,13 @@ impl State {
         }
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);
-        // Inactive hover fades in from fully transparent.
-        let idle = mix(theme.hover & 0x00ff_ffff, theme.hover, hovered);
+        // Fades run between solid colors, starting from what is behind.
+        let base = if self.on_surface {
+            theme.surface
+        } else {
+            theme.bg
+        };
+        let idle = mix(base, theme.hover, hovered);
         let (on, on_hover, on_pressed, on_text) = if self.row {
             (theme.row, theme.row_hover, theme.row_pressed, theme.text)
         } else if self.subtle {
@@ -190,8 +197,9 @@ impl State {
             mix(theme.pressed, on_pressed, active),
             self.pressed.level(now),
         );
+        let resting = active == 0.0 && hovered == 0.0 && self.pressed.level(now) == 0.0;
         (
-            (background >> 24 != 0).then_some(background),
+            (!resting).then_some(background),
             mix(theme.text, on_text, active),
         )
     }

@@ -9,6 +9,7 @@ pub mod motion;
 pub mod popup;
 pub mod search_panel;
 pub mod state;
+pub mod tabs;
 pub mod text;
 pub mod text_input;
 pub mod theme;
@@ -100,6 +101,30 @@ fn fill_rounded(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, sca
             None,
         );
     }
+}
+
+/// A line between groups, across or down.
+fn divider(
+    canvas: &mut PixmapMut,
+    x: u32,
+    y: u32,
+    length: u32,
+    down: bool,
+    color: u32,
+    scale: u32,
+) {
+    let (width, height) = if down {
+        (theme::DIVIDER, length)
+    } else {
+        (length, theme::DIVIDER)
+    };
+    let area = Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    fill_rounded(canvas, area, 0, color, scale);
 }
 
 /// A 2 px line just inside the edge of `area`.

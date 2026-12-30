@@ -11,15 +11,51 @@ use crate::{
         icon::Icon,
         layout::{label, Element},
         popup::{Key, Popup},
-        search_panel::SearchPanel,
+        search_panel::{self, SearchPanel},
         state::Input,
+        tabs::Tabs,
         text_input::Edit,
-        theme::Theme,
+        theme::{self, Theme},
         Assets,
     },
 };
 
 const NAME: u32 = 300;
+/// Wide enough to leave clear room after the longest tab name.
+const TABS: u32 = 168;
+
+/// The tabs, with the desktop categories each one shows.
+const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
+    (Icon::Pin, "Pinned", &[]),
+    (Icon::Launcher, "All apps", &[]),
+    (Icon::Globe, "Internet", &["Network"]),
+    (
+        Icon::Play,
+        "Media",
+        &["AudioVideo", "Audio", "Video", "Graphics"],
+    ),
+    (Icon::Code, "Development", &["Development"]),
+    (Icon::Game, "Games", &["Game"]),
+    (Icon::Gear, "System", &["System", "Settings"]),
+    (Icon::Wrench, "Utilities", &["Utility", "Office"]),
+];
+const PINNED: usize = 0;
+const ALL: usize = 1;
+
+fn tabs() -> [(Icon, &'static str); CATEGORIES.len()] {
+    CATEGORIES.map(|(icon, name, _)| (icon, name))
+}
+
+fn in_tab(tab: usize, app: &App, order: &Order) -> bool {
+    match tab {
+        PINNED => pinned(order, app),
+        ALL => true,
+        _ => app
+            .categories
+            .split(';')
+            .any(|category| CATEGORIES[tab].2.contains(&category)),
+    }
+}
 
 pub enum Outcome {
     Idle,
@@ -38,10 +74,12 @@ struct Menu {
 
 pub struct Launcher {
     panel: SearchPanel,
-    empty: Option<Popup>,
     menu: Option<Menu>,
     apps: Vec<App>,
-    query: Option<String>,
+    tabs: Tabs,
+    tab: usize,
+    /// The query and tab the matches are for.
+    query: Option<(String, usize)>,
     matches: Vec<usize>,
     icons: HashMap<usize, Option<PathBuf>>,
 }
@@ -76,11 +114,18 @@ fn local(input: Input, x: u32, y: u32) -> Input {
 impl Launcher {
     pub fn open(order: &Order, assets: &mut Assets) -> Self {
         let mut launcher = Self {
-            panel: SearchPanel::new(
-                "Search apps",
-                "Enter to open   ·   Right-click for options   ·   Ctrl+P to pin",
+            panel: SearchPanel::new("Search apps", TABS),
+            tabs: Tabs::new(
+                search_panel::PADDING,
+                theme::CONTROL_L + 3 * search_panel::PADDING,
+                TABS,
+                &[
+                    // The lists of apps, then the categories.
+                    &tabs()[..=ALL],
+                    &tabs()[ALL + 1..],
+                ],
             ),
-            empty: None,
+            tab: ALL,
             menu: None,
             apps: apps::all(),
             query: None,
@@ -91,27 +136,46 @@ impl Launcher {
         launcher
     }
 
+    /// The pointer is over the search field and no menu covers it.
+    pub fn over_text(&self) -> bool {
+        self.menu.is_none() && self.panel.input.hovered()
+    }
+
+    pub fn selection(&self) -> Option<&str> {
+        self.panel.input.selection()
+    }
+
     pub fn size(&self) -> (u32, u32) {
         self.panel.size()
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.panel.animating(now) || self.menu.as_ref().is_some_and(|m| m.popup.animating(now))
+        self.panel.animating(now)
+            || self.tabs.animating(now)
+            || self.menu.as_ref().is_some_and(|m| m.popup.animating(now))
     }
 
     pub fn refresh(&mut self, order: &Order, assets: &mut Assets) {
         let query = self.panel.input.value().trim().to_lowercase();
-        if self.query.as_ref() != Some(&query) {
+        // A search looks through every app, whichever tab was open.
+        if !query.is_empty() {
+            self.tab = ALL;
+        }
+        self.tabs.select(self.tab);
+        let key = (query, self.tab);
+        if self.query.as_ref() != Some(&key) {
             let mut ranked: Vec<_> = self
                 .apps
                 .iter()
                 .enumerate()
-                .filter_map(|(i, app)| Some((rank(&app.name, &app.terms, &query)?, i)))
+                .filter(|(_, app)| in_tab(key.1, app, order))
+                .filter_map(|(i, app)| Some((rank(&app.name, &app.terms, &key.0)?, i)))
                 .collect();
             ranked.sort_unstable();
             self.matches = ranked.into_iter().map(|(_, i)| i).collect();
-            self.query = Some(query);
-            self.panel.list.reset(self.matches.len());
+            let searching = !key.0.is_empty();
+            self.query = Some(key);
+            self.panel.list.reset(self.matches.len(), searching);
         }
         self.panel.list.fill(&mut assets.text, |result, text| {
             let index = self.matches[result];
@@ -126,13 +190,8 @@ impl Launcher {
                 let description = text.truncate_at(&app.description, NAME, 12);
                 lines.push(Element::Caption(description));
             }
-            let row = Element::Row(vec![Element::LargeImage(file), Element::Stack(lines)]);
+            let row = Element::Row(vec![Element::Image(file), Element::Stack(lines)]);
             (row, pinned(order, app).then_some(Icon::Pin))
-        });
-        self.empty = self.matches.is_empty().then(|| {
-            let mut popup = Popup::new(vec![label("No apps found")], assets);
-            popup.items[0].state.disabled = true;
-            popup
         });
     }
 
@@ -159,7 +218,12 @@ impl Launcher {
             order.pin(app.pin_id());
         }
         order.save();
-        self.panel.list.invalidate();
+        // The Pinned tab changes what it lists.
+        if self.tab == PINNED {
+            self.query = None;
+        } else {
+            self.panel.list.invalidate();
+        }
     }
 
     fn open_menu(&mut self, result: usize, x: u32, y: u32, order: &Order, assets: &mut Assets) {
@@ -183,6 +247,11 @@ impl Launcher {
             y: y.min(most_y.saturating_sub(height + 8)),
             result,
         });
+    }
+
+    fn show(&mut self, tab: usize) {
+        self.panel.input.edit(Edit::Clear);
+        self.tab = tab;
     }
 
     fn chosen(&mut self, item: usize, result: usize) -> Outcome {
@@ -228,8 +297,13 @@ impl Launcher {
             }
             return Outcome::Idle;
         }
-        let field = self.panel.input.handle(input);
+        let field = self.panel.input.handle(input, &mut assets.text);
         let (rows, chosen) = self.panel.list.handle(input);
+        let (tabs, tab) = self.tabs.handle(input);
+        if let Some(tab) = tab {
+            self.show(tab);
+        }
+        let rows = rows || tabs || tab.is_some();
         match chosen {
             Some(result) => Outcome::Launch(result),
             None if field || rows => Outcome::Redraw,
@@ -240,8 +314,8 @@ impl Launcher {
     pub fn edit(&mut self, edit: Edit, order: &Order, assets: &mut Assets) -> Outcome {
         if let Some(menu) = &mut self.menu {
             let key = match edit {
-                Edit::Up => Key::Previous,
-                Edit::Down => Key::Next,
+                Edit::Up | Edit::PreviousTab => Key::Previous,
+                Edit::Down | Edit::NextTab => Key::Next,
                 Edit::Submit => Key::Activate,
                 Edit::Cancel | Edit::Menu => {
                     self.menu = None;
@@ -254,6 +328,18 @@ impl Launcher {
                 Some(item) => self.chosen(item, result),
                 None => Outcome::Redraw,
             };
+        }
+        let count = CATEGORIES.len();
+        match edit {
+            Edit::NextTab => {
+                self.show((self.tab + 1) % count);
+                return Outcome::Redraw;
+            }
+            Edit::PreviousTab => {
+                self.show((self.tab + count - 1) % count);
+                return Outcome::Redraw;
+            }
+            _ => {}
         }
         let list = &mut self.panel.list;
         match edit {
@@ -295,15 +381,32 @@ impl Launcher {
         now: Instant,
     ) {
         self.panel.paint(canvas, theme, assets, scale, now);
-        let empty = self.empty.as_ref().map(|popup| {
-            let x = (self.panel.size().0 - popup.size().0) / 2;
-            (popup, x, 80)
-        });
+        self.tabs.paint(canvas, theme, assets, scale, now);
+        if self.matches.is_empty() {
+            let searching = !self.panel.input.value().is_empty();
+            let empty = if self.tab == PINNED && !searching {
+                "No pinned apps"
+            } else {
+                "No apps found"
+            };
+            let width = assets.text.measure(empty, theme::TEXT).0;
+            let (left, room) = self.panel.list_span();
+            let x = left + room.saturating_sub(width) / 2;
+            assets.text.draw(
+                canvas,
+                empty,
+                theme::TEXT,
+                scale,
+                theme.muted,
+                x * scale,
+                96 * scale,
+            );
+        }
         let menu = self.menu.as_ref().map(|m| (&m.popup, m.x, m.y));
-        for (popup, x, y) in empty.into_iter().chain(menu) {
+        if let Some((popup, x, y)) = menu {
             let (width, height) = popup.size();
             let Some(mut layer) = Pixmap::new(width * scale, height * scale) else {
-                continue;
+                return;
             };
             popup.paint(&mut layer.as_mut(), theme, assets, scale, now, 1.0, 0.0);
             canvas.draw_pixmap(
