@@ -1,8 +1,8 @@
 //! What goes inside a component: icons, arranged in rows and columns.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, rc::Rc};
 
-use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
+use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
 use super::{icon::Icon, text::Text, Assets};
 
@@ -10,14 +10,17 @@ const ICON: u32 = 20;
 const IMAGE: u32 = 24;
 const GAP: u32 = 4;
 const TEXT: u32 = 14;
+/// The box a window preview is fitted into.
+pub const THUMBNAIL: (u32, u32) = (200, 120);
 
 pub enum Element {
     Icon(Icon),
     Label(String),
     /// An icon file in its own colors, such as an app's.
     Image(Option<PathBuf>),
+    /// A window preview. Empty until the first frame arrives.
+    Thumbnail(Option<Rc<Pixmap>>),
     Row(Vec<Element>),
-    #[allow(dead_code)]
     Column(Vec<Element>),
 }
 
@@ -40,6 +43,26 @@ pub struct Style {
     /// in between the two cross-fade.
     pub fill: f32,
     pub scale: u32,
+    /// Size of icons around their center. 1 is normal.
+    pub zoom: f32,
+    pub opacity: f32,
+}
+
+/// Draws at (x, y) in physical pixels, zoomed around its own center.
+fn stamp(canvas: &mut PixmapMut, image: PixmapRef, x: u32, y: u32, zoom: f32, opacity: f32) {
+    let (w, h) = (image.width() as f32, image.height() as f32);
+    let (cx, cy) = (x as f32 + w / 2.0, y as f32 + h / 2.0);
+    let paint = PixmapPaint {
+        opacity: opacity.clamp(0.0, 1.0),
+        quality: if zoom == 1.0 {
+            FilterQuality::Nearest
+        } else {
+            FilterQuality::Bilinear
+        },
+        ..PixmapPaint::default()
+    };
+    let transform = Transform::from_row(zoom, 0.0, 0.0, zoom, cx * (1.0 - zoom), cy * (1.0 - zoom));
+    canvas.draw_pixmap(x as i32, y as i32, image, &paint, transform, None);
 }
 
 impl Element {
@@ -48,6 +71,7 @@ impl Element {
         match self {
             Element::Icon(_) => (ICON, ICON),
             Element::Image(_) => (IMAGE, IMAGE),
+            Element::Thumbnail(_) => THUMBNAIL,
             Element::Label(label) => text.measure(label, TEXT),
             Element::Row(children) => {
                 children
@@ -89,19 +113,11 @@ impl Element {
                     if opacity <= 0.0 {
                         continue;
                     }
-                    canvas.draw_pixmap(
-                        (x * style.scale) as i32,
-                        (y * style.scale) as i32,
-                        assets
-                            .icons
-                            .get(*name, filled, ICON * style.scale, style.color),
-                        &PixmapPaint {
-                            opacity,
-                            ..PixmapPaint::default()
-                        },
-                        Transform::identity(),
-                        None,
-                    );
+                    let image = assets
+                        .icons
+                        .get(*name, filled, ICON * style.scale, style.color);
+                    let (x, y) = (x * style.scale, y * style.scale);
+                    stamp(canvas, image, x, y, style.zoom, opacity * style.opacity);
                 }
             }
             Element::Image(path) => {
@@ -114,20 +130,39 @@ impl Element {
                     Some(image) => image,
                     None => assets.icons.get(Icon::App, false, size, style.color),
                 };
-                canvas.draw_pixmap(
-                    (x * style.scale) as i32,
-                    (y * style.scale) as i32,
-                    image,
-                    &PixmapPaint::default(),
-                    Transform::identity(),
-                    None,
-                );
+                let (x, y) = (x * style.scale, y * style.scale);
+                stamp(canvas, image, x, y, style.zoom, style.opacity);
+            }
+            Element::Thumbnail(image) => {
+                let Some(image) = image else {
+                    return;
+                };
+                let (box_w, box_h) = (width * style.scale, height * style.scale);
+                let fit =
+                    (box_w as f32 / image.width() as f32).min(box_h as f32 / image.height() as f32);
+                let left =
+                    (x * style.scale) as f32 + (box_w as f32 - image.width() as f32 * fit) / 2.0;
+                let top =
+                    (y * style.scale) as f32 + (box_h as f32 - image.height() as f32 * fit) / 2.0;
+                let paint = PixmapPaint {
+                    quality: FilterQuality::Bilinear,
+                    opacity: style.opacity,
+                    ..PixmapPaint::default()
+                };
+                let transform = Transform::from_row(fit, 0.0, 0.0, fit, left, top);
+                canvas.draw_pixmap(0, 0, image.as_ref().as_ref(), &paint, transform, None);
             }
             Element::Label(text) => {
                 let scale = style.scale;
-                assets
-                    .text
-                    .draw(canvas, text, TEXT, scale, style.color, x * scale, y * scale);
+                assets.text.draw(
+                    canvas,
+                    text,
+                    TEXT,
+                    scale,
+                    super::faded(style.color, style.opacity),
+                    x * scale,
+                    y * scale,
+                );
             }
             Element::Row(children) => {
                 let mut left = x;

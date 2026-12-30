@@ -37,6 +37,17 @@ impl<H> Window<H> {
 pub struct App {
     pub id: String,
     pub focused: bool,
+    /// How many windows it has open.
+    pub windows: usize,
+}
+
+/// One window of an app.
+#[derive(Clone, PartialEq)]
+pub struct Info<H = Handle> {
+    pub handle: H,
+    pub app_id: String,
+    pub title: String,
+    pub focused: bool,
 }
 
 /// What clicking an app should do, and to which window.
@@ -92,14 +103,32 @@ impl<H: Clone + PartialEq> Windows<H> {
         let mut apps: Vec<App> = Vec::new();
         for window in self.list.iter().filter(|w| w.ready) {
             match apps.iter_mut().find(|app| app.id == window.app()) {
-                Some(app) => app.focused |= window.focused,
+                Some(app) => {
+                    app.focused |= window.focused;
+                    app.windows += 1;
+                }
                 None => apps.push(App {
                     id: window.app().to_string(),
                     focused: window.focused,
+                    windows: 1,
                 }),
             }
         }
         apps
+    }
+
+    /// The app's windows, oldest first.
+    pub fn of(&self, app: &str) -> Vec<Info<H>> {
+        self.list
+            .iter()
+            .filter(|w| w.ready && w.app() == app)
+            .map(|w| Info {
+                handle: w.handle.clone(),
+                app_id: w.app_id.clone(),
+                title: w.title.clone(),
+                focused: w.focused,
+            })
+            .collect()
     }
 
     /// Minimizes the app's focused window, or focuses the one used last.
@@ -114,16 +143,16 @@ impl<H: Clone + PartialEq> Windows<H> {
     }
 }
 
-impl Windows {
-    pub fn run(&self, app: &str, seat: &WlSeat) {
-        match self.click(app) {
-            Some(Click::Focus(window)) => {
-                window.unset_minimized();
-                window.activate(seat);
-            }
-            Some(Click::Minimize(window)) => window.set_minimized(),
-            None => {}
-        }
+pub fn focus(window: &Handle, seat: &WlSeat) {
+    window.unset_minimized();
+    window.activate(seat);
+}
+
+pub fn run(click: Click<Handle>, seat: &WlSeat) {
+    match click {
+        Click::Focus(window) if window.is_alive() => focus(&window, seat),
+        Click::Minimize(window) if window.is_alive() => window.set_minimized(),
+        _ => {}
     }
 }
 

@@ -4,6 +4,7 @@ pub mod button;
 mod color;
 pub mod icon;
 pub mod layout;
+pub mod motion;
 pub mod popup;
 pub mod state;
 pub mod text;
@@ -25,6 +26,12 @@ pub struct Assets {
 fn skia(color: u32) -> resvg::tiny_skia::Color {
     let [b, g, r, a] = color.to_le_bytes();
     resvg::tiny_skia::Color::from_rgba8(b, g, r, a)
+}
+
+/// `color` with its alpha multiplied by `opacity`.
+fn faded(color: u32, opacity: f32) -> u32 {
+    let [b, g, r, a] = color.to_le_bytes();
+    u32::from_le_bytes([b, g, r, (a as f32 * opacity.clamp(0.0, 1.0)) as u8])
 }
 
 /// A rounded rectangle given in logical pixels, as a path in physical ones.

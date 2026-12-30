@@ -2,6 +2,8 @@
 
 mod app;
 mod bar;
+mod control;
+mod ipc;
 mod keyboard;
 mod popup;
 mod services;
@@ -11,7 +13,11 @@ mod widgets;
 use smithay_client_toolkit::{
     compositor::CompositorState,
     output::OutputState,
-    reexports::client::{globals::registry_queue_init, Connection},
+    reexports::{
+        calloop::EventLoop,
+        calloop_wayland_source::WaylandSource,
+        client::{globals::registry_queue_init, Connection},
+    },
     registry::RegistryState,
     seat::SeatState,
     shell::{
@@ -26,7 +32,19 @@ use ui::theme;
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let has_flag = |flag: &str| std::env::args().any(|arg| arg == flag);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `coral taskbar ...` talks to the Coral that is already running.
+    if args.first().is_some_and(|a| a == "taskbar") {
+        let line = args.join(" ");
+        if ipc::parse(&line).is_none() {
+            return Err("usage: coral taskbar focus | coral taskbar activate <number>".into());
+        }
+        return Ok(ipc::send(&line)?);
+    }
+    let has_flag = |flag: &str| args.iter().any(|arg| arg == flag);
+    if has_flag("--reduced-motion") {
+        ui::motion::reduce();
+    }
     let theme = if has_flag("--light") {
         theme::Theme::light()
     } else {
@@ -39,8 +57,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let connection = Connection::connect_to_env()?;
-    let (globals, mut queue) = registry_queue_init(&connection)?;
+    let (globals, queue) = registry_queue_init(&connection)?;
     let qh = queue.handle();
+    let mut event_loop = EventLoop::<Coral>::try_new()?;
+    let handle = event_loop.handle();
 
     let shm = Shm::bind(&globals, &qh)?;
     let pool = SlotPool::new(4096, &shm)?;
@@ -59,7 +79,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         seat: None,
         keyboard_device: None,
         keyboard: keyboard::Keyboard::default(),
-        press_serial: 0,
+        control: control::Control::default(),
+        order: services::order::Order::load(),
+        captures: services::capture::Captures::bind(&globals, &qh),
+        handle: handle.clone(),
+        qh: qh.clone(),
         popup: None,
         windows: services::windows::Windows::default(),
         assets: ui::Assets::default(),
@@ -69,8 +93,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Without this protocol the taskbar stays empty.
     let _windows = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
 
-    // Sleeps until the compositor sends an event.
+    if let Err(error) = ipc::listen(&handle) {
+        eprintln!("coral: taskbar commands are off: {error}");
+    }
+    WaylandSource::new(connection, queue).insert(handle)?;
+
+    // Sleeps until the compositor, a command or a timer wakes it.
     loop {
-        queue.blocking_dispatch(&mut coral)?;
+        event_loop.dispatch(None, &mut coral)?;
     }
 }

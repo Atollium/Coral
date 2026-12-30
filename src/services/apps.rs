@@ -1,8 +1,9 @@
-//! Installed apps: finds the icon file for a window's app id.
+//! Installed apps: names, icons and how to start them, by a window's app id.
 
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 /// The usual places for apps and icons, most important first.
@@ -111,9 +112,88 @@ fn find(dirs: &[PathBuf], theme: Option<&str>, app: &str) -> Option<PathBuf> {
     themed(dirs, theme, name)
 }
 
-/// The SVG or PNG icon of an app, if one is installed.
-pub fn icon(app: &str) -> Option<PathBuf> {
-    find(&data_dirs(), theme().as_deref(), app)
+/// What the desktop entry says about an app.
+pub struct Info {
+    pub name: String,
+    /// The SVG or PNG icon, if one is installed.
+    pub icon: Option<PathBuf>,
+    /// The command that starts it. Empty if it cannot be started.
+    exec: Vec<String>,
+    terminal: bool,
+    dir: Option<PathBuf>,
+}
+
+/// Splits an `Exec` value into arguments, without the file and URL codes.
+fn command(exec: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut arg = String::new();
+    let (mut quoted, mut started) = (false, false);
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => (quoted, started) = (!quoted, true),
+            '\\' if quoted => arg.extend(chars.next()),
+            // `%%` is a percent sign. Other codes name files we do not have.
+            '%' => arg.extend(chars.next().filter(|&c| c == '%')),
+            c if c.is_whitespace() && !quoted => {
+                if started || !arg.is_empty() {
+                    args.push(std::mem::take(&mut arg));
+                }
+                started = false;
+            }
+            c => arg.push(c),
+        }
+    }
+    if started || !arg.is_empty() {
+        args.push(arg);
+    }
+    args
+}
+
+pub fn info(app: &str) -> Info {
+    let dirs = data_dirs();
+    let entry = (!app.contains('/'))
+        .then(|| entry(&dirs, app))
+        .flatten()
+        .unwrap_or_default();
+    Info {
+        name: field(&entry, "Name").unwrap_or(app).to_string(),
+        icon: find(&dirs, theme().as_deref(), app),
+        exec: field(&entry, "Exec").map(command).unwrap_or_default(),
+        terminal: field(&entry, "Terminal") == Some("true"),
+        dir: field(&entry, "Path")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from),
+    }
+}
+
+impl Info {
+    pub fn can_launch(&self) -> bool {
+        !self.exec.is_empty()
+    }
+
+    /// Starts the app, detached from Coral.
+    pub fn launch(&self) {
+        if !self.can_launch() {
+            return;
+        }
+        // The shell exits at once, so the app is not our child to wait for.
+        // Arguments are passed as they are, never read as shell code.
+        let mut shell = Command::new("sh");
+        shell.args(["-c", r#""$@" >/dev/null 2>&1 &"#, "sh"]);
+        if self.terminal {
+            // shortcut: `$TERMINAL` or foot; use the config file once it exists.
+            shell.arg(env::var("TERMINAL").unwrap_or_else(|_| "foot".into()));
+            shell.arg("-e");
+        }
+        shell.args(&self.exec).stdin(Stdio::null());
+        if let Some(dir) = &self.dir {
+            shell.current_dir(dir);
+        }
+        if let Err(error) = shell.status() {
+            eprintln!("coral: could not start {}: {error}", self.name);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -144,5 +224,14 @@ mod tests {
         }
         assert_eq!(find(&dirs, None, "nothing"), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_exec_lines() {
+        assert_eq!(command("foot %U"), ["foot"]);
+        assert_eq!(
+            command(r#""/opt/My App/run" --x="a b" 100%% """#),
+            ["/opt/My App/run", "--x=a b", "100%", ""]
+        );
     }
 }

@@ -5,6 +5,7 @@ use smithay_client_toolkit::{
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
     delegate_seat, delegate_shm,
     output::{OutputHandler, OutputState},
+    reexports::calloop::LoopHandle,
     reexports::client::protocol::{wl_keyboard, wl_pointer, wl_seat},
     reexports::client::{
         protocol::{wl_output, wl_surface},
@@ -15,7 +16,6 @@ use smithay_client_toolkit::{
     seat::{
         pointer::{
             CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
-            BTN_LEFT,
         },
         Capability, SeatHandler, SeatState,
     },
@@ -29,10 +29,11 @@ use smithay_client_toolkit::{
 
 use crate::{
     bar::Bar,
+    control::Control,
     keyboard::Keyboard,
     popup::OpenPopup,
-    services::windows::Windows,
-    ui::{state::Input, theme, Assets},
+    services::{capture::Captures, order::Order, windows::Windows},
+    ui::{theme, Assets},
 };
 
 pub struct Coral {
@@ -50,8 +51,11 @@ pub struct Coral {
     pub seat: Option<wl_seat::WlSeat>,
     pub keyboard_device: Option<wl_keyboard::WlKeyboard>,
     pub keyboard: Keyboard,
-    /// Needed to ask for a popup grab.
-    pub press_serial: u32,
+    pub control: Control,
+    pub order: Order,
+    pub captures: Captures,
+    pub handle: LoopHandle<'static, Coral>,
+    pub qh: QueueHandle<Coral>,
     pub popup: Option<OpenPopup>,
     pub windows: Windows,
     pub assets: Assets,
@@ -66,6 +70,7 @@ impl LayerShellHandler for Coral {
             .is_some_and(|p| &p.parent == layer.wl_surface())
         {
             self.popup = None;
+            self.captures.clear();
         }
         self.bars.retain(|bar| &bar.layer != layer);
     }
@@ -117,6 +122,9 @@ impl OutputHandler for Coral {
             }
             keep
         });
+        if self.popup.is_none() {
+            self.captures.clear();
+        }
     }
 }
 
@@ -266,68 +274,11 @@ impl PointerHandler for Coral {
         _: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
-        use PointerEventKind::{Enter, Leave, Motion, Press, Release};
-
         for event in events {
-            if let (Enter { .. }, Some(pointer)) = (&event.kind, &self.pointer) {
+            if let (PointerEventKind::Enter { .. }, Some(pointer)) = (&event.kind, &self.pointer) {
                 let _ = pointer.set_cursor(connection, CursorIcon::Default);
             }
-            let input = match event.kind {
-                Enter { .. } | Motion { .. } => Input::At(event.position.0, event.position.1),
-                Leave { .. } => Input::Gone,
-                Press {
-                    button: BTN_LEFT,
-                    serial,
-                    ..
-                } => {
-                    self.press_serial = serial;
-                    Input::Press
-                }
-                Release {
-                    button: BTN_LEFT, ..
-                } => Input::Release,
-                _ => continue,
-            };
-            if let Some(open) = &mut self.popup {
-                if open.surface.wl_surface() == &event.surface {
-                    let response = open.content.handle(input);
-                    self.popup_response(qh, response);
-                    continue;
-                }
-            }
-            let Some(index) = self
-                .bars
-                .iter()
-                .position(|bar| bar.layer.wl_surface() == &event.surface)
-            else {
-                continue;
-            };
-            // A press elsewhere on the bar closes the popup too.
-            let area = self.bars[index].launcher.area();
-            if matches!(input, Input::Press) && !area.contains(event.position.0, event.position.1) {
-                self.close_popup(qh);
-            }
-            let bar = &mut self.bars[index];
-            match input {
-                Input::At(x, y) => bar.pointer = Some((x, y)),
-                Input::Gone => bar.pointer = None,
-                Input::Press | Input::Release => {}
-            }
-            let tasks = bar.taskbar.handle(input);
-            let response = bar.launcher.handle(input);
-            if let (Some(app), Some(seat)) = (&tasks.clicked, &self.seat) {
-                self.windows.run(app, seat);
-            }
-            if response.clicked {
-                if self.bars[index].launcher.state.active() {
-                    self.close_popup(qh);
-                } else {
-                    self.open_popup(qh, index, self.press_serial);
-                }
-            } else if response.redraw || tasks.redraw {
-                // Redraw only when the look changes.
-                self.draw(qh, index);
-            }
+            self.pointer(qh, event);
         }
     }
 }

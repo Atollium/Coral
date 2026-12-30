@@ -130,6 +130,27 @@ impl Text {
         )
     }
 
+    /// `text` cut with an ellipsis so it is at most `max` logical pixels wide.
+    pub fn truncate(&mut self, text: &str, max: u32) -> String {
+        const SIZE: u32 = 14;
+        // Far more than fits, so a huge title is not shaped whole.
+        let chars: Vec<char> = text.chars().take(200).collect();
+        if chars.len() == text.chars().count() && self.measure(text, SIZE).0 <= max {
+            return text.to_string();
+        }
+        let cut = |n: usize| chars[..n].iter().chain(&['…']).collect::<String>();
+        let (mut low, mut high) = (0, chars.len());
+        while low < high {
+            let mid = (low + high).div_ceil(2);
+            if self.measure(&cut(mid), SIZE).0 <= max {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        cut(low)
+    }
+
     /// Draws with the top left corner at (x, y), in physical pixels, over
     /// whatever is already on the canvas. `size` is in logical pixels.
     #[allow(clippy::too_many_arguments)]
@@ -155,7 +176,7 @@ impl Text {
             return;
         };
         let baseline = y as f32 + line_box((size * scale) as f32).0.round();
-        let [_, r, g, b] = color.to_be_bytes();
+        let [alpha, r, g, b] = color.to_be_bytes();
 
         let (width, height) = (canvas.width() as i32, canvas.height() as i32);
         let pixels = canvas.data_mut().as_chunks_mut::<4>().0;
@@ -191,7 +212,10 @@ impl Text {
                                 ((mixed + 127) / 255) as u8
                             })
                         }
-                        _ => blend_srgb_with_mode(lut, [r, g, b], under, image.data[i]),
+                        _ => {
+                            let coverage = image.data[i] as u32 * alpha as u32 / 255;
+                            blend_srgb_with_mode(lut, [r, g, b], under, coverage as u8)
+                        }
                     };
                     *pixel = [b, g, r, 255];
                 }

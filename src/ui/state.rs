@@ -2,10 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use super::theme::Theme;
+use super::{motion, theme::Theme};
 
 /// How long hover takes to fade in or out.
-const FADE: Duration = Duration::from_millis(120);
+const FADE: Duration = motion::QUICK;
 
 /// A position and size in logical pixels.
 #[derive(Clone, Copy, Default)]
@@ -58,7 +58,7 @@ impl Fade {
 
     fn level(&self, now: Instant) -> f32 {
         let target = if self.on { 1.0 } else { 0.0 };
-        let Some((from, since)) = self.since else {
+        let Some((from, since)) = self.since.filter(|_| !motion::reduced()) else {
             return target;
         };
         let step = now.saturating_duration_since(since).as_secs_f32() / FADE.as_secs_f32();
@@ -85,12 +85,11 @@ pub struct State {
     pub subtle: bool,
     /// Has the keyboard. Drawn as a ring on top of any state.
     pub focused: bool,
-    #[allow(dead_code)] // No widget disables anything yet.
     pub disabled: bool,
 }
 
 /// Blends two 0xAARRGGBB colors, `t` from 0 to 1.
-fn mix(from: u32, to: u32, t: f32) -> u32 {
+pub fn mix(from: u32, to: u32, t: f32) -> u32 {
     let (from, to) = (from.to_be_bytes(), to.to_be_bytes());
     u32::from_be_bytes(std::array::from_fn(|i| {
         (from[i] as f32 + (to[i] as f32 - from[i] as f32) * t).round() as u8
@@ -119,6 +118,15 @@ impl State {
             redraw: before != self.look(),
             clicked,
         }
+    }
+
+    pub fn hovered(&self) -> bool {
+        self.hovered.on
+    }
+
+    /// Held down with the pointer on it.
+    pub fn pressed(&self) -> bool {
+        self.pressed.on
     }
 
     pub fn active(&self) -> bool {

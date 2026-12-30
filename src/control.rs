@@ -1,0 +1,586 @@
+//! What the pointer, the keyboard and commands do to the bar and its popups.
+
+use std::time::Duration;
+
+use smithay_client_toolkit::{
+    reexports::{
+        calloop::{
+            timer::{TimeoutAction, Timer},
+            RegistrationToken,
+        },
+        client::{protocol::wl_surface, QueueHandle},
+    },
+    seat::pointer::{PointerEvent, PointerEventKind, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT},
+    shell::{wlr_layer::KeyboardInteractivity, WaylandSurface},
+};
+use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1 as Window;
+
+use crate::{
+    app::Coral,
+    ipc::Command,
+    popup::{Action, Kind},
+    services::{
+        apps,
+        windows::{self, Click},
+    },
+    ui::{popup::Key, state::Input},
+};
+
+/// How long the pointer rests on a button before previews open.
+const HOVER_DELAY: Duration = Duration::from_millis(400);
+/// Time to cross from a button to its popup.
+const LEAVE_DELAY: Duration = Duration::from_millis(200);
+
+/// What is remembered between input events.
+#[derive(Default)]
+pub struct Control {
+    open_timer: Option<RegistrationToken>,
+    close_timer: Option<RegistrationToken>,
+    /// The app button under the pointer.
+    over: Option<String>,
+    /// The app under a held left button, and what a click will do. Decided
+    /// before the bar takes the keyboard, which can change which window is
+    /// focused on some compositors.
+    pressed: Option<(String, Option<Click<Window>>)>,
+    /// The app under a held middle button.
+    middle: Option<String>,
+    /// Which button is held on the popup.
+    popup_button: u32,
+    /// The bar with the keyboard, and the focused position on it.
+    keys: Option<(wl_surface::WlSurface, usize)>,
+    /// The bar the pointer was on last.
+    last_bar: Option<wl_surface::WlSurface>,
+}
+
+impl Coral {
+    pub fn bar_index(&self, surface: &wl_surface::WlSurface) -> Option<usize> {
+        self.bars
+            .iter()
+            .position(|bar| bar.layer.wl_surface() == surface)
+    }
+
+    /// Takes or gives back the keyboard, as the bar's state calls for.
+    pub fn update_keyboard(&mut self, index: usize) {
+        let surface = self.bars[index].layer.wl_surface();
+        let popup = self
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.grabbed && &p.parent == surface);
+        let keys = self.control.keys.as_ref().is_some_and(|k| &k.0 == surface);
+        let mode = if popup || keys {
+            KeyboardInteractivity::Exclusive
+        } else {
+            KeyboardInteractivity::None
+        };
+        self.bars[index].layer.set_keyboard_interactivity(mode);
+        self.bars[index].layer.commit();
+    }
+
+    fn after(
+        &self,
+        delay: Duration,
+        qh: &QueueHandle<Self>,
+        run: impl Fn(&mut Coral, &QueueHandle<Coral>) + 'static,
+    ) -> Option<RegistrationToken> {
+        let qh = qh.clone();
+        self.handle
+            .insert_source(Timer::from_duration(delay), move |_, _, coral| {
+                run(coral, &qh);
+                TimeoutAction::Drop
+            })
+            .ok()
+    }
+
+    fn cancel_open(&mut self) {
+        if let Some(timer) = self.control.open_timer.take() {
+            self.handle.remove(timer);
+        }
+    }
+
+    fn cancel_close(&mut self) {
+        if let Some(timer) = self.control.close_timer.take() {
+            self.handle.remove(timer);
+        }
+    }
+
+    fn previewing(&self) -> Option<&str> {
+        match &self.popup.as_ref()?.kind {
+            Kind::Previews(app) => Some(app),
+            _ => None,
+        }
+    }
+
+    /// After previews are rebuilt under a pointer that may no longer be on
+    /// them: entering cancels the close.
+    pub fn close_unless_entered(&mut self, qh: &QueueHandle<Self>) {
+        if self.control.over.is_none() && self.control.keys.is_none() {
+            self.close_later(qh);
+        }
+    }
+
+    /// Closes previews soon, unless the pointer comes back.
+    fn close_later(&mut self, qh: &QueueHandle<Self>) {
+        self.cancel_close();
+        if self.previewing().is_some() {
+            self.control.close_timer = self.after(LEAVE_DELAY, qh, |coral, qh| {
+                coral.control.close_timer = None;
+                if coral.previewing().is_some() {
+                    coral.close_popup(qh);
+                }
+            });
+        }
+    }
+
+    /// The pointer is over another app button, or none.
+    fn hover(&mut self, qh: &QueueHandle<Self>, index: usize, over: Option<String>) {
+        if over == self.control.over {
+            return;
+        }
+        self.control.over = over.clone();
+        self.cancel_open();
+        let Some(app) = over else {
+            self.close_later(qh);
+            return;
+        };
+        self.cancel_close();
+        match self.previewing() {
+            // Previews are already up, so switch at once.
+            Some(shown) if shown != app => {
+                self.open_popup(qh, index, Kind::Previews(app), None);
+            }
+            Some(_) => {}
+            None if self.popup.is_none() => {
+                let bar = self.bars[index].layer.wl_surface().clone();
+                self.control.open_timer = self.after(HOVER_DELAY, qh, move |coral, qh| {
+                    coral.control.open_timer = None;
+                    let resting = coral.control.over.as_deref() == Some(&app);
+                    if let Some(index) = coral.bar_index(&bar).filter(|_| resting) {
+                        coral.open_popup(qh, index, Kind::Previews(app.clone()), None);
+                    }
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// Lets the compositor aim its minimize animation at the app's button.
+    pub fn set_targets(&self, index: usize, app: &str) {
+        let bar = &self.bars[index];
+        if let Some(area) = bar.taskbar.anchor(app) {
+            for window in self.windows.of(app) {
+                window.handle.set_rectangle(
+                    bar.layer.wl_surface(),
+                    area.x as i32,
+                    area.y as i32,
+                    area.width as i32,
+                    area.height as i32,
+                );
+            }
+        }
+    }
+
+    fn launch(&self, index: usize, app: &str) {
+        match self.bars[index].taskbar.info(app) {
+            Some(info) => info.launch(),
+            None => apps::info(app).launch(),
+        }
+    }
+
+    /// What a left click on an app does. `click` was decided at the press.
+    fn activate(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        index: usize,
+        app: &str,
+        click: Option<Click<Window>>,
+    ) {
+        let count = self.windows.of(app).len();
+        if count > 1 {
+            // Keep the previews if hovering already opened them.
+            if self.previewing() != Some(app) {
+                self.open_popup(qh, index, Kind::Previews(app.into()), None);
+            }
+            return;
+        }
+        self.leave_keys(qh);
+        self.close_popup(qh);
+        if count == 0 {
+            self.launch(index, app);
+        } else if let (Some(click), Some(seat)) =
+            (click.or_else(|| self.windows.click(app)), &self.seat)
+        {
+            self.set_targets(index, app);
+            windows::run(click, seat);
+        }
+    }
+
+    pub fn pointer(&mut self, qh: &QueueHandle<Self>, event: &PointerEvent) {
+        use PointerEventKind::{Enter, Leave, Motion, Press, Release};
+
+        let (x, y) = event.position;
+        let (input, button, serial) = match event.kind {
+            Enter { .. } | Motion { .. } => (Input::At(x, y), 0, 0),
+            Leave { .. } => (Input::Gone, 0, 0),
+            Press { button, serial, .. } => (Input::Press, button, serial),
+            Release { button, serial, .. } => (Input::Release, button, serial),
+            _ => return,
+        };
+        if !matches!(button, 0 | BTN_LEFT | BTN_MIDDLE | BTN_RIGHT) {
+            return;
+        }
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.surface.wl_surface() == &event.surface)
+        {
+            if matches!(event.kind, Enter { .. }) {
+                self.cancel_close();
+            }
+            self.popup_pointer(qh, input, button, serial);
+        } else if let Some(index) = self.bar_index(&event.surface) {
+            self.control.last_bar = Some(event.surface.clone());
+            self.bar_pointer(qh, index, input, button, serial, (x, y));
+        }
+    }
+
+    fn popup_pointer(&mut self, qh: &QueueHandle<Self>, input: Input, button: u32, serial: u32) {
+        let Some(open) = &mut self.popup else {
+            return;
+        };
+        if matches!(input, Input::Press) {
+            self.control.popup_button = button;
+        }
+        let response = open.content.handle(input);
+        let chosen = response.chosen.map(|i| open.actions[i].clone());
+        if let Some(action) = chosen {
+            self.choose(qh, action, self.control.popup_button, Some(serial));
+        } else {
+            if response.redraw {
+                self.draw_popup(qh);
+            }
+            if matches!(input, Input::Gone) {
+                self.control.over = None;
+                self.close_later(qh);
+            }
+        }
+    }
+
+    /// Acts on an item of the popup.
+    fn choose(&mut self, qh: &QueueHandle<Self>, action: Action, button: u32, serial: Option<u32>) {
+        let Some(index) = self.popup.as_ref().and_then(|p| self.bar_index(&p.parent)) else {
+            return;
+        };
+        match (action, button) {
+            // Middle-click closes a window from its card.
+            (Action::Focus(window), BTN_MIDDLE) => window.close(),
+            (Action::Activate(app), BTN_RIGHT) => {
+                self.open_popup(qh, index, Kind::Menu(app), serial);
+            }
+            (Action::Nothing, _) => {
+                // Placeholder launcher entries still close their popup.
+                if self
+                    .popup
+                    .as_ref()
+                    .is_some_and(|p| p.kind == Kind::Launcher)
+                {
+                    self.close_popup(qh);
+                }
+            }
+            (_, BTN_MIDDLE | BTN_RIGHT) => {}
+            (Action::Focus(window), _) => {
+                self.leave_keys(qh);
+                self.close_popup(qh);
+                if let Some(seat) = &self.seat {
+                    windows::focus(&window, seat);
+                }
+            }
+            (Action::Close(window), _) => window.close(),
+            (Action::Launch(app), _) => {
+                self.close_popup(qh);
+                self.leave_keys(qh);
+                self.launch(index, &app);
+            }
+            (Action::Pin(app, pin), _) => {
+                self.close_popup(qh);
+                if pin {
+                    self.order.pin(&app);
+                } else {
+                    self.order.unpin(&app);
+                }
+                self.order.save();
+                self.update_taskbars(qh);
+            }
+            (Action::CloseAll(app), _) => {
+                self.close_popup(qh);
+                for window in self.windows.of(&app) {
+                    window.handle.close();
+                }
+            }
+            (Action::Activate(app), _) => {
+                self.close_popup(qh);
+                self.activate(qh, index, &app, None);
+            }
+        }
+    }
+
+    fn bar_pointer(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        index: usize,
+        input: Input,
+        button: u32,
+        serial: u32,
+        (x, y): (f64, f64),
+    ) {
+        let bar = &mut self.bars[index];
+        match input {
+            Input::At(x, y) => bar.pointer = Some((x, y)),
+            Input::Gone => bar.pointer = None,
+            Input::Press | Input::Release => {}
+        }
+        let over = bar.taskbar.app_at(x, y).map(str::to_string);
+
+        match (input, button) {
+            (Input::Press, _) => self.bar_press(qh, index, over.clone(), button, serial, (x, y)),
+            (Input::Release, BTN_MIDDLE) => {
+                if let Some(app) = self
+                    .control
+                    .middle
+                    .take()
+                    .filter(|a| over.as_ref() == Some(a))
+                {
+                    self.launch(index, &app);
+                }
+            }
+            (Input::Release, BTN_RIGHT) => {}
+            _ => self.bar_left(qh, index, input, serial),
+        }
+
+        match input {
+            Input::At(..) => {
+                let over = over.filter(|_| !self.bars[index].taskbar.dragging());
+                self.hover(qh, index, over);
+            }
+            Input::Gone => self.hover(qh, index, None),
+            Input::Press | Input::Release => {}
+        }
+    }
+
+    fn bar_press(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        index: usize,
+        over: Option<String>,
+        button: u32,
+        serial: u32,
+        (x, y): (f64, f64),
+    ) {
+        self.cancel_open();
+        self.cancel_close();
+        self.leave_keys(qh);
+
+        // A press elsewhere on the bar closes the popup.
+        let bar = &self.bars[index];
+        let on_launcher = bar.launcher.area().contains(x, y);
+        let on_more = bar.taskbar.more_area().is_some_and(|a| a.contains(x, y));
+        let keep = self.popup.as_ref().is_some_and(|p| match &p.kind {
+            Kind::Launcher => on_launcher,
+            Kind::Overflow => on_more,
+            Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
+            Kind::Menu(_) => false,
+        });
+        if !keep {
+            self.close_popup(qh);
+        }
+
+        match button {
+            BTN_MIDDLE => self.control.middle = over,
+            BTN_RIGHT => {
+                if let Some(app) = over {
+                    self.open_popup(qh, index, Kind::Menu(app), Some(serial));
+                }
+            }
+            _ => {
+                self.control.pressed = over.map(|app| {
+                    let click = self.windows.click(&app);
+                    (app, click)
+                });
+                let bar = &mut self.bars[index];
+                bar.taskbar.grab(x, y);
+                bar.taskbar.handle(Input::Press);
+                bar.launcher.handle(Input::Press);
+                // Shift is only known to whoever has the keyboard, so take it
+                // while the button is held.
+                if self.control.pressed.is_some() {
+                    bar.layer
+                        .set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+                }
+                self.draw(qh, index);
+            }
+        }
+    }
+
+    /// Motion, leaving, and the release of the left button.
+    fn bar_left(&mut self, qh: &QueueHandle<Self>, index: usize, input: Input, serial: u32) {
+        let bar = &mut self.bars[index];
+        let tasks = bar.taskbar.handle(input);
+        let launcher = bar.launcher.handle(input);
+        let released = matches!(input, Input::Release);
+        let shift = self.keyboard.shift();
+        let pressed = released.then(|| self.control.pressed.take()).flatten();
+        if pressed.is_some() && self.popup.as_ref().is_none_or(|p| !p.grabbed) {
+            self.update_keyboard(index);
+        }
+
+        if let Some((app, place)) = tasks.reorder {
+            self.order.reorder(&app, place);
+            self.update_taskbars(qh);
+        }
+        if tasks.dropped {
+            self.order.save();
+        }
+        if let Some(app) = tasks.clicked {
+            if shift {
+                self.close_popup(qh);
+                self.launch(index, &app);
+            } else {
+                let click = pressed.filter(|p| p.0 == app).and_then(|p| p.1);
+                self.activate(qh, index, &app, click);
+            }
+        }
+        if tasks.more {
+            if self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.kind == Kind::Overflow)
+            {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Overflow, Some(serial));
+            }
+        }
+        if launcher.clicked {
+            if self.bars[index].launcher.state.active() {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Launcher, Some(serial));
+            }
+        }
+        // Redraw only when the look changes.
+        if tasks.redraw || launcher.redraw || released {
+            self.draw(qh, index);
+        }
+    }
+
+    /// Ends keyboard control of the taskbar.
+    pub fn leave_keys(&mut self, qh: &QueueHandle<Self>) {
+        let Some((surface, _)) = self.control.keys.take() else {
+            return;
+        };
+        if let Some(index) = self.bar_index(&surface) {
+            self.bars[index].taskbar.focus(None);
+            self.update_keyboard(index);
+            self.draw(qh, index);
+        }
+    }
+
+    fn focus_key(&mut self, qh: &QueueHandle<Self>, index: usize, position: usize) {
+        let surface = self.bars[index].layer.wl_surface().clone();
+        self.control.keys = Some((surface, position));
+        self.bars[index].taskbar.focus(Some(position));
+        self.update_keyboard(index);
+        self.draw(qh, index);
+    }
+
+    /// `serial` is of the key press, which lets a popup take a grab.
+    pub fn key(&mut self, qh: &QueueHandle<Self>, key: Key, serial: u32) {
+        // A popup that has the keyboard gets the keys first.
+        if let Some(open) = &mut self.popup {
+            if open.grabbed || self.control.keys.is_some() {
+                let response = open.content.key(key);
+                let chosen = response.chosen.map(|i| open.actions[i].clone());
+                if response.close {
+                    self.close_popup(qh);
+                } else if let Some(action) = chosen {
+                    let button = if key == Key::Menu {
+                        BTN_RIGHT
+                    } else {
+                        BTN_LEFT
+                    };
+                    self.choose(qh, action, button, Some(serial));
+                } else if response.redraw {
+                    self.draw_popup(qh);
+                }
+                return;
+            }
+        }
+
+        let Some((surface, position)) = self.control.keys.clone() else {
+            return;
+        };
+        let Some(index) = self.bar_index(&surface) else {
+            self.control.keys = None;
+            return;
+        };
+        let count = self.bars[index].taskbar.count();
+        if count == 0 || key == Key::Close {
+            self.leave_keys(qh);
+            return;
+        }
+        let position = position.min(count - 1);
+        let app = self.bars[index].taskbar.app(position).map(str::to_string);
+        match (key, app) {
+            (Key::Left | Key::Previous, _) => {
+                self.focus_key(qh, index, (position + count - 1) % count);
+            }
+            (Key::Right | Key::Next, _) => self.focus_key(qh, index, (position + 1) % count),
+            (Key::Activate, Some(app)) => self.activate(qh, index, &app, None),
+            (Key::Menu, Some(app)) => {
+                self.open_popup(qh, index, Kind::Menu(app), Some(serial));
+            }
+            (Key::Activate, None) => {
+                self.open_popup(qh, index, Kind::Overflow, Some(serial));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn command(&mut self, command: Command) {
+        let qh = self.qh.clone();
+        let last = self.control.last_bar.as_ref();
+        let Some(index) = last
+            .and_then(|s| self.bar_index(s))
+            .or((!self.bars.is_empty()).then_some(0))
+        else {
+            return;
+        };
+        match command {
+            Command::Focus => {
+                if self.control.keys.is_some() {
+                    self.close_popup(&qh);
+                    self.leave_keys(&qh);
+                    return;
+                }
+                self.close_popup(&qh);
+                let taskbar = &self.bars[index].taskbar;
+                if taskbar.count() == 0 {
+                    return;
+                }
+                let focused = self.windows.apps().into_iter().find(|a| a.focused);
+                let position = focused.and_then(|a| taskbar.index_of(&a.id)).unwrap_or(0);
+                self.focus_key(&qh, index, position);
+            }
+            Command::Activate(number) => {
+                let entries = self.order.entries(&self.windows.apps());
+                if let Some(entry) = entries.get(number - 1) {
+                    // Picking among windows is then done with the keyboard.
+                    let position = self.bars[index].taskbar.index_of(&entry.id);
+                    if let Some(position) = position.filter(|_| entry.windows > 1) {
+                        self.focus_key(&qh, index, position);
+                    }
+                    self.activate(&qh, index, &entry.id, None);
+                }
+            }
+        }
+    }
+}

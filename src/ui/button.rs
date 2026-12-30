@@ -5,10 +5,11 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    fill_rounded,
+    faded, fill_rounded,
     layout::{Element, Style},
+    motion::{self, Tween},
     ring,
-    state::{Input, Rect, Response, State},
+    state::{mix, Input, Rect, Response, State},
     text::Text,
     theme::Theme,
     Assets,
@@ -36,42 +37,57 @@ pub enum Mark {
 
 pub struct Button {
     pub state: State,
-    pub mark: Mark,
+    mark: Mark,
+    /// Length of the line under the button.
+    line: Tween,
+    /// Icon size, which shrinks while a tile is held.
+    zoom: Tween,
+    /// 0 to 1 while an app's button appears or leaves.
+    pub presence: f32,
+    /// Content starts at the left edge, as in a menu.
+    pub left: bool,
     area: Rect,
-    content: Element,
+    pub content: Element,
 }
 
 impl Button {
     pub fn new(x: u32, y: u32, content: Element, text: &mut Text) -> Self {
         let width = (content.size(text).0 + 2 * PADDING).max(HEIGHT);
-        Self {
-            state: State::default(),
-            mark: Mark::None,
-            area: Rect {
+        Self::sized(
+            Rect {
                 x,
                 y,
                 width,
                 height: HEIGHT,
             },
             content,
+        )
+    }
+
+    pub fn sized(area: Rect, content: Element) -> Self {
+        Self {
+            state: State::default(),
+            mark: Mark::None,
+            line: Tween::new(0.0),
+            zoom: Tween::new(1.0),
+            presence: 1.0,
+            left: false,
+            area,
+            content,
         }
     }
 
     /// A square button with a quiet active look.
     pub fn tile(x: u32, y: u32, content: Element) -> Self {
-        let mut state = State::default();
-        state.subtle = true;
-        Self {
-            state,
-            mark: Mark::None,
-            area: Rect {
-                x,
-                y,
-                width: TILE,
-                height: TILE,
-            },
-            content,
-        }
+        let area = Rect {
+            x,
+            y,
+            width: TILE,
+            height: TILE,
+        };
+        let mut button = Self::sized(area, content);
+        button.state.subtle = true;
+        button
     }
 
     pub fn area(&self) -> Rect {
@@ -87,8 +103,34 @@ impl Button {
         self.area.width = width;
     }
 
+    /// Returns whether the mark changed.
+    pub fn set_mark(&mut self, mark: Mark, now: Instant) -> bool {
+        let changed = self.mark != mark;
+        self.mark = mark;
+        let length = match mark {
+            Mark::None => 0.0,
+            Mark::Running => 6.0,
+            Mark::Focused => 16.0,
+        };
+        self.line.go(length, motion::QUICK, now);
+        changed
+    }
+
     pub fn handle(&mut self, input: Input) -> Response {
-        self.state.handle(self.area, input)
+        let response = self.state.handle(self.area, input);
+        if self.state.subtle {
+            let now = Instant::now();
+            if self.state.pressed() {
+                self.zoom.go(0.82, motion::QUICK, now);
+            } else {
+                self.zoom.spring(1.0, motion::SLOW, now);
+            }
+        }
+        response
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.state.animating(now) || self.line.animating(now) || self.zoom.animating(now)
     }
 
     pub fn paint(
@@ -102,6 +144,7 @@ impl Button {
         let (background, color) = self.state.colors(theme, now);
         let area = self.area;
         if let Some(background) = background {
+            let background = faded(background, self.presence);
             fill_rounded(canvas, area, RADIUS, background, scale);
         }
         let (width, height) = self.content.size(&mut assets.text);
@@ -109,28 +152,28 @@ impl Button {
             color,
             fill: self.state.active_level(now),
             scale,
+            zoom: self.zoom.value(now) * (0.5 + 0.5 * self.presence),
+            opacity: self.presence,
         };
-        self.content.paint(
-            canvas,
-            assets,
-            &style,
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-        );
-        let mark = match self.mark {
-            Mark::None => None,
-            Mark::Running => Some((6, theme.muted)),
-            Mark::Focused => Some((16, theme.accent_text)),
+        let x = if self.left {
+            area.x + PADDING
+        } else {
+            area.x + area.width.saturating_sub(width) / 2
         };
-        if let Some((length, color)) = mark {
+        let y = area.y + area.height.saturating_sub(height) / 2;
+        self.content.paint(canvas, assets, &style, x, y);
+
+        let length = self.line.value(now).round() as u32;
+        if length > 0 {
+            let color = mix(theme.muted, theme.accent_text, self.state.active_level(now));
             // Inside the bottom edge, over the background.
             let line = Rect {
-                x: area.x + (area.width - length) / 2,
+                x: area.x + area.width.saturating_sub(length) / 2,
                 y: area.y + area.height - MARK_HEIGHT,
-                width: length,
+                width: length.max(2),
                 height: MARK_HEIGHT,
             };
-            fill_rounded(canvas, line, 1, color, scale);
+            fill_rounded(canvas, line, 1, faded(color, self.presence), scale);
         }
         if self.state.focused {
             // An accent ring would vanish on an accent fill.

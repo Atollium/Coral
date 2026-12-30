@@ -10,9 +10,10 @@ clearstem = { git = "https://github.com/aurora-silicon/clearstem", rev = "05fc01
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
 kbvm = { version = "0.1", default-features = false }
 resvg = { version = "0.51.0", default-features = false }
-smithay-client-toolkit = { version = "0.20", default-features = false }
+smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
 swash = "0.2.11"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "png-format"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [profile.release]

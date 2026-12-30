@@ -2,9 +2,8 @@
 
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
-Early development: it draws a bar on each monitor with a launcher button.
-The button opens a popup with placeholder entries. The taskbar shows the
-icons of open apps in the center: click one to focus it, and click the focused one to minimize it.
+Early development: it draws a bar on each monitor with a launcher button and a
+taskbar. The launcher popup still has placeholder entries.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -16,18 +15,33 @@ To try the taskbar with some windows open:
 
     nix-shell --run "labwc -s \"sh -c 'foot & foot --app-id=notes & cargo run'\""
 
-In the popup:
+## Taskbar
 
-- Tab or Down moves to the next entry, Shift+Tab or Up to the previous one.
-- Enter or Space chooses it.
-- Escape, or a click elsewhere, closes the popup.
+- Click an app to focus it, and click the focused one to minimize it. With
+  several windows, a click shows their previews.
+- Rest on an app to see its windows. Click a card to focus it, middle-click or
+  the X to close it.
+- Middle-click or Shift+click an app to open a new window.
+- Right-click to open a new window, pin, unpin or close.
+- Drag to reorder. Pins are saved in `~/.local/state/coral/pinned`.
 
-Choosing an entry only closes the popup for now.
+In a popup, Tab and the arrows move, Enter chooses and Escape closes.
+
+## Commands
+
+Bind these to keys in your compositor:
+
+- `coral taskbar focus`: arrows move, Enter activates, Menu or Shift+F10 opens
+  the menu, Escape leaves. Run it again to leave.
+- `coral taskbar activate 3`: acts as a click on the third app.
+
+Live previews need labwc 0.20 or later. Elsewhere the popup lists titles.
 
 Options go after `cargo run --`:
 
 - `--top` puts the bar at the top.
 - `--light` uses the light theme.
+- `--reduced-motion` turns animations off.
 - `--demo` shows sample text on the launcher button (temporary).
 
 For example: `nix-shell --run 'labwc -s "cargo run -- --top --light"'`
@@ -52,14 +66,14 @@ Taskbar ([what finished means](SPEC.md#taskbar)):
 
 - [x] Window list, click to focus and minimize
 - [x] App icons, centered, Windows 11 style
-- [ ] Animations: open and close, re-centering, indicator line, click
-- [ ] Hover popup with window titles and close buttons
-- [ ] Live window previews
-- [ ] Right-click menu and pinned apps
-- [ ] Starting new windows (middle-click, Shift+click)
-- [ ] Drag to reorder
-- [ ] Overflow when buttons do not fit
-- [ ] Keyboard control and `coral` commands
+- [x] Animations: open and close, re-centering, indicator line, click
+- [x] Hover popup with window titles and close buttons
+- [x] Live window previews
+- [x] Right-click menu and pinned apps
+- [x] Starting new windows (middle-click, Shift+click)
+- [x] Drag to reorder
+- [x] Overflow when buttons do not fit
+- [x] Keyboard control and `coral` commands
 
 Widgets:
 

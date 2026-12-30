@@ -86,17 +86,19 @@ impl Coral {
     /// Returns whether the bar needs redrawing.
     pub fn update_taskbar(&mut self, index: usize) -> bool {
         let apps = self.windows.apps();
+        let entries = self.order.entries(&apps);
         let bar = &mut self.bars[index];
         let launcher = bar.launcher.area();
         let changed = bar.taskbar.update(
-            &apps,
+            &entries,
             bar.width,
             launcher.x + launcher.width + button::SPACING,
             (theme::BAR_HEIGHT - button::TILE) / 2,
         );
-        // Buttons may have moved under a resting pointer.
-        if let (true, Some((x, y))) = (changed, bar.pointer) {
-            bar.taskbar.handle(Input::At(x, y));
+        if changed {
+            for app in &apps {
+                self.set_targets(index, &app.id);
+            }
         }
         changed
     }
@@ -107,6 +109,7 @@ impl Coral {
                 self.draw(qh, index);
             }
         }
+        self.refresh_popup(qh);
     }
 
     pub fn draw(&mut self, qh: &QueueHandle<Self>, index: usize) {
@@ -125,6 +128,11 @@ impl Coral {
             *pixel = self.theme.bg.to_le_bytes();
         }
         let now = Instant::now();
+        bar.taskbar.tick(now);
+        // Buttons may have moved under a resting pointer.
+        if let Some((x, y)) = bar.pointer.filter(|_| !bar.taskbar.dragging()) {
+            bar.taskbar.handle(Input::At(x, y));
+        }
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
             let scale = bar.scale as u32;
             bar.launcher
@@ -134,8 +142,8 @@ impl Coral {
         }
 
         let surface = bar.layer.wl_surface();
-        // Frames are only requested while something is fading.
-        if !bar.frame_pending && (bar.launcher.state.animating(now) || bar.taskbar.animating(now)) {
+        // Frames are only requested while something moves.
+        if !bar.frame_pending && (bar.launcher.animating(now) || bar.taskbar.animating(now)) {
             surface.frame(qh, surface.clone());
             bar.frame_pending = true;
         }

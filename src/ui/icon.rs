@@ -15,6 +15,9 @@ pub enum Icon {
     Launcher,
     /// An app window, for apps without their own icon.
     App,
+    Close,
+    /// The apps that do not fit on the bar.
+    More,
 }
 
 impl Icon {
@@ -24,6 +27,10 @@ impl Icon {
             (Icon::Launcher, true) => include_str!("../../assets/icons/squares-four-fill.svg"),
             (Icon::App, false) => include_str!("../../assets/icons/app-window.svg"),
             (Icon::App, true) => include_str!("../../assets/icons/app-window-fill.svg"),
+            (Icon::Close, false) => include_str!("../../assets/icons/x.svg"),
+            (Icon::Close, true) => include_str!("../../assets/icons/x-fill.svg"),
+            (Icon::More, false) => include_str!("../../assets/icons/dots-three.svg"),
+            (Icon::More, true) => include_str!("../../assets/icons/dots-three-fill.svg"),
         }
     }
 }

@@ -22,6 +22,12 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
+    /// Only known while one of Coral's surfaces has the keyboard.
+    pub fn shift(&self) -> bool {
+        // Shift is the first of the fixed modifiers.
+        (self.components.mods.0 & 1) != 0
+    }
+
     fn load(&mut self, file: File, size: usize) {
         let mut bytes = vec![0; size];
         if file.read_exact_at(&mut bytes, 0).is_err() {
@@ -36,7 +42,7 @@ impl Keyboard {
             .map(|keymap| keymap.to_builder().build_lookup_table());
     }
 
-    /// The popup action for an evdev key code, if it has one.
+    /// What an evdev key code asks for, if anything.
     fn key(&self, code: u32) -> Option<Key> {
         let table = self.table.as_ref()?;
         table
@@ -49,6 +55,10 @@ impl Keyboard {
             .find_map(|props| match props.keysym() {
                 syms::Escape => Some(Key::Close),
                 syms::Tab | syms::Down => Some(Key::Next),
+                syms::Left => Some(Key::Left),
+                syms::Right => Some(Key::Right),
+                syms::Menu => Some(Key::Menu),
+                syms::F10 if self.shift() => Some(Key::Menu),
                 syms::ISO_Left_Tab | syms::Up => Some(Key::Previous),
                 syms::Return | syms::KP_Enter | syms::space => Some(Key::Activate),
                 _ => None,
@@ -86,15 +96,17 @@ impl Dispatch<WlKeyboard, ()> for Coral {
                 components.update_effective();
             }
             wl_keyboard::Event::Key {
+                serial,
                 key,
                 state: WEnum::Value(KeyState::Pressed),
                 ..
             } => {
-                if let (Some(key), Some(open)) = (coral.keyboard.key(key), &mut coral.popup) {
-                    let response = open.content.key(key);
-                    coral.popup_response(qh, response);
+                if let Some(key) = coral.keyboard.key(key) {
+                    coral.key(qh, key, serial);
                 }
             }
+            // Modifiers held elsewhere are unknown.
+            wl_keyboard::Event::Leave { .. } => coral.keyboard.components = Components::default(),
             _ => {}
         }
     }

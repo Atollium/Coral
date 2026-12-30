@@ -14,34 +14,43 @@ use super::{
 };
 
 const WIDTH: u32 = 220;
-const PADDING: u32 = 8;
-const GAP: u32 = 4;
+pub const PADDING: u32 = 8;
+pub const GAP: u32 = 4;
 const RADIUS: u32 = 10;
+/// How far a popup slides while it appears.
+const SLIDE: f32 = 8.0;
 
 /// What a key asks for.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
     Next,
     Previous,
+    Left,
+    Right,
     Activate,
+    Menu,
     Close,
 }
 
 #[derive(Default)]
 pub struct Response {
     pub redraw: bool,
-    /// An item was chosen or Escape was pressed.
+    /// The item that was clicked or activated.
+    pub chosen: Option<usize>,
+    /// Escape was pressed.
     pub close: bool,
 }
 
 pub struct Popup {
-    items: Vec<Button>,
+    pub items: Vec<Button>,
+    size: (u32, u32),
     focus: Option<usize>,
 }
 
 impl Popup {
+    /// A column of rows, as in a menu.
     pub fn new(contents: Vec<Element>, assets: &mut Assets) -> Self {
-        let items = contents
+        let items: Vec<_> = contents
             .into_iter()
             .enumerate()
             .map(|(i, content)| {
@@ -51,14 +60,23 @@ impl Popup {
                 item
             })
             .collect();
-        Self { items, focus: None }
+        let count = items.len() as u32;
+        let height = count * button::HEIGHT + count.saturating_sub(1) * GAP;
+        Self::placed(items, (WIDTH, height + 2 * PADDING))
+    }
+
+    /// Buttons that are already in place. Later ones lie on top.
+    pub fn placed(items: Vec<Button>, size: (u32, u32)) -> Self {
+        Self {
+            items,
+            size,
+            focus: None,
+        }
     }
 
     /// Width and height in logical pixels.
     pub fn size(&self) -> (u32, u32) {
-        let count = self.items.len() as u32;
-        let height = count * button::HEIGHT + count.saturating_sub(1) * GAP;
-        (WIDTH, height + 2 * PADDING)
+        self.size
     }
 
     pub fn handle(&mut self, input: Input) -> Response {
@@ -68,10 +86,17 @@ impl Popup {
             response.redraw |= self.focus.is_some();
             self.set_focus(None);
         }
-        for item in &mut self.items {
-            let item = item.handle(input);
-            response.redraw |= item.redraw;
-            response.close |= item.clicked;
+        // Only the topmost item under the pointer takes the press.
+        let top = self.items.iter().rposition(|item| item.state.hovered());
+        for (i, item) in self.items.iter_mut().enumerate() {
+            if matches!(input, Input::Press) && Some(i) != top {
+                continue;
+            }
+            let result = item.handle(input);
+            response.redraw |= result.redraw;
+            if result.clicked {
+                response.chosen = Some(i);
+            }
         }
         response
     }
@@ -81,18 +106,19 @@ impl Popup {
         let count = self.items.len();
         match key {
             Key::Close => response.close = true,
-            Key::Activate => response.close = self.focus.is_some(),
-            Key::Next | Key::Previous if count > 0 => {
-                let next = match (key, self.focus) {
-                    (Key::Next, Some(i)) => (i + 1) % count,
-                    (Key::Next, None) => 0,
-                    (_, Some(i)) => (i + count - 1) % count,
-                    (_, None) => count - 1,
+            Key::Activate | Key::Menu => response.chosen = self.focus,
+            _ if count > 0 => {
+                let back = matches!(key, Key::Previous | Key::Left);
+                let next = match (back, self.focus) {
+                    (false, Some(i)) => (i + 1) % count,
+                    (false, None) => 0,
+                    (true, Some(i)) => (i + count - 1) % count,
+                    (true, None) => count - 1,
                 };
                 self.set_focus(Some(next));
                 response.redraw = true;
             }
-            Key::Next | Key::Previous => {}
+            _ => {}
         }
         response
     }
@@ -105,9 +131,12 @@ impl Popup {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.items.iter().any(|item| item.state.animating(now))
+        self.items.iter().any(|item| item.animating(now))
     }
 
+    /// Paints onto a transparent canvas. `appear` goes from 0 to 1 as the
+    /// popup opens, and it slides from `toward` (1 down, -1 up).
+    #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &self,
         canvas: &mut PixmapMut,
@@ -115,8 +144,10 @@ impl Popup {
         assets: &mut Assets,
         scale: u32,
         now: Instant,
+        appear: f32,
+        toward: f32,
     ) {
-        let (width, height) = self.size();
+        let (width, height) = self.size;
         let panel = Rect {
             x: 0,
             y: 0,
@@ -127,6 +158,31 @@ impl Popup {
         for item in &self.items {
             item.paint(canvas, theme, assets, scale, now);
         }
+        if appear < 1.0 {
+            fade_and_slide(
+                canvas,
+                appear,
+                toward * SLIDE * (1.0 - appear) * scale as f32,
+            );
+        }
+    }
+}
+
+fn fade_and_slide(canvas: &mut PixmapMut, alpha: f32, offset: f32) {
+    let row = canvas.width() as usize * 4;
+    let data = canvas.data_mut();
+    // Premultiplied, so every channel fades alike.
+    for byte in data.iter_mut() {
+        *byte = (*byte as f32 * alpha.max(0.0)) as u8;
+    }
+    let shift = (offset.abs() as usize * row).min(data.len());
+    let len = data.len();
+    if offset > 0.0 {
+        data.copy_within(..len - shift, shift);
+        data[..shift].fill(0);
+    } else {
+        data.copy_within(shift.., 0);
+        data[len - shift..].fill(0);
     }
 }
 
@@ -138,12 +194,12 @@ mod tests {
     #[test]
     fn keys_move_the_focus_around_and_choose() {
         let mut popup = Popup::new(vec![label("a"), label("b")], &mut Assets::default());
-        assert!(!popup.key(Key::Activate).close);
+        assert_eq!(popup.key(Key::Activate).chosen, None);
         popup.key(Key::Previous);
         assert_eq!(popup.focus, Some(1));
         popup.key(Key::Next);
         assert_eq!(popup.focus, Some(0));
-        assert!(popup.key(Key::Activate).close);
+        assert_eq!(popup.key(Key::Activate).chosen, Some(0));
         assert!(popup.key(Key::Close).close);
     }
 }
