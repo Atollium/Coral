@@ -18,6 +18,15 @@ for the layout. This file is about how the maintainer works.
   run or checked.
 - Commit only as described below.
 
+## Interface
+
+- Keep it dense and consistent: little rounding and padding, sizes and spacing
+  from `ui/theme.rs`. No shadows.
+- Never make a color with opacity. Opacity is only for motion.
+- Do not write keyboard shortcuts out in the interface.
+- Build controls as reusable components in `ui/`.
+- When feedback about a side or an element is unclear, ask before changing it.
+
 ## Delivering changes
 
 1. Put the new and changed files in a `.zip`, with paths relative to the project

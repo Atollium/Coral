@@ -31,10 +31,15 @@ In a popup, Tab and the arrows move, Enter chooses and Escape closes.
 
 ## Launcher
 
-Click the launcher button and type to search apps. Arrows, Tab, Page Up and Page
-Down move, Enter starts the app and Escape or a click outside closes. The list
-also scrolls with the wheel. Right-click an app, or press the Menu key or
-Shift+F10, to open or pin it. Ctrl+P pins or unpins the selected app.
+Click the launcher button and type to search all apps. Tabs at the side list
+pinned apps, all apps or one category. Tab and Shift+Tab switch tabs, arrows and
+Page Up and Page Down move, Enter starts the app, and Escape or a click outside
+closes. The list also scrolls with the wheel. Right-click an app, or press the
+Menu key or Shift+F10, to open or pin it. Ctrl+P pins or unpins the selected app.
+
+The search field selects with the mouse (double-click for everything) or with
+Shift and the arrows, Home and End. Ctrl+A, C, X and V select, copy, cut and
+paste.
 
 Dead keys, Compose and input methods work in the search field.
 
@@ -71,7 +76,7 @@ Components:
 - [x] Six interaction states, `icon`, `label`, `button`, `row`, `column`
 - [x] Hover, press and active transitions
 - [x] `popup`, keyboard input and focus ring
-- [x] `list`, `text_input`
+- [x] `list`, `text_input`, `tabs`
 - [ ] `slider`, `toggle`
 
 Taskbar ([what finished means](SPEC.md#taskbar)):
@@ -90,7 +95,7 @@ Taskbar ([what finished means](SPEC.md#taskbar)):
 Widgets:
 
 - [x] Clock and minimize all
-- [x] Launcher
+- [x] Launcher, with category tabs
 - [ ] Volume, internet and Bluetooth
 - [ ] Timer, clipboard and notifications
 - [ ] Battery, and volume and brightness pop-ups

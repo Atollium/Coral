@@ -31,7 +31,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar.
+- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. No shortcut hints are written in the interface.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -114,10 +114,11 @@ The reduced motion option turns all of these off. No frames are requested when n
 | Control height | 24, 32, 40 |
 | Shadows | none |
 | Icon size | 16 beside text, 20 alone, 24 app icons |
-| Text size | 12, 14, 18 |
+| Text size | 12, 14 |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
 | Motion | 120 ms hover, 180 ms popups |
 
+- **Dense:** little rounding and padding, the same everywhere. Sizes are tokens in `ui/theme.rs`.
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
 - **Color:** Evenlab, ported to Rust and tested against the original's output. Keep its MIT notice.
 - **Theme:** dark (default) and light.
@@ -140,11 +141,13 @@ The reduced motion option turns all of these off. No frames are requested when n
 - Hover, press and active changes use the 120 ms transition.
 - A keyboard focus ring is drawn on top of any state. A text field shows its caret instead.
 
-**Disabled** is the one exception: a single dimmed style with no hover or press response.
+**Exceptions:** disabled is a single dimmed style with no hover or press response. A text field keeps one fill, so selected text stays visible.
+
+The selected row of a list shows only once the arrows are in use (with its line) or while searching.
 
 ## Components
 
-`row`, `column`, `icon`, `label`, `button`, `slider`, `toggle`, `list`, `text_input`, `popup`
+`row`, `column`, `icon`, `label`, `button`, `slider`, `toggle`, `list`, `tabs`, `text_input`, `popup`
 
 Each handles its own styling, hover, focus and keyboard input.
 

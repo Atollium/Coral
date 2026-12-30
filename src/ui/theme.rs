@@ -69,13 +69,13 @@ impl Theme {
     pub fn dark() -> Self {
         let gray = |l| lch(l, TINT, ACCENT_HUE);
         Self {
-            bg: gray(0.10),
-            surface: gray(0.17),
-            hover: gray(0.23),
-            pressed: gray(0.29),
-            selected: gray(0.20),
-            selected_hover: gray(0.26),
-            selected_pressed: gray(0.32),
+            bg: gray(0.07),
+            surface: gray(0.11),
+            hover: gray(0.17),
+            pressed: gray(0.22),
+            selected: gray(0.14),
+            selected_hover: gray(0.20),
+            selected_pressed: gray(0.25),
             text: gray(0.94),
             muted: gray(0.68),
             accent: lch(0.63, 0.31, ACCENT_HUE),
@@ -84,11 +84,11 @@ impl Theme {
             on_accent: gray(0.12),
             accent_text: lch(0.63, 0.31, ACCENT_HUE),
             danger: lch(0.70, 0.34, 28.0),
-            border: gray(0.27),
+            border: gray(0.21),
             selection: lch(0.42, 0.18, ACCENT_HUE),
-            row: gray(0.25),
-            row_hover: gray(0.27),
-            row_pressed: gray(0.31),
+            row: gray(0.19),
+            row_hover: gray(0.22),
+            row_pressed: gray(0.26),
         }
     }
 

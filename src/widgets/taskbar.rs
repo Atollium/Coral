@@ -277,11 +277,9 @@ impl Taskbar {
         let low = ends.clone().fold(f64::MAX, f64::min);
         let high = ends.fold(f64::MIN, f64::max);
         drag.x = (pointer - drag.grab).clamp(low, high);
-        let half = dragged.button.area().width as f64 / 2.0;
-        let index = group
-            .filter(|item| item.app != drag.app)
-            .filter(|item| (item.x.target() as f64) + half < drag.x + half)
-            .count();
+        // The nearest slot, so neighbors make way once it is halfway onto them.
+        let slot = (dragged.button.area().width + SPACING) as f64;
+        let index = ((drag.x - low) / slot).round() as usize;
         Some((drag.app.clone(), index))
     }
 
