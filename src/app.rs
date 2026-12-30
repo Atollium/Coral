@@ -31,6 +31,7 @@ use crate::{
     bar::Bar,
     keyboard::Keyboard,
     popup::OpenPopup,
+    services::windows::Windows,
     ui::{state::Input, theme, Assets},
 };
 
@@ -52,6 +53,7 @@ pub struct Coral {
     /// Needed to ask for a popup grab.
     pub press_serial: u32,
     pub popup: Option<OpenPopup>,
+    pub windows: Windows,
     pub assets: Assets,
     pub bars: Vec<Bar>,
 }
@@ -80,6 +82,8 @@ impl LayerShellHandler for Coral {
             return;
         };
         self.bars[index].width = configure.new_size.0;
+        // The taskbar is centered, so it moves with the width.
+        self.update_taskbar(index);
         self.draw(qh, index);
     }
 }
@@ -303,14 +307,24 @@ impl PointerHandler for Coral {
             if matches!(input, Input::Press) && !area.contains(event.position.0, event.position.1) {
                 self.close_popup(qh);
             }
-            let response = self.bars[index].launcher.handle(input);
+            let bar = &mut self.bars[index];
+            match input {
+                Input::At(x, y) => bar.pointer = Some((x, y)),
+                Input::Gone => bar.pointer = None,
+                Input::Press | Input::Release => {}
+            }
+            let tasks = bar.taskbar.handle(input);
+            let response = bar.launcher.handle(input);
+            if let (Some(app), Some(seat)) = (&tasks.clicked, &self.seat) {
+                self.windows.run(app, seat);
+            }
             if response.clicked {
                 if self.bars[index].launcher.state.active() {
                     self.close_popup(qh);
                 } else {
                     self.open_popup(qh, index, self.press_serial);
                 }
-            } else if response.redraw {
+            } else if response.redraw || tasks.redraw {
                 // Redraw only when the look changes.
                 self.draw(qh, index);
             }

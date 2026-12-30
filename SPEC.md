@@ -29,12 +29,68 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 
 ### Behavior
 
-- **Taskbar (Windows 11 style):** click to focus, click the focused app to minimize. Windows of one app share an icon. A short line means running; a longer accent line means focused.
+- **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
 - **Launcher:** apps only.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
+
+## Taskbar
+
+Modelled on Windows 11. It is finished when everything below works.
+
+### Buttons
+
+- App icons, centered on the bar. The launcher stays at the left.
+- Windows of one app share a button.
+- Focused app: quiet highlight and a longer accent line. Running: a short gray line.
+- Pinned apps come first and stay when closed, with no line. Clicking one starts it.
+- When buttons no longer fit, they shrink, then the rest go into an overflow popup.
+
+### Mouse
+
+- **Left-click, one window:** focus it, or minimize it if it is focused.
+- **Left-click, several windows:** open the previews to pick one.
+- **Left-click, pinned and closed:** start the app.
+- **Middle-click or Shift+click:** start a new window.
+- **Right-click:** menu with the app's name (new window), Pin or Unpin, and Close window or Close all.
+- **Drag:** reorder. The order of pinned apps is saved.
+
+### Hover popup and window previews
+
+- Resting on a button for 400 ms opens a popup above it (below, for a top bar).
+- One card per window: icon, title, close button and a live thumbnail.
+- Clicking a card focuses that window. Middle-click closes it.
+- Resting on a card shows that window alone, where the compositor allows it.
+- Moving to another button switches the popup without the delay. It closes shortly after the pointer leaves both the button and the popup.
+- A pinned app with no windows shows only its name.
+- Thumbnails update only while the popup is open.
+
+### Animations
+
+| What | Motion |
+|---|---|
+| Hover, press, focus highlight | 120 ms fade |
+| Indicator line | 120 ms change of length and color |
+| App opens or closes | 180 ms: icon scales and fades, neighbors slide to re-center |
+| Click | icon shrinks while held and springs back on release |
+| Drag | other icons slide out of the way |
+| Popup | 180 ms fade and short slide |
+| Minimize and restore | the compositor is told where the button is, so its animation can aim there |
+
+The reduced motion option turns all of these off. No frames are requested when nothing moves.
+
+### Keyboard
+
+- Compositor shortcuts run commands such as `coral taskbar focus` and `coral taskbar activate 3`.
+- Arrows move between buttons, Enter activates, the menu key opens the menu, Escape leaves.
+
+### What previews need
+
+- `ext-image-copy-capture-v1` with `ext-foreign-toplevel-image-capture-source` (labwc 0.20 and later, partial support).
+- These list windows separately from the window management protocol, so the two lists are matched by app id and title.
+- Without them, cards show the icon and title only.
 
 ## Interactions
 

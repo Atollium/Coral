@@ -9,8 +9,8 @@ Read [SPEC.md](SPEC.md) first. It holds the decisions and rules.
       app.rs       shared state and Wayland event handlers
       bar.rs       the bar surface and drawing
       ui/          design system: colors, tokens, then components
-      widgets/     (planned) one file per bar widget
-      services/    (planned) system access: volume, network, Bluetooth
+      widgets/     one file per bar widget
+      services/    system access: windows, later volume, network, Bluetooth
     licenses/      licenses of ported and bundled work
 
 ## Where things go

@@ -21,8 +21,10 @@ use crate::{
         button::Button,
         icon::Icon,
         layout::{icon, label, Element},
+        state::Input,
         theme,
     },
+    widgets::taskbar::Taskbar,
 };
 
 /// One bar on one monitor.
@@ -32,6 +34,9 @@ pub struct Bar {
     pub width: u32,
     pub scale: i32,
     pub launcher: Button,
+    pub taskbar: Taskbar,
+    /// Where the pointer is, while it is over this bar.
+    pub pointer: Option<(f64, f64)>,
     /// A frame callback is on its way, so do not ask for a second one.
     pub frame_pending: bool,
 }
@@ -66,6 +71,8 @@ impl Coral {
             width: 0,
             scale: 1,
             frame_pending: false,
+            taskbar: Taskbar::default(),
+            pointer: None,
             launcher: Button::new(
                 8,
                 (theme::BAR_HEIGHT - button::HEIGHT) / 2,
@@ -73,6 +80,33 @@ impl Coral {
                 &mut self.assets.text,
             ),
         });
+        self.update_taskbar(self.bars.len() - 1);
+    }
+
+    /// Returns whether the bar needs redrawing.
+    pub fn update_taskbar(&mut self, index: usize) -> bool {
+        let apps = self.windows.apps();
+        let bar = &mut self.bars[index];
+        let launcher = bar.launcher.area();
+        let changed = bar.taskbar.update(
+            &apps,
+            bar.width,
+            launcher.x + launcher.width + button::SPACING,
+            (theme::BAR_HEIGHT - button::TILE) / 2,
+        );
+        // Buttons may have moved under a resting pointer.
+        if let (true, Some((x, y))) = (changed, bar.pointer) {
+            bar.taskbar.handle(Input::At(x, y));
+        }
+        changed
+    }
+
+    pub fn update_taskbars(&mut self, qh: &QueueHandle<Self>) {
+        for index in 0..self.bars.len() {
+            if self.update_taskbar(index) {
+                self.draw(qh, index);
+            }
+        }
     }
 
     pub fn draw(&mut self, qh: &QueueHandle<Self>, index: usize) {
@@ -95,11 +129,13 @@ impl Coral {
             let scale = bar.scale as u32;
             bar.launcher
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            bar.taskbar
+                .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
         }
 
         let surface = bar.layer.wl_surface();
         // Frames are only requested while something is fading.
-        if !bar.frame_pending && bar.launcher.state.animating(now) {
+        if !bar.frame_pending && (bar.launcher.state.animating(now) || bar.taskbar.animating(now)) {
             surface.frame(qh, surface.clone());
             bar.frame_pending = true;
         }

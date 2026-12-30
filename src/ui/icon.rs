@@ -1,15 +1,20 @@
 //! Phosphor icons, rasterized once per weight, size and color.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use resvg::{
-    tiny_skia::{Pixmap, PixmapRef, Transform},
+    tiny_skia::{FilterQuality, Pixmap, PixmapPaint, PixmapRef, Transform},
     usvg,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Launcher,
+    /// An app window, for apps without their own icon.
+    App,
 }
 
 impl Icon {
@@ -17,6 +22,8 @@ impl Icon {
         match (self, filled) {
             (Icon::Launcher, false) => include_str!("../../assets/icons/squares-four.svg"),
             (Icon::Launcher, true) => include_str!("../../assets/icons/squares-four-fill.svg"),
+            (Icon::App, false) => include_str!("../../assets/icons/app-window.svg"),
+            (Icon::App, true) => include_str!("../../assets/icons/app-window-fill.svg"),
         }
     }
 }
@@ -24,9 +31,20 @@ impl Icon {
 #[derive(Default)]
 pub struct Icons {
     cache: HashMap<(Icon, bool, u32, u32), Pixmap>,
+    /// Icon files by path and size. None means it could not be read.
+    files: HashMap<(PathBuf, u32), Option<Pixmap>>,
 }
 
 impl Icons {
+    /// An SVG or PNG file, fitted into a square of `size` pixels.
+    pub fn file(&mut self, path: &Path, size: u32) -> Option<PixmapRef<'_>> {
+        self.files
+            .entry((path.to_path_buf(), size))
+            .or_insert_with(|| load(path, size))
+            .as_ref()
+            .map(Pixmap::as_ref)
+    }
+
     /// `filled` picks the Fill weight, used for active controls.
     pub fn get(&mut self, icon: Icon, filled: bool, size: u32, color: u32) -> PixmapRef<'_> {
         self.cache
@@ -34,6 +52,40 @@ impl Icons {
             .or_insert_with(|| rasterize(icon.svg(filled), size, color))
             .as_ref()
     }
+}
+
+fn load(path: &Path, size: u32) -> Option<Pixmap> {
+    let mut pixmap = Pixmap::new(size, size)?;
+    let fit = |width: f32, height: f32| {
+        let scale = size as f32 / width.max(height);
+        let x = (size as f32 - width * scale) / 2.0;
+        let y = (size as f32 - height * scale) / 2.0;
+        Transform::from_row(scale, 0.0, 0.0, scale, x, y)
+    };
+    if path.extension().is_some_and(|e| e == "png") {
+        let source = Pixmap::load_png(path).ok()?;
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bicubic,
+            ..PixmapPaint::default()
+        };
+        let transform = fit(source.width() as f32, source.height() as f32);
+        pixmap.draw_pixmap(0, 0, source.as_ref(), &paint, transform, None);
+    } else {
+        let data = std::fs::read(path).ok()?;
+        let tree = usvg::Tree::from_data(
+            &data,
+            &usvg::Options::default(),
+            &usvg::Resolvers::default(),
+        )
+        .ok()?;
+        let transform = fit(tree.size().width(), tree.size().height());
+        resvg::render(&tree, transform, &mut pixmap.as_mut());
+    }
+    // The canvas is BGRA, so swap red and blue.
+    for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Some(pixmap)
 }
 
 fn rasterize(svg: &str, size: u32, color: u32) -> Pixmap {

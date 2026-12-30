@@ -1,16 +1,21 @@
 //! What goes inside a component: icons, arranged in rows and columns.
 
+use std::path::PathBuf;
+
 use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
 
 use super::{icon::Icon, text::Text, Assets};
 
 const ICON: u32 = 20;
+const IMAGE: u32 = 24;
 const GAP: u32 = 4;
 const TEXT: u32 = 14;
 
 pub enum Element {
     Icon(Icon),
     Label(String),
+    /// An icon file in its own colors, such as an app's.
+    Image(Option<PathBuf>),
     Row(Vec<Element>),
     #[allow(dead_code)]
     Column(Vec<Element>),
@@ -22,6 +27,10 @@ pub fn icon(name: Icon) -> Element {
 
 pub fn label(text: &str) -> Element {
     Element::Label(text.into())
+}
+
+pub fn image(path: Option<PathBuf>) -> Element {
+    Element::Image(path)
 }
 
 /// What every element is painted with.
@@ -38,6 +47,7 @@ impl Element {
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
             Element::Icon(_) => (ICON, ICON),
+            Element::Image(_) => (IMAGE, IMAGE),
             Element::Label(label) => text.measure(label, TEXT),
             Element::Row(children) => {
                 children
@@ -93,6 +103,25 @@ impl Element {
                         None,
                     );
                 }
+            }
+            Element::Image(path) => {
+                let size = IMAGE * style.scale;
+                let image = path
+                    .as_deref()
+                    .and_then(|path| assets.icons.file(path, size));
+                // A generic window stands in for a missing or broken icon.
+                let image = match image {
+                    Some(image) => image,
+                    None => assets.icons.get(Icon::App, false, size, style.color),
+                };
+                canvas.draw_pixmap(
+                    (x * style.scale) as i32,
+                    (y * style.scale) as i32,
+                    image,
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                );
             }
             Element::Label(text) => {
                 let scale = style.scale;

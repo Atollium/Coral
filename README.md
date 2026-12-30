@@ -3,7 +3,8 @@
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
 Early development: it draws a bar on each monitor with a launcher button.
-The button opens a popup with placeholder entries.
+The button opens a popup with placeholder entries. The taskbar shows the
+icons of open apps in the center: click one to focus it, and click the focused one to minimize it.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -11,6 +12,9 @@ See [SPEC.md](SPEC.md) for the plan.
     nix-shell --run 'labwc -s "cargo run"'
 
 From a desktop session, this opens labwc in a window with the bar inside.
+To try the taskbar with some windows open:
+
+    nix-shell --run "labwc -s \"sh -c 'foot & foot --app-id=notes & cargo run'\""
 
 In the popup:
 
@@ -44,9 +48,21 @@ Components:
 - [x] `popup`, keyboard input and focus ring
 - [ ] `list`, `slider`, `toggle`, `text_input`
 
+Taskbar ([what finished means](SPEC.md#taskbar)):
+
+- [x] Window list, click to focus and minimize
+- [x] App icons, centered, Windows 11 style
+- [ ] Animations: open and close, re-centering, indicator line, click
+- [ ] Hover popup with window titles and close buttons
+- [ ] Live window previews
+- [ ] Right-click menu and pinned apps
+- [ ] Starting new windows (middle-click, Shift+click)
+- [ ] Drag to reorder
+- [ ] Overflow when buttons do not fit
+- [ ] Keyboard control and `coral` commands
+
 Widgets:
 
-- [ ] Taskbar
 - [ ] Clock and minimize all
 - [ ] Launcher
 - [ ] Volume, internet and Bluetooth

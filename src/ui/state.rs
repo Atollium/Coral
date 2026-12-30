@@ -81,6 +81,8 @@ pub struct State {
     /// Held down with the pointer still on it.
     pressed: Fade,
     held: bool,
+    /// Active is a quiet highlight and not an accent fill.
+    pub subtle: bool,
     /// Has the keyboard. Drawn as a ring on top of any state.
     pub focused: bool,
     #[allow(dead_code)] // No widget disables anything yet.
@@ -157,14 +159,29 @@ impl State {
         let hovered = self.hovered.level(now);
         // Inactive hover fades in from fully transparent.
         let idle = mix(theme.hover & 0x00ff_ffff, theme.hover, hovered);
+        let (on, on_hover, on_pressed, on_text) = if self.subtle {
+            (
+                theme.selected,
+                theme.selected_hover,
+                theme.selected_pressed,
+                theme.text,
+            )
+        } else {
+            (
+                theme.accent,
+                theme.accent_hover,
+                theme.accent_pressed,
+                theme.on_accent,
+            )
+        };
         let background = mix(
-            mix(idle, mix(theme.accent, theme.accent_hover, hovered), active),
-            mix(theme.pressed, theme.accent_pressed, active),
+            mix(idle, mix(on, on_hover, hovered), active),
+            mix(theme.pressed, on_pressed, active),
             self.pressed.level(now),
         );
         (
             (background >> 24 != 0).then_some(background),
-            mix(theme.text, theme.on_accent, active),
+            mix(theme.text, on_text, active),
         )
     }
 }
@@ -182,7 +199,10 @@ mod tests {
 
     #[test]
     fn six_states_and_disabled_look_different_in_both_themes() {
-        for theme in [Theme::dark(), Theme::light()] {
+        for (theme, subtle) in [Theme::dark(), Theme::light()]
+            .into_iter()
+            .flat_map(|theme| [(theme, false), (theme, true)])
+        {
             let mut seen = Vec::new();
             for active in [false, true] {
                 for (hovered, pressed) in [(false, false), (true, false), (true, true)] {
@@ -191,6 +211,7 @@ mod tests {
                         active: at(active),
                         hovered: at(hovered),
                         pressed: at(pressed),
+                        subtle,
                         ..Default::default()
                     };
                     let colors = state.colors(&theme, Instant::now());

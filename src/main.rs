@@ -4,7 +4,9 @@ mod app;
 mod bar;
 mod keyboard;
 mod popup;
+mod services;
 mod ui;
+mod widgets;
 
 use smithay_client_toolkit::{
     compositor::CompositorState,
@@ -21,6 +23,7 @@ use smithay_client_toolkit::{
 
 use app::Coral;
 use ui::theme;
+use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let has_flag = |flag: &str| std::env::args().any(|arg| arg == flag);
@@ -58,9 +61,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         keyboard: keyboard::Keyboard::default(),
         press_serial: 0,
         popup: None,
+        windows: services::windows::Windows::default(),
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
+
+    // Without this protocol the taskbar stays empty.
+    let _windows = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
 
     // Sleeps until the compositor sends an event.
     loop {

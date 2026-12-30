@@ -102,6 +102,8 @@ dependencies = [
  "resvg",
  "smithay-client-toolkit",
  "swash",
+ "tiny-skia",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]
