@@ -1,5 +1,7 @@
 # Coral
 
+By Atollium.
+
 A minimal, fast Wayland desktop shell written in Rust, developed on NixOS.
 It is a shell only, not a compositor or window manager.
 
@@ -41,6 +43,12 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
 - **Reduced motion:** a config option turns animations off.
 
+## Also in version 1
+
+- **Battery widget:** hidden on machines without a battery.
+- **Volume and brightness pop-ups:** shown when media keys change them.
+- **Clock:** 24-hour with date by default; 12-hour is a config option.
+
 ## Design system
 
 | Token | Values |
@@ -53,7 +61,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 
 - **Color:** Evenlab, ported to Rust and tested against the original's output. Keep its MIT notice.
 - **Theme:** dark (default) and light.
-- **Accent:** pastel purple-pink, changeable. Dark text on it; a deeper shade for accent text and lines in light mode. Exact value to be tuned on screen.
+- **Accent:** pink (#F26D8E, Evenlab 0.63 0.31 11), changeable. Dark text on it; a deeper shade for accent text and lines in light mode.
 - **Fonts:** Geist Sans (default) and Geist Mono, bundled with their license.
 - **Icons:** Phosphor. Regular by default, Fill for active. Embed only those used.
 

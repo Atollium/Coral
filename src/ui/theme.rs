@@ -1,0 +1,70 @@
+//! Design tokens. Every color Coral draws comes from here.
+
+use super::color::lch;
+
+/// Bar height in logical pixels.
+pub const BAR_HEIGHT: u32 = 48;
+
+/// Pink, close to #F26D8E.
+const ACCENT_HUE: f64 = 11.0;
+/// A faint tint of the accent, so grays belong to it.
+const TINT: f64 = 0.012;
+
+/// Colors as opaque 0xAARRGGBB.
+#[derive(Clone, Copy)]
+#[allow(dead_code)] // Some tokens wait for their first component.
+pub struct Theme {
+    pub bg: u32,
+    pub surface: u32,
+    pub hover: u32,
+    pub pressed: u32,
+    pub text: u32,
+    pub muted: u32,
+    /// Fill for active controls.
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub accent_pressed: u32,
+    /// Text and icons on top of `accent`.
+    pub on_accent: u32,
+    /// Accent-colored text and thin lines on `bg`.
+    pub accent_text: u32,
+    pub danger: u32,
+}
+
+impl Theme {
+    pub fn dark() -> Self {
+        let gray = |l| lch(l, TINT, ACCENT_HUE);
+        Self {
+            bg: gray(0.10),
+            surface: gray(0.17),
+            hover: gray(0.23),
+            pressed: gray(0.29),
+            text: gray(0.94),
+            muted: gray(0.68),
+            accent: lch(0.63, 0.31, ACCENT_HUE),
+            accent_hover: lch(0.69, 0.31, ACCENT_HUE),
+            accent_pressed: lch(0.57, 0.31, ACCENT_HUE),
+            on_accent: gray(0.12),
+            accent_text: lch(0.63, 0.31, ACCENT_HUE),
+            danger: lch(0.70, 0.34, 28.0),
+        }
+    }
+
+    pub fn light() -> Self {
+        let gray = |l| lch(l, TINT, ACCENT_HUE);
+        Self {
+            bg: gray(0.96),
+            surface: gray(0.99),
+            hover: gray(0.91),
+            pressed: gray(0.86),
+            text: gray(0.15),
+            muted: gray(0.42),
+            accent: lch(0.63, 0.31, ACCENT_HUE),
+            accent_hover: lch(0.69, 0.31, ACCENT_HUE),
+            accent_pressed: lch(0.57, 0.31, ACCENT_HUE),
+            on_accent: gray(0.12),
+            accent_text: lch(0.45, 0.28, ACCENT_HUE),
+            danger: lch(0.48, 0.38, 28.0),
+        }
+    }
+}
