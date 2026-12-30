@@ -9,10 +9,10 @@ use crate::{
     services::{apps, order::Entry},
     ui::{
         button::{Button, Mark, SPACING, TILE},
-        layout::{icon, image},
+        layout::{icon, Element},
         motion::{self, Tween},
         state::{Input, Rect},
-        theme::Theme,
+        theme::{self, Theme},
         Assets,
     },
 };
@@ -122,7 +122,11 @@ impl Taskbar {
                     presence.go(1.0, motion::SLOW, now);
                     Item {
                         app: entry.id.clone(),
-                        button: Button::tile(x, y, image(info.icon.clone())),
+                        button: Button::tile(
+                            x,
+                            y,
+                            Element::Image(info.icon.clone(), theme::ICON_L),
+                        ),
                         info,
                         x: Tween::new(x as f32),
                         presence,
@@ -379,11 +383,11 @@ mod tests {
 
     #[test]
     fn buttons_are_centered_shrink_and_overflow() {
-        assert_eq!(start(1, TILE, 1000, 48, 900), 484);
-        assert_eq!(start(2, TILE, 1000, 48, 900), 466);
+        assert_eq!(start(1, TILE, 1000, 48, 900), 480);
+        assert_eq!(start(2, TILE, 1000, 48, 900), 458);
         assert_eq!(start(30, TILE, 1000, 48, 900), 48);
         // A wide clock pushes the buttons left.
-        assert_eq!(start(10, TILE, 1000, 48, 600), 244);
+        assert_eq!(start(10, TILE, 1000, 48, 600), 164);
         assert_eq!(fit(2, 500), (2, TILE));
         assert_eq!(fit(12, 424), (12, 31));
         assert_eq!(fit(30, 316), (9, MIN_TILE));

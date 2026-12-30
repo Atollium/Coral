@@ -11,13 +11,15 @@ pub const SPACE_S: u32 = 8;
 pub const RADIUS: u32 = 4;
 /// Panels and popups: `RADIUS` plus their `SPACE_XS` padding.
 pub const RADIUS_PANEL: u32 = 8;
+/// Marks that only inform, such as a pinned row's pin.
+pub const ICON_XS: u32 = 12;
 /// Icons beside text.
 pub const ICON_S: u32 = 16;
 /// Icons alone in a button.
 pub const ICON: u32 = 18;
-/// App icons on the bar and in popups.
+/// App icons in popups.
 pub const ICON_APP: u32 = 20;
-/// App icons beside two lines of text.
+/// App icons on the bar and beside two lines of text.
 pub const ICON_L: u32 = 24;
 /// Thickness of a dividing line.
 pub const DIVIDER: u32 = 1;

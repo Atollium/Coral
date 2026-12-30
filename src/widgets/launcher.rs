@@ -1,13 +1,20 @@
+mod menu;
+
 use std::{collections::HashMap, path::PathBuf, rc::Rc, time::Instant};
 
-use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
+use resvg::tiny_skia::PixmapMut;
 
 use crate::{
-    services::{apps::App, order::Order},
+    services::{
+        apps::App,
+        order::Order,
+        session::{self, Action},
+    },
     ui::{
+        footer::Footer,
         icon::Icon,
         layout::{label, Element},
-        popup::{Key, Popup},
+        popup::Key,
         search_panel::{self, SearchPanel},
         state::Input,
         tabs::Tabs,
@@ -16,6 +23,7 @@ use crate::{
         Assets,
     },
 };
+use menu::{Choice, Menu};
 
 const NAME: u32 = 280;
 /// Wide enough to leave clear room after the longest tab name.
@@ -36,6 +44,10 @@ const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
     (Icon::Gear, "System", &["System", "Settings"]),
     (Icon::Wrench, "Utilities", &["Utility", "Office"]),
 ];
+/// The footer's buttons.
+const SETTINGS: usize = 0;
+const POWER: usize = 1;
+const BUTTONS: [Icon; 2] = [Icon::Gear, Icon::Power];
 const PINNED: usize = 0;
 const ALL: usize = 1;
 
@@ -60,21 +72,20 @@ pub enum Outcome {
     Close,
     Launch(usize),
     Pin(usize),
-}
-
-struct Menu {
-    popup: Popup,
-    x: u32,
-    y: u32,
-    result: usize,
+    Session(Action),
 }
 
 pub struct Launcher {
     panel: SearchPanel,
     menu: Option<Menu>,
+    /// A closed menu that is still fading out.
+    closing_menu: Option<Menu>,
     apps: Rc<[App]>,
     tabs: Tabs,
     tab: usize,
+    footer: Footer,
+    /// The footer button that has the keyboard.
+    focus: Option<usize>,
     /// The query and tab the matches are for.
     query: Option<(String, usize)>,
     matches: Vec<usize>,
@@ -110,8 +121,13 @@ fn local(input: Input, x: u32, y: u32) -> Input {
 
 impl Launcher {
     pub fn open(apps: Rc<[App]>, order: &Order, assets: &mut Assets) -> Self {
+        let panel = SearchPanel::new("Search apps", TABS);
+        let (x, y, width) = panel.footer_span();
+        let user = session::user();
         let mut launcher = Self {
-            panel: SearchPanel::new("Search apps", TABS),
+            footer: Footer::new(x, y, width, (Icon::User, &user), &BUTTONS),
+            focus: None,
+            panel,
             tabs: Tabs::new(
                 search_panel::PADDING,
                 search_panel::TOP,
@@ -124,6 +140,7 @@ impl Launcher {
             ),
             tab: ALL,
             menu: None,
+            closing_menu: None,
             apps,
             query: None,
             matches: Vec::new(),
@@ -149,7 +166,12 @@ impl Launcher {
     pub fn animating(&self, now: Instant) -> bool {
         self.panel.animating(now)
             || self.tabs.animating(now)
-            || self.menu.as_ref().is_some_and(|m| m.popup.animating(now))
+            || self.footer.animating(now)
+            || self.menu.as_ref().is_some_and(|m| m.animating(now))
+            || self
+                .closing_menu
+                .as_ref()
+                .is_some_and(|m| m.appear.animating(now))
     }
 
     pub fn refresh(&mut self, order: &Order, assets: &mut Assets) {
@@ -230,36 +252,98 @@ impl Launcher {
         let Some(app) = self.app(result) else {
             return;
         };
-        let pin = if pinned(order, app) {
-            "Unpin from taskbar"
-        } else {
-            "Pin to taskbar"
-        };
-        let mut popup = Popup::new(vec![label("Open"), label(pin)], assets);
-        for item in &mut popup.items {
-            item.left = true;
-        }
-        let (width, height) = popup.size();
+        let mut menu = Menu::app(result, pinned(order, app), assets);
+        let (width, height) = menu.popup.size();
         let (most_x, most_y) = self.panel.size();
-        self.menu = Some(Menu {
-            popup,
-            x: x.min(most_x.saturating_sub(width + 8)),
-            y: y.min(most_y.saturating_sub(height + 8)),
-            result,
-        });
+        menu.x = x.min(most_x.saturating_sub(width + 8));
+        menu.y = y.min(most_y.saturating_sub(height + 8));
+        self.show_menu(menu);
+    }
+
+    /// Shows a menu above the power button, its right edges lined up.
+    fn open_power_menu(&mut self, mut menu: Menu) {
+        let button = self.footer.area(POWER);
+        let (width, height) = menu.popup.size();
+        menu.x = (button.x + button.width).saturating_sub(width);
+        menu.y = button.y.saturating_sub(height + theme::SPACE_XS);
+        self.footer.open(Some(POWER));
+        self.show_menu(menu);
+    }
+
+    fn show_menu(&mut self, menu: Menu) {
+        self.menu = Some(menu);
+        self.closing_menu = None;
+    }
+
+    /// Returns whether a menu was open.
+    fn close_menu(&mut self) -> bool {
+        let Some(mut menu) = self.menu.take() else {
+            return false;
+        };
+        menu.appear.vanish(Instant::now());
+        self.closing_menu = Some(menu);
+        self.footer.open(None);
+        true
+    }
+
+    /// A footer button was clicked, or activated with the keyboard.
+    fn press_button(&mut self, button: usize, keyed: bool, assets: &mut Assets) {
+        match button {
+            // There is no settings window yet.
+            SETTINGS => {}
+            _ => {
+                let mut menu = Menu::power(session::actions(), assets);
+                if keyed {
+                    menu.popup.key(Key::Next);
+                }
+                self.open_power_menu(menu);
+            }
+        }
+    }
+
+    fn focus_button(&mut self, button: Option<usize>) {
+        self.focus = button;
+        self.footer.focus(button);
+    }
+
+    /// Tab goes through the tabs, then the footer's buttons.
+    fn cycle(&mut self, back: bool) {
+        let tabs = CATEGORIES.len();
+        let count = tabs + BUTTONS.len();
+        let at = self.focus.map_or(self.tab, |button| tabs + button);
+        let next = (at + if back { count - 1 } else { 1 }) % count;
+        if next < tabs {
+            self.focus_button(None);
+            self.show(next);
+        } else {
+            self.focus_button(Some(next - tabs));
+        }
     }
 
     fn show(&mut self, tab: usize) {
         self.panel.input.edit(Edit::Clear);
         self.tab = tab;
+        self.close_menu();
     }
 
-    fn chosen(&mut self, item: usize, result: usize) -> Outcome {
-        self.menu = None;
-        if item == 0 {
-            Outcome::Launch(result)
-        } else {
-            Outcome::Pin(result)
+    fn chosen(&mut self, item: usize, keyed: bool, assets: &mut Assets) -> Outcome {
+        let Some(menu) = &self.menu else {
+            return Outcome::Idle;
+        };
+        let choice = menu.target.choice(item);
+        if matches!(choice, Choice::Nothing) {
+            return Outcome::Redraw;
+        }
+        self.close_menu();
+        match choice {
+            Choice::Nothing | Choice::Cancel => Outcome::Redraw,
+            Choice::Launch(result) => Outcome::Launch(result),
+            Choice::Pin(result) => Outcome::Pin(result),
+            Choice::Ask(action) => {
+                self.open_power_menu(Menu::confirm(action, keyed, assets));
+                Outcome::Redraw
+            }
+            Choice::Run(action) => Outcome::Session(action),
         }
     }
 
@@ -272,13 +356,12 @@ impl Launcher {
     ) -> Outcome {
         if let Some(menu) = &mut self.menu {
             let response = menu.popup.handle(local(input, menu.x, menu.y));
-            let (result, inside) = (menu.result, menu.popup.items.iter());
-            let inside = inside.into_iter().any(|item| item.state.hovered());
+            let inside = menu.popup.items.iter().any(|item| item.state.hovered());
             if let Some(item) = response.chosen.filter(|_| !secondary) {
-                return self.chosen(item, result);
+                return self.chosen(item, false, assets);
             }
             if matches!(input, Input::Press) && !inside {
-                self.menu = None;
+                self.close_menu();
                 return Outcome::Redraw;
             }
             return if response.redraw {
@@ -297,13 +380,20 @@ impl Launcher {
             }
             return Outcome::Idle;
         }
+        if matches!(input, Input::Press) {
+            self.focus_button(None);
+        }
+        let (footer, button) = self.footer.handle(input);
+        if let Some(button) = button {
+            self.press_button(button, false, assets);
+        }
         let field = self.panel.input.handle(input, &mut assets.text);
         let (rows, chosen) = self.panel.list.handle(input);
         let (tabs, tab) = self.tabs.handle(input);
         if let Some(tab) = tab {
             self.show(tab);
         }
-        let rows = rows || tabs || tab.is_some();
+        let rows = rows || tabs || tab.is_some() || footer || button.is_some();
         match chosen {
             Some(result) => Outcome::Launch(result),
             None if field || rows => Outcome::Redraw,
@@ -318,28 +408,30 @@ impl Launcher {
                 Edit::Down | Edit::NextTab => Key::Next,
                 Edit::Submit => Key::Activate,
                 Edit::Cancel | Edit::Menu => {
-                    self.menu = None;
+                    self.close_menu();
                     return Outcome::Redraw;
                 }
                 _ => return Outcome::Idle,
             };
-            let result = menu.result;
             return match menu.popup.key(key).chosen {
-                Some(item) => self.chosen(item, result),
+                Some(item) => self.chosen(item, true, assets),
                 None => Outcome::Redraw,
             };
         }
-        let count = CATEGORIES.len();
         match edit {
-            Edit::NextTab => {
-                self.show((self.tab + 1) % count);
+            Edit::NextTab | Edit::PreviousTab => {
+                self.cycle(matches!(edit, Edit::PreviousTab));
                 return Outcome::Redraw;
             }
-            Edit::PreviousTab => {
-                self.show((self.tab + count - 1) % count);
-                return Outcome::Redraw;
+            Edit::Submit => {
+                if let Some(button) = self.focus {
+                    self.press_button(button, true, assets);
+                    return Outcome::Redraw;
+                }
             }
-            _ => {}
+            Edit::Cancel => return Outcome::Close,
+            // Anything else goes back to the search and the list.
+            _ => self.focus_button(None),
         }
         let list = &mut self.panel.list;
         match edit {
@@ -349,7 +441,6 @@ impl Launcher {
             Edit::PageDown => list.page(1),
             Edit::Submit => return list.selected().map_or(Outcome::Idle, Outcome::Launch),
             Edit::Pin => return list.selected().map_or(Outcome::Idle, Outcome::Pin),
-            Edit::Cancel => return Outcome::Close,
             Edit::Menu => {
                 self.refresh(order, assets);
                 let list = &self.panel.list;
@@ -363,13 +454,14 @@ impl Launcher {
     }
 
     pub fn compose(&mut self, commit: &str, preedit: String) {
-        self.menu = None;
+        self.close_menu();
+        self.focus_button(None);
         self.panel.input.compose(commit, preedit);
     }
 
     pub fn scroll(&mut self, amount: f64) -> bool {
-        self.menu = None;
-        self.panel.list.scroll(amount)
+        let closed = self.close_menu();
+        self.panel.list.scroll(amount) || closed
     }
 
     pub fn paint(
@@ -382,6 +474,7 @@ impl Launcher {
     ) {
         self.panel.paint(canvas, theme, assets, scale, now);
         self.tabs.paint(canvas, theme, assets, scale, now);
+        self.footer.paint(canvas, theme, assets, scale, now);
         if self.matches.is_empty() {
             let searching = !self.panel.input.value().is_empty();
             let empty = if self.tab == PINNED && !searching {
@@ -402,21 +495,8 @@ impl Launcher {
                 (search_panel::TOP + theme::CONTROL_S) * scale,
             );
         }
-        let menu = self.menu.as_ref().map(|m| (&m.popup, m.x, m.y));
-        if let Some((popup, x, y)) = menu {
-            let (width, height) = popup.size();
-            let Some(mut layer) = Pixmap::new(width * scale, height * scale) else {
-                return;
-            };
-            popup.paint(&mut layer.as_mut(), theme, assets, scale, now, 1.0, 0.0);
-            canvas.draw_pixmap(
-                (x * scale) as i32,
-                (y * scale) as i32,
-                layer.as_ref(),
-                &PixmapPaint::default(),
-                Transform::identity(),
-                None,
-            );
+        for menu in self.closing_menu.iter().chain(&self.menu) {
+            menu.paint(canvas, theme, assets, scale, now);
         }
     }
 }

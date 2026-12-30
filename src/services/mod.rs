@@ -4,4 +4,5 @@ pub mod apps;
 pub mod capture;
 pub mod clipboard;
 pub mod order;
+pub mod session;
 pub mod windows;

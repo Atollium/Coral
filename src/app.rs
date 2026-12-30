@@ -66,7 +66,11 @@ pub struct Coral {
     pub handle: LoopHandle<'static, Coral>,
     pub qh: QueueHandle<Coral>,
     pub popup: Option<OpenPopup>,
+    /// A closed popup that is still fading out.
+    pub closing_popup: Option<OpenPopup>,
     pub overlay: Option<Overlay>,
+    /// A closed launcher that is still fading out.
+    pub closing_overlay: Option<Overlay>,
     pub ime: crate::ime::Ime,
     pub windows: Windows,
     pub can_minimize: bool,
@@ -78,14 +82,7 @@ pub struct Coral {
 
 impl LayerShellHandler for Coral {
     fn closed(&mut self, _: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface) {
-        if self
-            .popup
-            .as_ref()
-            .is_some_and(|p| &p.parent == layer.wl_surface())
-        {
-            self.popup = None;
-            self.captures.clear();
-        }
+        self.forget_popups(layer.wl_surface());
         if self
             .overlay
             .as_ref()
@@ -93,6 +90,7 @@ impl LayerShellHandler for Coral {
         {
             self.close_launcher(qh);
         }
+        self.closing_overlay = None;
         self.bars.retain(|bar| &bar.layer != layer);
     }
 
@@ -135,20 +133,10 @@ impl OutputHandler for Coral {
         output: wl_output::WlOutput,
     ) {
         self.close_launcher(&self.qh.clone());
-        let popup = &mut self.popup;
-        self.bars.retain(|bar| {
-            let keep = bar.output != output;
-            if !keep
-                && popup
-                    .as_ref()
-                    .is_some_and(|p| &p.parent == bar.layer.wl_surface())
-            {
-                *popup = None;
-            }
-            keep
-        });
-        if self.popup.is_none() {
-            self.captures.clear();
+        self.closing_overlay = None;
+        if let Some(index) = self.bars.iter().position(|bar| bar.output == output) {
+            let bar = self.bars.remove(index);
+            self.forget_popups(bar.layer.wl_surface());
         }
     }
 }
@@ -191,12 +179,8 @@ impl CompositorHandler for Coral {
         surface: &wl_surface::WlSurface,
         _: u32,
     ) {
-        if let Some(open) = &mut self.popup {
-            if open.surface.wl_surface() == surface {
-                open.frame_pending = false;
-                self.draw_popup(qh);
-                return;
-            }
+        if self.popup_frame(qh, surface) {
+            return;
         }
         if self.overlay_frame(qh, surface) {
             return;

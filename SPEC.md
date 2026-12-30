@@ -31,7 +31,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. No shortcut hints are written in the interface.
+- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. A foot row has the user name, settings and power options; options that end the session ask first. No shortcut hints are written in the interface.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -76,7 +76,7 @@ Modelled on Windows 11. It is finished when everything below works.
 | App opens or closes | 120 ms: icon scales and fades, neighbors slide to re-center |
 | Click | icon shrinks while held and springs back on release |
 | Drag | other icons slide out of the way |
-| Popup | 120 ms fade and short slide |
+| Popup, menu and launcher | 120 ms fade and short slide, in and out |
 | Minimize and restore | the compositor is told where the button is, so its animation can aim there |
 
 The reduced motion option turns all of these off. No frames are requested when nothing moves.
@@ -113,7 +113,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 | Radius | 4 controls, 8 panels |
 | Control height | 24, 32, 40 |
 | Shadows | none |
-| Icon size | 16 beside text, 18 alone, 20 app icons, 24 beside two lines |
+| Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
 | Text size | 12, 13 |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
 | Motion | 80 ms hover, 120 ms popups |

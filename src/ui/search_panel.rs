@@ -3,7 +3,7 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    border, divider, fill_rounded,
+    border, divider, fill_rounded, footer,
     icon::Icon,
     list::List,
     state::Rect,
@@ -19,7 +19,9 @@ pub const PADDING: u32 = theme::SPACE_XS;
 const FIELD: u32 = theme::CONTROL_L;
 /// Where the column and the list start, below the search field and its line.
 pub const TOP: u32 = FIELD + theme::DIVIDER + PADDING;
-const ROWS: usize = 8;
+const ROWS: usize = 9;
+/// The line above the footer, and the footer with space around it.
+const FOOT: u32 = theme::DIVIDER + footer::HEIGHT + 2 * PADDING;
 
 pub struct SearchPanel {
     pub input: TextInput,
@@ -38,7 +40,7 @@ impl SearchPanel {
         let mut input = TextInput::new(PADDING, 0, width, placeholder, Some(Icon::Search));
         input.bare = true;
         let list = List::new(column + PADDING, TOP, WIDTH - 2 * PADDING, ROWS);
-        let height = TOP + list.height() + PADDING;
+        let height = TOP + list.height() + PADDING + FOOT;
         Self {
             input,
             list,
@@ -51,6 +53,16 @@ impl SearchPanel {
     pub fn list_span(&self) -> (u32, u32) {
         let width = WIDTH - 2 * PADDING;
         (self.size.0 - PADDING - width, width)
+    }
+
+    /// The left edge, top and width of the row kept for a footer.
+    pub fn footer_span(&self) -> (u32, u32, u32) {
+        let (width, height) = self.size;
+        (
+            PADDING,
+            height - PADDING - footer::HEIGHT,
+            width - 2 * PADDING,
+        )
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -81,14 +93,16 @@ impl SearchPanel {
             canvas,
             self.side + 2 * PADDING,
             FIELD + theme::DIVIDER,
-            height - FIELD - 2 * theme::DIVIDER,
+            height - FOOT - FIELD - theme::DIVIDER,
             true,
             theme.border,
             scale,
         );
         self.input.paint(canvas, theme, assets, scale, now);
         self.list.paint(canvas, theme, assets, scale, now);
-        divider(canvas, 1, FIELD, width - 2, false, theme.border, scale);
+        for y in [FIELD, height - FOOT] {
+            divider(canvas, 1, y, width - 2, false, theme.border, scale);
+        }
         border(canvas, panel, RADIUS, theme.border, scale);
     }
 }

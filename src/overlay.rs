@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 use smithay_client_toolkit::{
-    compositor::Region,
+    compositor::{CompositorState, Region},
     reexports::client::{
         protocol::{wl_shm, wl_subsurface::WlSubsurface, wl_surface},
         QueueHandle,
@@ -11,6 +11,7 @@ use smithay_client_toolkit::{
         wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerSurface},
         WaylandSurface,
     },
+    shm::slot::SlotPool,
 };
 
 use crate::{
@@ -19,6 +20,8 @@ use crate::{
         motion::{self, Tween},
         state::{Input, Rect},
         text_input::Edit,
+        theme::Theme,
+        Assets,
     },
     widgets::launcher::{Launcher, Outcome},
 };
@@ -82,6 +85,74 @@ impl Overlay {
         };
         (MARGIN, y)
     }
+
+    /// Stops taking input, so only the fading panel is left.
+    fn retire(&mut self, compositor: &CompositorState) {
+        self.shades.clear();
+        self.layer
+            .set_keyboard_interactivity(KeyboardInteractivity::None);
+        if let Ok(nothing) = Region::new(compositor) {
+            self.layer
+                .wl_surface()
+                .set_input_region(Some(nothing.wl_region()));
+        }
+        self.layer.commit();
+        self.appear.vanish(Instant::now());
+    }
+
+    fn draw(
+        &mut self,
+        qh: &QueueHandle<Coral>,
+        pool: &mut SlotPool,
+        theme: &Theme,
+        assets: &mut Assets,
+        top: bool,
+    ) {
+        if self.size.0 == 0 || self.size.1 == 0 {
+            return;
+        }
+        let scale = self.scale as u32;
+        let panel = self.launcher.size();
+        let Some(mut layer) = Pixmap::new(panel.0 * scale, panel.1 * scale) else {
+            return;
+        };
+        let now = Instant::now();
+        self.launcher
+            .paint(&mut layer.as_mut(), theme, assets, scale, now);
+        let (width, height) = (
+            (panel.0 * scale) as i32,
+            ((panel.1 + SLIDE as u32) * scale) as i32,
+        );
+        let Ok((buffer, canvas)) =
+            pool.create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
+        else {
+            return;
+        };
+        canvas.fill(0);
+        let appear = self.appear.value(now);
+        // It comes out of the bar.
+        let rest = if top { SLIDE } else { 0.0 };
+        let slide = SLIDE * (1.0 - appear) * if top { -1.0 } else { 1.0 };
+        let down = ((rest + slide) * scale as f32) as i32;
+        if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
+            let paint = PixmapPaint {
+                opacity: appear.clamp(0.0, 1.0),
+                ..PixmapPaint::default()
+            };
+            pixmap.draw_pixmap(0, down, layer.as_ref(), &paint, Transform::identity(), None);
+        }
+        let surface = &self.panel;
+        let moving = self.appear.animating(now) || self.launcher.animating(now);
+        if !self.frame_pending && moving {
+            surface.frame(qh, surface.clone());
+            self.frame_pending = true;
+        }
+        surface.set_buffer_scale(self.scale);
+        surface.damage_buffer(0, 0, width, height);
+        if buffer.attach_to(surface).is_ok() {
+            surface.commit();
+        }
+    }
 }
 
 impl Coral {
@@ -128,11 +199,9 @@ impl Coral {
             .create_subsurface(layer.wl_surface().clone(), qh);
         place.set_desync();
         // No input, so the pointer is read from the surface under it.
-        if let Ok(nothing) = Region::new(&self.compositor) {
-            panel.set_input_region(Some(nothing.wl_region()));
-        }
-        let mut appear = Tween::new(0.0);
-        appear.go(1.0, motion::SLOW, Instant::now());
+        self.ignore_pointer(&panel);
+        // Reopened while the last one was still fading.
+        self.closing_overlay = None;
         let bar = &mut self.bars[index];
         bar.launcher.state.set_active(true);
         self.overlay = Some(Overlay {
@@ -144,7 +213,7 @@ impl Coral {
             launcher,
             size: (0, 0),
             scale: bar.scale,
-            appear,
+            appear: Tween::appear(Instant::now()),
             frame_pending: false,
             button: 0,
             pointer: None,
@@ -153,13 +222,18 @@ impl Coral {
     }
 
     pub fn close_launcher(&mut self, qh: &QueueHandle<Self>) {
-        let Some(overlay) = self.overlay.take() else {
+        let Some(mut overlay) = self.overlay.take() else {
             return;
         };
         self.ime.disable();
         if let Some(index) = self.bar_index(&overlay.parent) {
             self.bars[index].launcher.state.set_active(false);
             self.draw(qh, index);
+        }
+        if !motion::reduced() {
+            overlay.retire(&self.compositor);
+            self.closing_overlay = Some(overlay);
+            self.draw_closing_launcher(qh);
         }
     }
 
@@ -209,12 +283,21 @@ impl Coral {
         qh: &QueueHandle<Self>,
         surface: &wl_surface::WlSurface,
     ) -> bool {
-        let Some(overlay) = self.overlay.as_mut().filter(|o| o.owns(surface)) else {
-            return false;
-        };
-        overlay.frame_pending = false;
-        self.draw_launcher(qh);
-        true
+        if let Some(overlay) = self.overlay.as_mut().filter(|o| o.owns(surface)) {
+            overlay.frame_pending = false;
+            self.draw_launcher(qh);
+            return true;
+        }
+        if let Some(overlay) = self.closing_overlay.as_mut().filter(|o| o.owns(surface)) {
+            overlay.frame_pending = false;
+            if overlay.appear.animating(Instant::now()) {
+                self.draw_closing_launcher(qh);
+            } else {
+                self.closing_overlay = None;
+            }
+            return true;
+        }
+        false
     }
 
     pub fn overlay_scale(
@@ -235,58 +318,15 @@ impl Coral {
 
     pub fn draw_launcher(&mut self, qh: &QueueHandle<Self>) {
         let top = self.edge == Anchor::TOP;
-        let Some(overlay) = &mut self.overlay else {
-            return;
-        };
-        if overlay.size.0 == 0 || overlay.size.1 == 0 {
-            return;
+        if let Some(overlay) = &mut self.overlay {
+            overlay.draw(qh, &mut self.pool, &self.theme, &mut self.assets, top);
         }
-        let scale = overlay.scale as u32;
-        let panel = overlay.launcher.size();
-        let Some(mut layer) = Pixmap::new(panel.0 * scale, panel.1 * scale) else {
-            return;
-        };
-        let now = Instant::now();
-        overlay.launcher.paint(
-            &mut layer.as_mut(),
-            &self.theme,
-            &mut self.assets,
-            scale,
-            now,
-        );
-        let (width, height) = (
-            (panel.0 * scale) as i32,
-            ((panel.1 + SLIDE as u32) * scale) as i32,
-        );
-        let Ok((buffer, canvas)) =
-            self.pool
-                .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
-        else {
-            return;
-        };
-        canvas.fill(0);
-        let appear = overlay.appear.value(now);
-        // It comes out of the bar.
-        let rest = if top { SLIDE } else { 0.0 };
-        let slide = SLIDE * (1.0 - appear) * if top { -1.0 } else { 1.0 };
-        let down = ((rest + slide) * scale as f32) as i32;
-        if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
-            let paint = PixmapPaint {
-                opacity: appear.clamp(0.0, 1.0),
-                ..PixmapPaint::default()
-            };
-            pixmap.draw_pixmap(0, down, layer.as_ref(), &paint, Transform::identity(), None);
-        }
-        let surface = &overlay.panel;
-        let moving = overlay.appear.animating(now) || overlay.launcher.animating(now);
-        if !overlay.frame_pending && moving {
-            surface.frame(qh, surface.clone());
-            overlay.frame_pending = true;
-        }
-        surface.set_buffer_scale(overlay.scale);
-        surface.damage_buffer(0, 0, width, height);
-        if buffer.attach_to(surface).is_ok() {
-            surface.commit();
+    }
+
+    fn draw_closing_launcher(&mut self, qh: &QueueHandle<Self>) {
+        let top = self.edge == Anchor::TOP;
+        if let Some(overlay) = &mut self.closing_overlay {
+            overlay.draw(qh, &mut self.pool, &self.theme, &mut self.assets, top);
         }
     }
 
@@ -300,6 +340,10 @@ impl Coral {
                 }
             }
             Outcome::Close => self.close_launcher(qh),
+            Outcome::Session(action) => {
+                self.close_launcher(qh);
+                action.run();
+            }
             Outcome::Launch(result) => {
                 if let Some(overlay) = &self.overlay {
                     overlay.launcher.launch(result);

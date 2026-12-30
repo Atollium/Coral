@@ -17,6 +17,8 @@ pub enum Element {
     Icon(Icon),
     /// An icon beside text.
     SmallIcon(Icon),
+    /// A small mark that only informs.
+    Badge(Icon),
     Label(String),
     Caption(String),
     Stack(Vec<Element>),
@@ -77,6 +79,7 @@ impl Element {
         match self {
             Element::Icon(_) => (theme::ICON, theme::ICON),
             Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
+            Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
             Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, CAPTION),
             Element::Stack(children) => {
@@ -126,7 +129,7 @@ impl Element {
     ) {
         let (width, height) = self.size(&mut assets.text);
         match self {
-            Element::Icon(name) | Element::SmallIcon(name) => {
+            Element::Icon(name) | Element::SmallIcon(name) | Element::Badge(name) => {
                 for (filled, opacity) in [(false, 1.0 - style.fill), (true, style.fill)] {
                     if opacity <= 0.0 {
                         continue;

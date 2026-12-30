@@ -41,6 +41,18 @@ impl Tween {
         }
     }
 
+    /// From 0 to 1, for something that has just opened.
+    pub fn appear(now: Instant) -> Self {
+        let mut tween = Self::new(0.0);
+        tween.go(1.0, SLOW, now);
+        tween
+    }
+
+    /// Back to 0, for something that is closing.
+    pub fn vanish(&mut self, now: Instant) {
+        self.go(0.0, SLOW, now);
+    }
+
     pub fn target(&self) -> f32 {
         self.to
     }

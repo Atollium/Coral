@@ -2,6 +2,7 @@
 
 pub mod button;
 mod color;
+pub mod footer;
 pub mod icon;
 pub mod layout;
 pub mod list;

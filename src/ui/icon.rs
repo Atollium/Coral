@@ -28,6 +28,11 @@ pub enum Icon {
     Code,
     Gear,
     Wrench,
+    Power,
+    User,
+    Moon,
+    Restart,
+    SignOut,
 }
 
 impl Icon {
@@ -57,6 +62,16 @@ impl Icon {
             (Icon::Gear, true) => include_str!("../../assets/icons/gear-six-fill.svg"),
             (Icon::Wrench, false) => include_str!("../../assets/icons/wrench.svg"),
             (Icon::Wrench, true) => include_str!("../../assets/icons/wrench-fill.svg"),
+            (Icon::Power, false) => include_str!("../../assets/icons/power.svg"),
+            (Icon::Power, true) => include_str!("../../assets/icons/power-fill.svg"),
+            (Icon::User, false) => include_str!("../../assets/icons/user-circle.svg"),
+            (Icon::User, true) => include_str!("../../assets/icons/user-circle-fill.svg"),
+            (Icon::Moon, false) => include_str!("../../assets/icons/moon.svg"),
+            (Icon::Moon, true) => include_str!("../../assets/icons/moon-fill.svg"),
+            (Icon::Restart, false) => include_str!("../../assets/icons/arrows-clockwise.svg"),
+            (Icon::Restart, true) => include_str!("../../assets/icons/arrows-clockwise-fill.svg"),
+            (Icon::SignOut, false) => include_str!("../../assets/icons/sign-out.svg"),
+            (Icon::SignOut, true) => include_str!("../../assets/icons/sign-out-fill.svg"),
             (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
             (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }

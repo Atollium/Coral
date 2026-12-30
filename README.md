@@ -32,7 +32,8 @@ In a popup, Tab and the arrows move, Enter chooses and Escape closes.
 ## Launcher
 
 Click the launcher button and type to search all apps. Tabs at the side list
-pinned apps, all apps or one category. Tab and Shift+Tab switch tabs, arrows and
+pinned apps, all apps or one category. Tab and Shift+Tab switch tabs and reach
+the settings and power buttons, arrows and
 Page Up and Page Down move, Enter starts the app, and Escape or a click outside
 closes. The list also scrolls with the wheel. Right-click an app, or press the
 Menu key or Shift+F10, to open or pin it. Ctrl+P pins or unpins the selected app.

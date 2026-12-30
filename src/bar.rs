@@ -54,13 +54,14 @@ impl Bar {
     pub fn tool_area(&self, tool: Tool) -> Option<Rect> {
         match tool {
             Tool::Launcher => Some(self.launcher.area()),
+            Tool::More => self.taskbar.more_area(),
             Tool::Minimize => self.minimize.as_ref().map(Button::area),
         }
     }
 
     /// The tool whose button is at (x, y).
     pub fn tool_at(&self, x: f64, y: f64) -> Option<Tool> {
-        [Tool::Launcher, Tool::Minimize]
+        [Tool::Launcher, Tool::More, Tool::Minimize]
             .into_iter()
             .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
     }

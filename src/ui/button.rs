@@ -18,7 +18,7 @@ use super::{
 
 pub const HEIGHT: u32 = theme::CONTROL;
 /// Side of a square icon button, as on the taskbar.
-pub const TILE: u32 = theme::CONTROL;
+pub const TILE: u32 = theme::CONTROL_L;
 const PADDING: u32 = theme::SPACE_S;
 const RADIUS: u32 = theme::RADIUS;
 /// Space between neighboring buttons.
@@ -187,9 +187,9 @@ impl Button {
                 zoom: 1.0,
                 opacity: self.presence,
             };
-            let x = area.x + area.width.saturating_sub(theme::ICON_S + PADDING);
-            let y = area.y + area.height.saturating_sub(theme::ICON_S) / 2;
-            Element::SmallIcon(name).paint(canvas, assets, &style, x, y);
+            let x = area.x + area.width.saturating_sub(theme::ICON_XS + PADDING);
+            let y = area.y + area.height.saturating_sub(theme::ICON_XS) / 2;
+            Element::Badge(name).paint(canvas, assets, &style, x, y);
         }
         let cursor = self.cursor.level(now);
         if cursor > 0.0 {
