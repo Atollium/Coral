@@ -8,12 +8,12 @@ use super::{
     layout::Element,
     state::{Input, Rect},
     text::Text,
-    theme::Theme,
+    theme::{self, Theme},
     Assets,
 };
 
 const NOTCH: f64 = 15.0;
-const ROW: u32 = 48;
+const ROW: u32 = theme::CONTROL_L;
 const BETWEEN: u32 = 2;
 
 pub struct List {

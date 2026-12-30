@@ -10,14 +10,14 @@ use super::{
     fill_rounded,
     layout::Element,
     state::{Input, Rect},
-    theme::Theme,
+    theme::{self, Theme},
     Assets,
 };
 
 const WIDTH: u32 = 220;
-pub const PADDING: u32 = 8;
-pub const GAP: u32 = 4;
-const RADIUS: u32 = 12;
+pub const PADDING: u32 = theme::SPACE_XS;
+pub const GAP: u32 = theme::SPACE_XS;
+const RADIUS: u32 = theme::RADIUS_PANEL;
 /// How far a popup slides while it appears.
 const SLIDE: f32 = 8.0;
 

@@ -84,28 +84,6 @@ fn border(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale: u3
     }
 }
 
-pub fn shadow(canvas: &mut PixmapMut, x: i32, y: i32, size: (u32, u32), radius: u32, scale: u32) {
-    let s = scale as f32;
-    for spread in 1..=16 {
-        let grow = spread as f32 * s;
-        if let Some(path) = outline(
-            x as f32 - grow,
-            y as f32 - grow + 6.0 * s,
-            size.0 as f32 + 2.0 * grow,
-            size.1 as f32 + 2.0 * grow,
-            radius as f32 * s + grow,
-        ) {
-            canvas.fill_path(
-                &path,
-                &paint(0x0500_0000),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
-        }
-    }
-}
-
 fn paint(color: u32) -> Paint<'static> {
     let mut paint = Paint::default();
     paint.set_color(skia(color));

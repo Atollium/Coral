@@ -4,15 +4,15 @@ use std::{path::PathBuf, rc::Rc};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{icon::Icon, text::Text, Assets};
+use super::{icon::Icon, text::Text, theme, Assets};
 
 const ICON: u32 = 20;
 const IMAGE: u32 = 24;
-const GAP: u32 = 4;
+const GAP: u32 = theme::SPACE_XS;
 const LINE_GAP: u32 = 1;
-const TEXT: u32 = 14;
-const CAPTION: u32 = 12;
-const LARGE: u32 = 32;
+const TEXT: u32 = theme::TEXT;
+const CAPTION: u32 = theme::CAPTION;
+const LARGE: u32 = theme::CONTROL_S;
 /// The box a window preview is fitted into.
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 

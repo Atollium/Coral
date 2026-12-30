@@ -3,16 +3,21 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    border, fill_rounded, list::List, state::Rect, text_input::TextInput, theme::Theme, Assets,
+    border, fill_rounded,
+    list::List,
+    state::Rect,
+    text_input::TextInput,
+    theme::{self, Theme},
+    Assets,
 };
 
-pub const RADIUS: u32 = 14;
-const WIDTH: u32 = 440;
-const PADDING: u32 = 8;
-const FIELD: u32 = 48;
-const FOOTER: u32 = 36;
+const RADIUS: u32 = theme::RADIUS_PANEL;
+const WIDTH: u32 = 400;
+const PADDING: u32 = theme::SPACE_XS;
+const FIELD: u32 = theme::CONTROL_L;
+const FOOTER: u32 = theme::CONTROL;
 const ROWS: usize = 8;
-const HINT: u32 = 12;
+const HINT: u32 = theme::CAPTION;
 
 pub struct SearchPanel {
     pub input: TextInput,
@@ -78,7 +83,7 @@ impl SearchPanel {
             HINT,
             scale,
             theme.muted,
-            (PADDING + 12) * scale,
+            (PADDING + theme::SPACE_S) * scale,
             top * scale,
         );
         border(canvas, panel, RADIUS, theme.border, scale);

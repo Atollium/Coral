@@ -2,6 +2,22 @@
 
 use super::color::lch;
 
+// Sizes in logical pixels. Components use these and define none of their own.
+pub const SPACE_XS: u32 = 4;
+pub const SPACE_S: u32 = 8;
+/// Buttons, rows and fields.
+pub const RADIUS: u32 = 4;
+/// Panels and popups: `RADIUS` plus their `SPACE_XS` padding.
+pub const RADIUS_PANEL: u32 = 8;
+/// Small controls, such as a close button.
+pub const CONTROL_S: u32 = 24;
+/// Buttons and menu rows.
+pub const CONTROL: u32 = 32;
+/// List rows, fields and taskbar tiles.
+pub const CONTROL_L: u32 = 40;
+pub const TEXT: u32 = 14;
+pub const CAPTION: u32 = 12;
+
 /// Bar height in logical pixels.
 pub const BAR_HEIGHT: u32 = 48;
 

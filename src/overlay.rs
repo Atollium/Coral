@@ -16,8 +16,6 @@ use crate::{
     app::Coral,
     ui::{
         motion::{self, Tween},
-        search_panel::RADIUS,
-        shadow,
         state::{Input, Rect},
         text_input::Edit,
     },
@@ -230,8 +228,6 @@ impl Coral {
         let left = (x * scale) as i32;
         let down = ((y as f32 + slide) * scale as f32) as i32;
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
-            let size = (panel.0 * scale, panel.1 * scale);
-            shadow(&mut pixmap, left, down, size, RADIUS, scale);
             let paint = PixmapPaint {
                 opacity: appear.clamp(0.0, 1.0),
                 ..PixmapPaint::default()
@@ -252,7 +248,15 @@ impl Coral {
             overlay.frame_pending = true;
         }
         surface.set_buffer_scale(overlay.scale);
-        surface.damage_buffer(0, 0, width, height);
+        // Only the panel and its slide change. The rest stays transparent, so
+        // the compositor need not redraw the whole screen.
+        let slack = (SLIDE as u32 * scale) as i32;
+        surface.damage_buffer(
+            left,
+            (y * scale) as i32 - slack,
+            (panel.0 * scale) as i32,
+            (panel.1 * scale) as i32 + 2 * slack,
+        );
         if buffer.attach_to(surface).is_ok() {
             surface.commit();
         }
@@ -301,7 +305,7 @@ impl Coral {
     pub fn cursor_area(&self) -> Option<(i32, i32)> {
         let overlay = self.overlay.as_ref()?;
         let (x, y) = overlay.origin(self.edge == Anchor::TOP);
-        Some((x as i32 + 52, y as i32 + 8))
+        Some((x as i32 + 40, y as i32 + 4))
     }
 
     pub fn scroll(&mut self, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, amount: f64) {

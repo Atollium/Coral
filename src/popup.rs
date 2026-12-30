@@ -51,7 +51,7 @@ const CARD_WIDTH: u32 = 216;
 const CARD_HEIGHT: u32 = 164;
 /// Room for an app's or window's name beside its icon.
 const NAME: u32 = 128;
-const CLOSE: u32 = 24;
+const CLOSE: u32 = theme::CONTROL_S;
 
 #[derive(Clone, PartialEq)]
 pub enum Kind {
@@ -161,8 +161,13 @@ impl Coral {
                 (area, row)
             };
             let close = Rect {
-                x: area.x + area.width - CLOSE - 4,
-                y: area.y + if cards { 8 } else { 6 },
+                x: area.x + area.width - CLOSE - theme::SPACE_XS,
+                y: area.y
+                    + if cards {
+                        theme::SPACE_S
+                    } else {
+                        (button::HEIGHT - CLOSE) / 2
+                    },
                 width: CLOSE,
                 height: CLOSE,
             };

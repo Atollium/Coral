@@ -12,15 +12,15 @@ use super::{
     ring,
     state::{mix, Input, Rect, Response, State},
     text::Text,
-    theme::Theme,
+    theme::{self, Theme},
     Assets,
 };
 
-pub const HEIGHT: u32 = 36;
+pub const HEIGHT: u32 = theme::CONTROL;
 /// Side of a square icon button, as on the taskbar.
-pub const TILE: u32 = 40;
-const PADDING: u32 = 8;
-const RADIUS: u32 = 10;
+pub const TILE: u32 = theme::CONTROL_L;
+const PADDING: u32 = theme::SPACE_S;
+const RADIUS: u32 = theme::RADIUS;
 /// Space between neighboring buttons.
 pub const SPACING: u32 = 4;
 const MARK_HEIGHT: u32 = 3;

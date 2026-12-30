@@ -109,8 +109,10 @@ The reduced motion option turns all of these off. No frames are requested when n
 
 | Token | Values |
 |---|---|
-| Spacing | 4, 8, 12, 16, 24 |
-| Radius | 6, 10, 12, 14, full |
+| Spacing | 4, 8 |
+| Radius | 4 controls, 8 panels |
+| Control height | 24, 32, 40 |
+| Shadows | none |
 | Text size | 12, 14, 18 |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
 | Motion | 120 ms hover, 180 ms popups |

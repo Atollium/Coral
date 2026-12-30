@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-const NAME: u32 = 330;
+const NAME: u32 = 300;
 
 pub enum Outcome {
     Idle,
@@ -268,7 +268,7 @@ impl Launcher {
                 self.refresh(order, assets);
                 let list = &self.panel.list;
                 if let (Some(result), Some(area)) = (list.selected(), list.selected_area()) {
-                    self.open_menu(result, area.x + 48, area.y + area.height, order, assets);
+                    self.open_menu(result, area.x + 40, area.y + area.height, order, assets);
                 }
             }
             _ => self.panel.input.edit(edit),

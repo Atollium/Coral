@@ -7,16 +7,16 @@ use super::{
     icon::Icon,
     layout::{icon, Style},
     state::{Input, Rect, State},
-    theme::Theme,
+    theme::{self, Theme},
     Assets,
 };
 
-const RADIUS: u32 = 10;
-const PADDING: u32 = 12;
+const RADIUS: u32 = theme::RADIUS;
+const PADDING: u32 = theme::SPACE_S;
 const ICON: u32 = 20;
-const GAP: u32 = 12;
-const TEXT: u32 = 18;
-const HEIGHT: u32 = 48;
+const GAP: u32 = theme::SPACE_S;
+const TEXT: u32 = theme::TEXT;
+const HEIGHT: u32 = theme::CONTROL_L;
 const CARET: u32 = 2;
 const LIMIT: usize = 100;
 
