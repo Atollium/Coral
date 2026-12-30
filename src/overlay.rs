@@ -1,0 +1,369 @@
+use std::time::Instant;
+
+use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
+use smithay_client_toolkit::{
+    reexports::client::{
+        protocol::{wl_shm, wl_surface},
+        QueueHandle,
+    },
+    shell::{
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerSurface},
+        WaylandSurface,
+    },
+};
+
+use crate::{
+    app::Coral,
+    ui::{
+        motion::{self, Tween},
+        search_panel::RADIUS,
+        shadow,
+        state::{Input, Rect},
+        text_input::Edit,
+    },
+    widgets::launcher::{Launcher, Outcome},
+};
+
+const MARGIN: u32 = 8;
+const SLIDE: f32 = 8.0;
+const BTN_RIGHT: u32 = 0x111;
+const BTN_LEFT: u32 = 0x110;
+
+struct Shade {
+    layer: LayerSurface,
+}
+
+pub struct Overlay {
+    layer: LayerSurface,
+    shades: Vec<Shade>,
+    parent: wl_surface::WlSurface,
+    launcher: Launcher,
+    size: (u32, u32),
+    scale: i32,
+    appear: Tween,
+    frame_pending: bool,
+    button: u32,
+    pointer: Option<(f64, f64)>,
+}
+
+impl Overlay {
+    pub fn owns(&self, surface: &wl_surface::WlSurface) -> bool {
+        self.layer.wl_surface() == surface
+            || self.shades.iter().any(|s| s.layer.wl_surface() == surface)
+    }
+
+    fn origin(&self, top: bool) -> (u32, u32) {
+        let height = self.launcher.size().1;
+        let y = if top {
+            MARGIN
+        } else {
+            self.size.1.saturating_sub(height + MARGIN)
+        };
+        (MARGIN, y)
+    }
+}
+
+impl Coral {
+    fn cover(
+        &self,
+        qh: &QueueHandle<Self>,
+        index: usize,
+        keyboard: KeyboardInteractivity,
+    ) -> LayerSurface {
+        let surface = self.compositor.create_surface(qh);
+        let layer = self.layer_shell.create_layer_surface(
+            qh,
+            surface,
+            Layer::Overlay,
+            Some("coral-launcher"),
+            Some(&self.bars[index].output),
+        );
+        layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_size(0, 0);
+        layer.set_keyboard_interactivity(keyboard);
+        layer.commit();
+        layer
+    }
+
+    pub fn toggle_launcher(&mut self, qh: &QueueHandle<Self>, index: usize) {
+        if self.overlay.is_some() {
+            self.close_launcher(qh);
+            return;
+        }
+        self.leave_keys(qh);
+        self.close_popup(qh);
+        self.keyboard.reset_compose();
+        let launcher = Launcher::open(&self.order, &mut self.assets);
+        let layer = self.cover(qh, index, KeyboardInteractivity::Exclusive);
+        let shades = (0..self.bars.len())
+            .filter(|&other| other != index)
+            .map(|other| Shade {
+                layer: self.cover(qh, other, KeyboardInteractivity::None),
+            })
+            .collect();
+        let mut appear = Tween::new(0.0);
+        appear.go(1.0, motion::SLOW, Instant::now());
+        let bar = &mut self.bars[index];
+        bar.launcher.state.set_active(true);
+        self.overlay = Some(Overlay {
+            layer,
+            shades,
+            parent: bar.layer.wl_surface().clone(),
+            launcher,
+            size: (0, 0),
+            scale: bar.scale,
+            appear,
+            frame_pending: false,
+            button: 0,
+            pointer: None,
+        });
+        self.draw(qh, index);
+    }
+
+    pub fn close_launcher(&mut self, qh: &QueueHandle<Self>) {
+        let Some(overlay) = self.overlay.take() else {
+            return;
+        };
+        self.ime.disable();
+        if let Some(index) = self.bar_index(&overlay.parent) {
+            self.bars[index].launcher.state.set_active(false);
+            self.draw(qh, index);
+        }
+    }
+
+    pub fn configure_overlay(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        size: (u32, u32),
+    ) -> bool {
+        let Some(overlay) = &mut self.overlay else {
+            return false;
+        };
+        if &overlay.layer == layer {
+            overlay.size = size;
+            self.draw_launcher(qh);
+            return true;
+        }
+        if !overlay.shades.iter().any(|s| &s.layer == layer) {
+            return false;
+        }
+        let (width, height) = (size.0.max(1) as i32, size.1.max(1) as i32);
+        if let Ok((buffer, canvas)) =
+            self.pool
+                .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
+        {
+            canvas.fill(0);
+            let surface = layer.wl_surface();
+            surface.damage_buffer(0, 0, width, height);
+            if buffer.attach_to(surface).is_ok() {
+                surface.commit();
+            }
+        }
+        true
+    }
+
+    pub fn overlay_frame(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+    ) -> bool {
+        let Some(overlay) = self.overlay.as_mut().filter(|o| o.owns(surface)) else {
+            return false;
+        };
+        overlay.frame_pending = false;
+        self.draw_launcher(qh);
+        true
+    }
+
+    pub fn overlay_scale(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        scale: i32,
+    ) -> bool {
+        let Some(overlay) = self.overlay.as_mut().filter(|o| o.owns(surface)) else {
+            return false;
+        };
+        if overlay.layer.wl_surface() == surface {
+            overlay.scale = scale;
+            self.draw_launcher(qh);
+        }
+        true
+    }
+
+    pub fn draw_launcher(&mut self, qh: &QueueHandle<Self>) {
+        let top = self.edge == Anchor::TOP;
+        let Some(overlay) = &mut self.overlay else {
+            return;
+        };
+        if overlay.size.0 == 0 || overlay.size.1 == 0 {
+            return;
+        }
+        let scale = overlay.scale as u32;
+        let (width, height) = (
+            (overlay.size.0 * scale) as i32,
+            (overlay.size.1 * scale) as i32,
+        );
+        let (x, y) = overlay.origin(top);
+        let panel = overlay.launcher.size();
+        let Some(mut layer) = Pixmap::new(panel.0 * scale, panel.1 * scale) else {
+            return;
+        };
+        let now = Instant::now();
+        overlay.launcher.paint(
+            &mut layer.as_mut(),
+            &self.theme,
+            &mut self.assets,
+            scale,
+            now,
+        );
+        let Ok((buffer, canvas)) =
+            self.pool
+                .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
+        else {
+            return;
+        };
+        canvas.fill(0);
+        let appear = overlay.appear.value(now);
+        let slide = SLIDE * (1.0 - appear) * if top { -1.0 } else { 1.0 };
+        let left = (x * scale) as i32;
+        let down = ((y as f32 + slide) * scale as f32) as i32;
+        if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
+            let size = (panel.0 * scale, panel.1 * scale);
+            shadow(&mut pixmap, left, down, size, RADIUS, scale);
+            let paint = PixmapPaint {
+                opacity: appear.clamp(0.0, 1.0),
+                ..PixmapPaint::default()
+            };
+            pixmap.draw_pixmap(
+                left,
+                down,
+                layer.as_ref(),
+                &paint,
+                Transform::identity(),
+                None,
+            );
+        }
+        let surface = overlay.layer.wl_surface();
+        let moving = overlay.appear.animating(now) || overlay.launcher.animating(now);
+        if !overlay.frame_pending && moving {
+            surface.frame(qh, surface.clone());
+            overlay.frame_pending = true;
+        }
+        surface.set_buffer_scale(overlay.scale);
+        surface.damage_buffer(0, 0, width, height);
+        if buffer.attach_to(surface).is_ok() {
+            surface.commit();
+        }
+    }
+
+    fn act(&mut self, qh: &QueueHandle<Self>, outcome: Outcome) {
+        match outcome {
+            Outcome::Idle => {}
+            Outcome::Redraw => {
+                if let Some(overlay) = &mut self.overlay {
+                    overlay.launcher.refresh(&self.order, &mut self.assets);
+                    self.draw_launcher(qh);
+                }
+            }
+            Outcome::Close => self.close_launcher(qh),
+            Outcome::Launch(result) => {
+                if let Some(overlay) = &self.overlay {
+                    overlay.launcher.launch(result);
+                    self.close_launcher(qh);
+                }
+            }
+            Outcome::Pin(result) => {
+                if let Some(overlay) = &mut self.overlay {
+                    overlay.launcher.toggle_pin(result, &mut self.order);
+                    self.update_taskbars(qh);
+                    self.act(qh, Outcome::Redraw);
+                }
+            }
+        }
+    }
+
+    pub fn edit(&mut self, qh: &QueueHandle<Self>, edit: Edit) {
+        if let Some(overlay) = &mut self.overlay {
+            let outcome = overlay.launcher.edit(edit, &self.order, &mut self.assets);
+            self.act(qh, outcome);
+        }
+    }
+
+    pub fn compose(&mut self, qh: &QueueHandle<Self>, commit: &str, preedit: String) {
+        if let Some(overlay) = &mut self.overlay {
+            overlay.launcher.compose(commit, preedit);
+            self.act(qh, Outcome::Redraw);
+        }
+    }
+
+    pub fn cursor_area(&self) -> Option<(i32, i32)> {
+        let overlay = self.overlay.as_ref()?;
+        let (x, y) = overlay.origin(self.edge == Anchor::TOP);
+        Some((x as i32 + 52, y as i32 + 8))
+    }
+
+    pub fn scroll(&mut self, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, amount: f64) {
+        if let Some(overlay) = &mut self.overlay {
+            if overlay.layer.wl_surface() == surface && overlay.launcher.scroll(amount) {
+                self.act(qh, Outcome::Redraw);
+            }
+        }
+    }
+
+    pub fn overlay_pointer(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        input: Input,
+        button: u32,
+    ) -> bool {
+        let top = self.edge == Anchor::TOP;
+        let Some(overlay) = self.overlay.as_mut().filter(|o| o.owns(surface)) else {
+            return false;
+        };
+        let press = matches!(input, Input::Press);
+        if overlay.layer.wl_surface() != surface {
+            if press {
+                self.close_launcher(qh);
+            }
+            return true;
+        }
+        if press {
+            overlay.button = button;
+        }
+        match input {
+            Input::At(x, y) => overlay.pointer = Some((x, y)),
+            Input::Gone => overlay.pointer = None,
+            Input::Press | Input::Release => {}
+        }
+        let (x, y) = overlay.origin(top);
+        let (width, height) = overlay.launcher.size();
+        let input = match input {
+            Input::At(at_x, at_y) => Input::At(at_x - x as f64, at_y - y as f64),
+            other => other,
+        };
+        let secondary =
+            matches!(input, Input::Press | Input::Release) && overlay.button != BTN_LEFT;
+        if secondary && overlay.button != BTN_RIGHT {
+            return true;
+        }
+        let outcome = overlay
+            .launcher
+            .pointer(input, secondary, &self.order, &mut self.assets);
+        let area = Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let outside = press && !overlay.pointer.is_some_and(|(x, y)| area.contains(x, y));
+        if outside {
+            self.close_launcher(qh);
+        } else {
+            self.act(qh, outcome);
+        }
+        true
+    }
+}

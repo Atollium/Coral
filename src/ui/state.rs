@@ -83,6 +83,7 @@ pub struct State {
     held: bool,
     /// Active is a quiet highlight and not an accent fill.
     pub subtle: bool,
+    pub row: bool,
     /// Has the keyboard. Drawn as a ring on top of any state.
     pub focused: bool,
     pub disabled: bool,
@@ -167,7 +168,9 @@ impl State {
         let hovered = self.hovered.level(now);
         // Inactive hover fades in from fully transparent.
         let idle = mix(theme.hover & 0x00ff_ffff, theme.hover, hovered);
-        let (on, on_hover, on_pressed, on_text) = if self.subtle {
+        let (on, on_hover, on_pressed, on_text) = if self.row {
+            (theme.row, theme.row_hover, theme.row_pressed, theme.text)
+        } else if self.subtle {
             (
                 theme.selected,
                 theme.selected_hover,

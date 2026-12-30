@@ -149,7 +149,7 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Previews(app), None);
             }
             Some(_) => {}
-            None if self.popup.is_none() => {
+            None if self.popup.is_none() && self.overlay.is_none() => {
                 let bar = self.bars[index].layer.wl_surface().clone();
                 self.control.open_timer = self.after(HOVER_DELAY, qh, move |coral, qh| {
                     coral.control.open_timer = None;
@@ -218,6 +218,10 @@ impl Coral {
         use PointerEventKind::{Enter, Leave, Motion, Press, Release};
 
         let (x, y) = event.position;
+        if let PointerEventKind::Axis { vertical, .. } = event.kind {
+            self.scroll(qh, &event.surface, vertical.absolute);
+            return;
+        }
         let (input, button, serial) = match event.kind {
             Enter { .. } | Motion { .. } => (Input::At(x, y), 0, 0),
             Leave { .. } => (Input::Gone, 0, 0),
@@ -226,6 +230,9 @@ impl Coral {
             _ => return,
         };
         if !matches!(button, 0 | BTN_LEFT | BTN_MIDDLE | BTN_RIGHT) {
+            return;
+        }
+        if self.overlay_pointer(qh, &event.surface, input, button) {
             return;
         }
         if self
@@ -276,16 +283,7 @@ impl Coral {
             (Action::Activate(app), BTN_RIGHT) => {
                 self.open_popup(qh, index, Kind::Menu(app), serial);
             }
-            (Action::Nothing, _) => {
-                // Placeholder launcher entries still close their popup.
-                if self
-                    .popup
-                    .as_ref()
-                    .is_some_and(|p| p.kind == Kind::Launcher)
-                {
-                    self.close_popup(qh);
-                }
-            }
+            (Action::Nothing, _) => {}
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
             (Action::Focus(window), _) => {
                 self.leave_keys(qh);
@@ -384,13 +382,15 @@ impl Coral {
         let on_launcher = bar.launcher.area().contains(x, y);
         let on_more = bar.taskbar.more_area().is_some_and(|a| a.contains(x, y));
         let keep = self.popup.as_ref().is_some_and(|p| match &p.kind {
-            Kind::Launcher => on_launcher,
             Kind::Overflow => on_more,
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
             Kind::Menu(_) => false,
         });
         if !keep {
             self.close_popup(qh);
+        }
+        if !on_launcher {
+            self.close_launcher(qh);
         }
 
         match button {
@@ -465,11 +465,7 @@ impl Coral {
             }
         }
         if launcher.clicked {
-            if self.bars[index].launcher.state.active() {
-                self.close_popup(qh);
-            } else {
-                self.open_popup(qh, index, Kind::Launcher, Some(serial));
-            }
+            self.toggle_launcher(qh, index);
         }
         if minimize.clicked {
             self.windows.minimize_all();
@@ -563,6 +559,7 @@ impl Coral {
             return;
         };
         match command {
+            Command::Launcher => self.toggle_launcher(&qh, index),
             Command::Focus => {
                 if self.control.keys.is_some() {
                     self.close_popup(&qh);

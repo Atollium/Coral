@@ -5,6 +5,7 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
+    border,
     button::{self, Button},
     fill_rounded,
     layout::Element,
@@ -16,7 +17,7 @@ use super::{
 const WIDTH: u32 = 220;
 pub const PADDING: u32 = 8;
 pub const GAP: u32 = 4;
-const RADIUS: u32 = 10;
+const RADIUS: u32 = 12;
 /// How far a popup slides while it appears.
 const SLIDE: f32 = 8.0;
 
@@ -155,6 +156,7 @@ impl Popup {
             height,
         };
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
+        border(canvas, panel, RADIUS, theme.border, scale);
         for item in &self.items {
             item.paint(canvas, theme, assets, scale, now);
         }

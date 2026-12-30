@@ -9,13 +9,19 @@ use super::{icon::Icon, text::Text, Assets};
 const ICON: u32 = 20;
 const IMAGE: u32 = 24;
 const GAP: u32 = 4;
+const LINE_GAP: u32 = 1;
 const TEXT: u32 = 14;
+const CAPTION: u32 = 12;
+const LARGE: u32 = 32;
 /// The box a window preview is fitted into.
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
 pub enum Element {
     Icon(Icon),
     Label(String),
+    Caption(String),
+    LargeImage(Option<PathBuf>),
+    Stack(Vec<Element>),
     /// An icon file in its own colors, such as an app's.
     Image(Option<PathBuf>),
     /// A window preview. Empty until the first frame arrives.
@@ -71,6 +77,18 @@ impl Element {
         match self {
             Element::Icon(_) => (ICON, ICON),
             Element::Image(_) => (IMAGE, IMAGE),
+            Element::LargeImage(_) => (LARGE, LARGE),
+            Element::Caption(caption) => text.measure(caption, CAPTION),
+            Element::Stack(children) => {
+                children
+                    .iter()
+                    .enumerate()
+                    .fold((0, 0), |(width, height), (i, child)| {
+                        let (w, h) = child.size(text);
+                        let gap = if i == 0 { 0 } else { LINE_GAP };
+                        (width.max(w), height + gap + h)
+                    })
+            }
             Element::Thumbnail(_) => THUMBNAIL,
             Element::Label(label) => text.measure(label, TEXT),
             Element::Row(children) => {
@@ -79,7 +97,7 @@ impl Element {
                     .enumerate()
                     .fold((0, 0), |(width, height), (i, child)| {
                         let (w, h) = child.size(text);
-                        let gap = if i == 0 { 0 } else { GAP };
+                        let gap = if i == 0 { 0 } else { 2 * GAP };
                         (width + gap + w, height.max(h))
                     })
             }
@@ -120,8 +138,8 @@ impl Element {
                     stamp(canvas, image, x, y, style.zoom, opacity * style.opacity);
                 }
             }
-            Element::Image(path) => {
-                let size = IMAGE * style.scale;
+            Element::Image(path) | Element::LargeImage(path) => {
+                let size = width * style.scale;
                 let image = path
                     .as_deref()
                     .and_then(|path| assets.icons.file(path, size));
@@ -164,12 +182,31 @@ impl Element {
                     y * scale,
                 );
             }
+            Element::Caption(text) => {
+                let scale = style.scale;
+                assets.text.draw(
+                    canvas,
+                    text,
+                    CAPTION,
+                    scale,
+                    super::faded(style.color, style.opacity * 0.65),
+                    x * scale,
+                    y * scale,
+                );
+            }
+            Element::Stack(children) => {
+                let mut top = y;
+                for child in children {
+                    child.paint(canvas, assets, style, x, top);
+                    top += child.size(&mut assets.text).1 + LINE_GAP;
+                }
+            }
             Element::Row(children) => {
                 let mut left = x;
                 for child in children {
                     let (w, h) = child.size(&mut assets.text);
                     child.paint(canvas, assets, style, left, y + (height - h) / 2);
-                    left += w + GAP;
+                    left += w + 2 * GAP;
                 }
             }
             Element::Column(children) => {
@@ -192,7 +229,7 @@ mod tests {
     fn rows_and_columns_add_their_gaps() {
         let text = &mut Text::default();
         let two = || vec![icon(Icon::Launcher), icon(Icon::Launcher)];
-        assert_eq!(Element::Row(two()).size(text), (44, 20));
+        assert_eq!(Element::Row(two()).size(text), (48, 20));
         assert_eq!(Element::Column(two()).size(text), (20, 44));
         assert_eq!(Element::Row(Vec::new()).size(text), (0, 0));
     }

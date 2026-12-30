@@ -3,8 +3,10 @@
 mod app;
 mod bar;
 mod control;
+mod ime;
 mod ipc;
 mod keyboard;
+mod overlay;
 mod popup;
 mod services;
 mod ui;
@@ -36,11 +38,17 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_m
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // `coral taskbar ...` talks to the Coral that is already running.
-    if args.first().is_some_and(|a| a == "taskbar") {
+    // `coral <command>` talks to the Coral that is already running.
+    if args
+        .first()
+        .is_some_and(|a| a == "taskbar" || a == "launcher")
+    {
         let line = args.join(" ");
         if ipc::parse(&line).is_none() {
-            return Err("usage: coral taskbar focus | coral taskbar activate <number>".into());
+            return Err(
+                "usage: coral launcher | coral taskbar focus | coral taskbar activate <number>"
+                    .into(),
+            );
         }
         return Ok(ipc::send(&line)?);
     }
@@ -88,6 +96,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         handle: handle.clone(),
         qh: qh.clone(),
         popup: None,
+        overlay: None,
+        ime: ime::Ime::bind(&globals, &qh),
         windows: services::windows::Windows::default(),
         can_minimize: false,
         time: widgets::clock::text(),
@@ -102,7 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     coral.can_minimize = windows.is_ok() && !niri;
 
     if let Err(error) = ipc::listen(&handle) {
-        eprintln!("coral: taskbar commands are off: {error}");
+        eprintln!("coral: commands are off: {error}");
     }
     let clock = Timer::from_duration(widgets::clock::until_next_minute());
     let clock_qh = qh.clone();

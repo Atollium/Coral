@@ -31,6 +31,7 @@ use crate::{
     bar::Bar,
     control::Control,
     keyboard::Keyboard,
+    overlay::Overlay,
     popup::OpenPopup,
     services::{capture::Captures, order::Order, windows::Windows},
     ui::{theme, Assets},
@@ -57,6 +58,8 @@ pub struct Coral {
     pub handle: LoopHandle<'static, Coral>,
     pub qh: QueueHandle<Coral>,
     pub popup: Option<OpenPopup>,
+    pub overlay: Option<Overlay>,
+    pub ime: crate::ime::Ime,
     pub windows: Windows,
     pub can_minimize: bool,
     /// What the clocks show.
@@ -66,7 +69,7 @@ pub struct Coral {
 }
 
 impl LayerShellHandler for Coral {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+    fn closed(&mut self, _: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface) {
         if self
             .popup
             .as_ref()
@@ -74,6 +77,13 @@ impl LayerShellHandler for Coral {
         {
             self.popup = None;
             self.captures.clear();
+        }
+        if self
+            .overlay
+            .as_ref()
+            .is_some_and(|o| o.owns(layer.wl_surface()))
+        {
+            self.close_launcher(qh);
         }
         self.bars.retain(|bar| &bar.layer != layer);
     }
@@ -86,6 +96,9 @@ impl LayerShellHandler for Coral {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
+        if self.configure_overlay(qh, layer, configure.new_size) {
+            return;
+        }
         let Some(index) = self.bars.iter().position(|bar| &bar.layer == layer) else {
             return;
         };
@@ -113,6 +126,7 @@ impl OutputHandler for Coral {
         _: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
+        self.close_launcher(&self.qh.clone());
         let popup = &mut self.popup;
         self.bars.retain(|bar| {
             let keep = bar.output != output;
@@ -139,6 +153,9 @@ impl CompositorHandler for Coral {
         surface: &wl_surface::WlSurface,
         scale: i32,
     ) {
+        if self.overlay_scale(qh, surface, scale) {
+            return;
+        }
         let Some(index) = self
             .bars
             .iter()
@@ -172,6 +189,9 @@ impl CompositorHandler for Coral {
                 self.draw_popup(qh);
                 return;
             }
+        }
+        if self.overlay_frame(qh, surface) {
+            return;
         }
         let Some(index) = self
             .bars
@@ -246,6 +266,7 @@ impl SeatHandler for Coral {
         }
         if capability == Capability::Keyboard && self.keyboard_device.is_none() {
             self.keyboard_device = Some(seat.get_keyboard(qh, ()));
+            self.ime.attach(&seat, qh);
         }
     }
 

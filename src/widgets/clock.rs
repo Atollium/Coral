@@ -10,7 +10,7 @@ pub fn text() -> String {
 }
 
 fn format(time: &ZonedDateTime) -> String {
-    time.strftime("%a %-d %b  %H:%M").to_string()
+    time.strftime("%H:%M\n%a %-d %b").to_string()
 }
 
 /// How long until the shown minute changes.
@@ -28,6 +28,6 @@ mod tests {
     #[test]
     fn shows_date_and_24_hour_time() {
         let time: ZonedDateTime = "2026-12-05T21:04:00[UTC]".parse().unwrap();
-        assert_eq!(format(&time), "Sat 5 Dec  21:04");
+        assert_eq!(format(&time), "21:04\nSat 5 Dec");
     }
 }

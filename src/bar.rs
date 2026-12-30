@@ -16,14 +16,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    ui::{
-        button,
-        button::Button,
-        icon::Icon,
-        layout::{icon, label, Style},
-        state::Input,
-        theme,
-    },
+    ui::{button, button::Button, icon::Icon, layout::icon, state::Input, theme},
     widgets::{clock, taskbar::Taskbar},
 };
 
@@ -31,6 +24,7 @@ use crate::{
 const MARGIN: u32 = 8;
 const CLOCK_GAP: u32 = 12;
 const CLOCK_TEXT: u32 = 14;
+const DATE_TEXT: u32 = 12;
 
 /// One bar on one monitor.
 pub struct Bar {
@@ -63,7 +57,9 @@ impl Coral {
         layer.set_size(0, theme::BAR_HEIGHT);
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
-        let button_y = (theme::BAR_HEIGHT - button::HEIGHT) / 2;
+        let button_y = (theme::BAR_HEIGHT - button::TILE) / 2;
+        let mut launcher = Button::tile(8, button_y, icon(Icon::Launcher));
+        launcher.tinted = true;
         self.bars.push(Bar {
             output,
             layer,
@@ -72,18 +68,24 @@ impl Coral {
             frame_pending: false,
             taskbar: Taskbar::default(),
             pointer: None,
-            launcher: Button::new(8, button_y, icon(Icon::Launcher), &mut self.assets.text),
+            launcher,
             // Placed once the width is known.
             minimize: self
                 .can_minimize
-                .then(|| Button::new(0, button_y, icon(Icon::Desktop), &mut self.assets.text)),
+                .then(|| Button::tile(0, button_y, icon(Icon::Desktop))),
         });
         self.update_taskbar(self.bars.len() - 1);
     }
 
     /// Left edge of the clock. Minimize all sits to its right.
     fn clock_x(&mut self, index: usize) -> u32 {
-        let width = self.assets.text.measure(&self.time, CLOCK_TEXT).0;
+        let (time, date) = self.time.split_once('\n').unwrap_or((&self.time, ""));
+        let width = self
+            .assets
+            .text
+            .measure(time, CLOCK_TEXT)
+            .0
+            .max(self.assets.text.measure(date, DATE_TEXT).0);
         let bar = &mut self.bars[index];
         let mut right = bar.width.saturating_sub(MARGIN);
         if let Some(minimize) = &mut bar.minimize {
@@ -141,6 +143,7 @@ impl Coral {
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         let clock_x = self.clock_x(index);
+        let top_edge = self.edge == Anchor::TOP;
         let bar = &mut self.bars[index];
         let (buffer, canvas) = self
             .pool
@@ -150,6 +153,10 @@ impl Coral {
         for pixel in canvas.as_chunks_mut::<4>().0 {
             *pixel = self.theme.bg.to_le_bytes();
         }
+        let line = (width * bar.scale) as usize;
+        let pixels = canvas.as_chunks_mut::<4>().0;
+        let start = if top_edge { pixels.len() - line } else { 0 };
+        pixels[start..start + line].fill(self.theme.border.to_le_bytes());
         let now = Instant::now();
         bar.taskbar.tick(now);
         // Buttons may have moved under a resting pointer.
@@ -165,17 +172,25 @@ impl Coral {
             if let Some(minimize) = &bar.minimize {
                 minimize.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
-            let time = label(&self.time);
-            let height = time.size(&mut self.assets.text).1;
-            let style = Style {
-                color: self.theme.text,
-                fill: 0.0,
-                scale,
-                zoom: 1.0,
-                opacity: 1.0,
-            };
-            let y = (theme::BAR_HEIGHT - height) / 2;
-            time.paint(&mut pixmap, &mut self.assets, &style, clock_x, y);
+            let (time, date) = self.time.split_once('\n').unwrap_or((&self.time, ""));
+            let text = &mut self.assets.text;
+            let (time_width, time_height) = text.measure(time, CLOCK_TEXT);
+            let (date_width, date_height) = text.measure(date, DATE_TEXT);
+            let right = clock_x + time_width.max(date_width);
+            let top = theme::BAR_HEIGHT.saturating_sub(time_height + date_height) / 2;
+            for (line, size, color, width, y) in [
+                (time, CLOCK_TEXT, self.theme.text, time_width, top),
+                (
+                    date,
+                    DATE_TEXT,
+                    self.theme.muted,
+                    date_width,
+                    top + time_height,
+                ),
+            ] {
+                let x = (right - width) * scale;
+                text.draw(&mut pixmap, line, size, scale, color, x, y * scale);
+            }
         }
 
         let surface = bar.layer.wl_surface();

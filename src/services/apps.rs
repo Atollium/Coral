@@ -1,6 +1,7 @@
 //! Installed apps: names, icons and how to start them, by a window's app id.
 
 use std::{
+    collections::{hash_map::Entry, HashMap},
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -39,6 +40,36 @@ fn field<'a>(entry: &'a str, name: &str) -> Option<&'a str> {
             let (key, value) = line.split_once('=')?;
             (key.trim() == name).then(|| value.trim())
         })
+}
+
+fn locales() -> Vec<String> {
+    let value = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| env::var(name).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default();
+    variants(&value)
+}
+
+fn variants(locale: &str) -> Vec<String> {
+    let (base, modifier) = locale.split_once('@').unwrap_or((locale, ""));
+    let base = base.split('.').next().unwrap_or_default();
+    let language = base.split('_').next().unwrap_or_default();
+    let mut found = Vec::new();
+    for name in [base, language] {
+        if !modifier.is_empty() {
+            found.push(format!("{name}@{modifier}"));
+        }
+        found.push(name.to_string());
+    }
+    found.dedup();
+    found
+}
+
+fn localized<'a>(entry: &'a str, name: &str, locales: &[String]) -> Option<&'a str> {
+    locales
+        .iter()
+        .find_map(|locale| field(entry, &format!("{name}[{locale}]")))
+        .or_else(|| field(entry, name))
 }
 
 /// The desktop entry of an app. Window ids do not always match file names, so
@@ -112,6 +143,137 @@ fn find(dirs: &[PathBuf], theme: Option<&str>, app: &str) -> Option<PathBuf> {
     themed(dirs, theme, name)
 }
 
+pub struct App {
+    pub name: String,
+    pub description: String,
+    pub id: String,
+    pub terms: String,
+    icon: String,
+    entry: String,
+}
+
+fn listed(entry: &str, desktops: &str) -> bool {
+    let is = |name: &str, value: &str| field(entry, name) == Some(value);
+    let names = |name: &str| {
+        field(entry, name).map(|list| {
+            list.split(';')
+                .any(|item| !item.is_empty() && desktops.split(':').any(|d| d == item))
+        })
+    };
+    is("Type", "Application")
+        && !is("NoDisplay", "true")
+        && !is("Hidden", "true")
+        && field(entry, "Exec").is_some()
+        && names("OnlyShowIn") != Some(false)
+        && names("NotShowIn") != Some(true)
+}
+
+fn scan(dir: &Path, prefix: &str, depth: u8, found: &mut HashMap<String, String>) {
+    for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = file.path();
+        let name = file.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if path.is_dir() {
+            if depth > 0 {
+                scan(&path, &format!("{prefix}{name}-"), depth - 1, found);
+            }
+        } else if let Some(stem) = name.strip_suffix(".desktop") {
+            let id = format!("{prefix}{stem}");
+            if let Entry::Vacant(slot) = found.entry(id) {
+                if let Ok(text) = fs::read_to_string(&path) {
+                    slot.insert(text);
+                }
+            }
+        }
+    }
+}
+
+fn collect(dirs: &[PathBuf], desktops: &str) -> Vec<App> {
+    let mut found = HashMap::new();
+    for dir in dirs {
+        scan(&dir.join("applications"), "", 3, &mut found);
+    }
+    let locales = locales();
+    let mut apps: Vec<App> = found
+        .into_iter()
+        .filter(|(_, entry)| listed(entry, desktops))
+        .map(|(id, entry)| {
+            let get = |name: &str| localized(&entry, name, &locales).unwrap_or_default();
+            let description = match get("GenericName") {
+                "" => get("Comment"),
+                generic => generic,
+            };
+            let original = |name: &str| field(&entry, name).unwrap_or_default();
+            App {
+                name: get("Name").to_string(),
+                description: description.to_string(),
+                terms: [
+                    original("Name"),
+                    original("GenericName"),
+                    original("Keywords"),
+                    get("GenericName"),
+                    get("Keywords"),
+                ]
+                .join(" ")
+                .to_lowercase(),
+                icon: original("Icon").to_string(),
+                id,
+                entry,
+            }
+        })
+        .filter(|app| !app.name.is_empty())
+        .collect();
+    apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+    apps
+}
+
+pub fn all() -> Vec<App> {
+    let desktops = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    collect(&data_dirs(), &desktops)
+}
+
+impl App {
+    pub fn pin_id(&self) -> &str {
+        field(&self.entry, "StartupWMClass")
+            .filter(|class| !class.is_empty() && !class.contains('/'))
+            .unwrap_or(&self.id)
+    }
+
+    pub fn icon(&self) -> Option<PathBuf> {
+        resolve(&data_dirs(), theme().as_deref(), &self.icon)
+    }
+
+    pub fn launch(&self) {
+        describe(&self.entry, &self.name, None).launch();
+    }
+}
+
+fn resolve(dirs: &[PathBuf], theme: Option<&str>, name: &str) -> Option<PathBuf> {
+    if name.starts_with('/') {
+        return Some(PathBuf::from(name)).filter(|path| path.is_file());
+    }
+    if name.is_empty() || name.contains('/') {
+        return None;
+    }
+    themed(dirs, theme, name)
+}
+
+fn describe(entry: &str, fallback: &str, icon: Option<PathBuf>) -> Info {
+    Info {
+        name: localized(entry, "Name", &locales())
+            .unwrap_or(fallback)
+            .to_string(),
+        icon,
+        exec: field(entry, "Exec").map(command).unwrap_or_default(),
+        terminal: field(entry, "Terminal") == Some("true"),
+        dir: field(entry, "Path")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from),
+    }
+}
+
 /// What the desktop entry says about an app.
 pub struct Info {
     pub name: String,
@@ -156,15 +318,7 @@ pub fn info(app: &str) -> Info {
         .then(|| entry(&dirs, app))
         .flatten()
         .unwrap_or_default();
-    Info {
-        name: field(&entry, "Name").unwrap_or(app).to_string(),
-        icon: find(&dirs, theme().as_deref(), app),
-        exec: field(&entry, "Exec").map(command).unwrap_or_default(),
-        terminal: field(&entry, "Terminal") == Some("true"),
-        dir: field(&entry, "Path")
-            .filter(|p| !p.is_empty())
-            .map(PathBuf::from),
-    }
+    describe(&entry, app, find(&dirs, theme().as_deref(), app))
 }
 
 impl Info {
@@ -233,5 +387,27 @@ mod tests {
             command(r#""/opt/My App/run" --x="a b" 100%% """#),
             ["/opt/My App/run", "--x=a b", "100%", ""]
         );
+    }
+
+    #[test]
+    fn lists_only_apps_meant_to_be_shown() {
+        let base = "[Desktop Entry]\nType=Application\nName=A\nExec=a\n";
+        assert!(listed(base, "labwc"));
+        assert!(!listed(&format!("{base}NoDisplay=true\n"), "labwc"));
+        assert!(!listed(&format!("{base}OnlyShowIn=GNOME;\n"), "labwc"));
+        assert!(listed(
+            &format!("{base}OnlyShowIn=GNOME;labwc;\n"),
+            "wlroots:labwc"
+        ));
+        assert!(!listed(&format!("{base}NotShowIn=labwc;\n"), "labwc"));
+    }
+
+    #[test]
+    fn prefers_translated_names() {
+        let entry = "[Desktop Entry]\nName=Files\nName[de]=Dateien\n";
+        let german = variants("de_DE.UTF-8");
+        assert_eq!(german, ["de_DE", "de"]);
+        assert_eq!(localized(entry, "Name", &german), Some("Dateien"));
+        assert_eq!(localized(entry, "Name", &variants("fr_FR")), Some("Files"));
     }
 }

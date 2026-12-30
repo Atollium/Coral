@@ -1,24 +1,40 @@
 //! Keyboard input: the compositor's keymap, read with kbvm.
 
-use std::{fs::File, os::unix::fs::FileExt};
+use std::{fs::File, os::unix::fs::FileExt, time::Duration};
 
 use kbvm::{
     lookup::LookupTable,
     syms,
-    xkb::{diagnostic::Diagnostic, Context},
+    xkb::{
+        compose::{ComposeTable, FeedResult, State as ComposeState},
+        diagnostic::Diagnostic,
+        Context,
+    },
     Components, GroupIndex, Keycode, ModifierMask,
 };
-use smithay_client_toolkit::reexports::client::{
-    protocol::wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
-    Connection, Dispatch, QueueHandle, WEnum,
+use smithay_client_toolkit::reexports::{
+    calloop::{
+        timer::{TimeoutAction, Timer},
+        RegistrationToken,
+    },
+    client::{
+        protocol::wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
+        Connection, Dispatch, QueueHandle, WEnum,
+    },
 };
 
-use crate::{app::Coral, ui::popup::Key};
+use crate::{
+    app::Coral,
+    ui::{popup::Key, text_input::Edit},
+};
 
 #[derive(Default)]
 pub struct Keyboard {
     table: Option<LookupTable>,
     components: Components,
+    repeat: Option<(Duration, Duration)>,
+    repeating: Option<(u32, RegistrationToken)>,
+    compose: Option<Option<(ComposeTable, ComposeState)>>,
 }
 
 impl Keyboard {
@@ -26,6 +42,10 @@ impl Keyboard {
     pub fn shift(&self) -> bool {
         // Shift is the first of the fixed modifiers.
         (self.components.mods.0 & 1) != 0
+    }
+
+    fn ctrl(&self) -> bool {
+        (self.components.mods.0 & 4) != 0
     }
 
     fn load(&mut self, file: File, size: usize) {
@@ -66,6 +86,119 @@ impl Keyboard {
     }
 }
 
+fn compose_table() -> Option<(ComposeTable, ComposeState)> {
+    let mut diagnostics = Vec::<Diagnostic>::new();
+    let table = Context::default()
+        .compose_table_builder()
+        .build(&mut diagnostics)?;
+    let state = table.create_state();
+    Some((table, state))
+}
+
+impl Keyboard {
+    pub fn reset_compose(&mut self) {
+        if let Some(Some((table, state))) = &mut self.compose {
+            *state = table.create_state();
+        }
+    }
+
+    fn edits(&mut self, code: u32) -> Vec<Edit> {
+        let Some(table) = self.table.as_ref() else {
+            return Vec::new();
+        };
+        let ctrl = self.ctrl();
+        let shift = self.shift();
+        let shortcut = (self.components.mods.0 & (4 | 8 | 64)) != 0;
+        let found: Vec<_> = table
+            .lookup(
+                self.components.group,
+                self.components.mods,
+                Keycode::from_evdev(code),
+            )
+            .into_iter()
+            .map(|props| (props.keysym(), props.char()))
+            .collect();
+        let compose = self.compose.get_or_insert_with(compose_table);
+        let mut edits = Vec::new();
+        for (sym, character) in found {
+            if let (false, Some((table, state))) = (shortcut, compose.as_mut()) {
+                match table.feed(state, sym) {
+                    Some(FeedResult::Pending | FeedResult::Aborted) => continue,
+                    Some(FeedResult::Composed { string, .. }) => {
+                        edits.extend(string.into_iter().flat_map(str::chars).map(Edit::Insert));
+                        continue;
+                    }
+                    None => {}
+                }
+            }
+            edits.extend(match sym {
+                syms::Escape => Some(Edit::Cancel),
+                syms::Return | syms::KP_Enter => Some(Edit::Submit),
+                syms::Up | syms::ISO_Left_Tab => Some(Edit::Up),
+                syms::Down | syms::Tab => Some(Edit::Down),
+                syms::Page_Up => Some(Edit::PageUp),
+                syms::Page_Down => Some(Edit::PageDown),
+                syms::Left => Some(Edit::Left),
+                syms::Right => Some(Edit::Right),
+                syms::Home => Some(Edit::Home),
+                syms::End => Some(Edit::End),
+                syms::Delete => Some(Edit::Delete),
+                syms::Menu => Some(Edit::Menu),
+                syms::F10 if shift => Some(Edit::Menu),
+                syms::BackSpace if ctrl => Some(Edit::DeleteWord),
+                syms::BackSpace => Some(Edit::Backspace),
+                syms::w if ctrl => Some(Edit::DeleteWord),
+                syms::u if ctrl => Some(Edit::Clear),
+                syms::p if ctrl => Some(Edit::Pin),
+                _ if shortcut => None,
+                _ => character.filter(|c| !c.is_control()).map(Edit::Insert),
+            });
+        }
+        edits
+    }
+}
+
+impl Coral {
+    fn press(&mut self, qh: &QueueHandle<Self>, code: u32, serial: u32) {
+        if self.overlay.is_some() {
+            for edit in self.keyboard.edits(code) {
+                self.edit(qh, edit);
+                if !matches!(edit, Edit::Submit | Edit::Cancel | Edit::Menu | Edit::Pin) {
+                    self.start_repeat(qh, code, edit);
+                }
+            }
+        } else if let Some(key) = self.keyboard.key(code) {
+            self.key(qh, key, serial);
+        }
+    }
+
+    fn start_repeat(&mut self, qh: &QueueHandle<Self>, code: u32, edit: Edit) {
+        let Some((delay, interval)) = self.keyboard.repeat else {
+            return;
+        };
+        self.stop_repeat();
+        let qh = qh.clone();
+        let timer = self
+            .handle
+            .insert_source(Timer::from_duration(delay), move |_, _, coral| {
+                if coral.overlay.is_some() {
+                    coral.edit(&qh, edit);
+                    TimeoutAction::ToDuration(interval)
+                } else {
+                    coral.keyboard.repeating = None;
+                    TimeoutAction::Drop
+                }
+            });
+        self.keyboard.repeating = timer.ok().map(|token| (code, token));
+    }
+
+    fn stop_repeat(&mut self) {
+        if let Some((_, token)) = self.keyboard.repeating.take() {
+            self.handle.remove(token);
+        }
+    }
+}
+
 impl Dispatch<WlKeyboard, ()> for Coral {
     fn event(
         coral: &mut Self,
@@ -101,12 +234,32 @@ impl Dispatch<WlKeyboard, ()> for Coral {
                 state: WEnum::Value(KeyState::Pressed),
                 ..
             } => {
-                if let Some(key) = coral.keyboard.key(key) {
-                    coral.key(qh, key, serial);
+                coral.stop_repeat();
+                coral.press(qh, key, serial);
+            }
+            wl_keyboard::Event::Key { key, .. } => {
+                if coral
+                    .keyboard
+                    .repeating
+                    .as_ref()
+                    .is_some_and(|r| r.0 == key)
+                {
+                    coral.stop_repeat();
                 }
             }
+            wl_keyboard::Event::RepeatInfo { rate, delay } => {
+                coral.keyboard.repeat = (rate > 0 && delay >= 0).then(|| {
+                    (
+                        Duration::from_millis(delay as u64),
+                        Duration::from_secs(1) / rate as u32,
+                    )
+                });
+            }
             // Modifiers held elsewhere are unknown.
-            wl_keyboard::Event::Leave { .. } => coral.keyboard.components = Components::default(),
+            wl_keyboard::Event::Leave { .. } => {
+                coral.stop_repeat();
+                coral.keyboard.components = Components::default();
+            }
             _ => {}
         }
     }

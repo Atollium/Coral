@@ -64,7 +64,7 @@ pub struct Text {
     /// Shaped text by string and size in logical pixels.
     lines: HashMap<(String, u32), Line>,
     /// Glyph images by font, glyph, size and subpixel position.
-    glyphs: HashMap<CacheKey, Option<Image>>,
+    glyphs: HashMap<(CacheKey, bool), Option<Image>>,
 }
 
 impl Default for Text {
@@ -132,17 +132,20 @@ impl Text {
 
     /// `text` cut with an ellipsis so it is at most `max` logical pixels wide.
     pub fn truncate(&mut self, text: &str, max: u32) -> String {
-        const SIZE: u32 = 14;
+        self.truncate_at(text, max, 14)
+    }
+
+    pub fn truncate_at(&mut self, text: &str, max: u32, size: u32) -> String {
         // Far more than fits, so a huge title is not shaped whole.
         let chars: Vec<char> = text.chars().take(200).collect();
-        if chars.len() == text.chars().count() && self.measure(text, SIZE).0 <= max {
+        if chars.len() == text.chars().count() && self.measure(text, size).0 <= max {
             return text.to_string();
         }
         let cut = |n: usize| chars[..n].iter().chain(&['…']).collect::<String>();
         let (mut low, mut high) = (0, chars.len());
         while low < high {
             let mid = (low + high).div_ceil(2);
-            if self.measure(&cut(mid), SIZE).0 <= max {
+            if self.measure(&cut(mid), size).0 <= max {
                 low = mid;
             } else {
                 high = mid - 1;
@@ -180,12 +183,13 @@ impl Text {
 
         let (width, height) = (canvas.width() as i32, canvas.height() as i32);
         let pixels = canvas.data_mut().as_chunks_mut::<4>().0;
+        let light = 299 * r as u32 + 587 * g as u32 + 114 * b as u32 > 128_000;
 
         for glyph in &line.glyphs {
             let glyph = glyph.physical((x as f32, baseline), scale as f32);
             let image = glyphs
-                .entry(glyph.cache_key)
-                .or_insert_with(|| rasterize(fonts, context, glyph.cache_key));
+                .entry((glyph.cache_key, light))
+                .or_insert_with(|| rasterize(fonts, context, glyph.cache_key, light));
             let Some(image) = image else {
                 continue;
             };
@@ -224,7 +228,12 @@ impl Text {
     }
 }
 
-fn rasterize(fonts: &mut FontSystem, context: &mut ScaleContext, key: CacheKey) -> Option<Image> {
+fn rasterize(
+    fonts: &mut FontSystem,
+    context: &mut ScaleContext,
+    key: CacheKey,
+    light: bool,
+) -> Option<Image> {
     let font = fonts.get_font(key.font_id, key.font_weight)?;
     let ppem = f32::from_bits(key.font_size_bits);
     let mut scaler = context
@@ -233,7 +242,10 @@ fn rasterize(fonts: &mut FontSystem, context: &mut ScaleContext, key: CacheKey) 
         // Variable system fonts may default to another weight.
         .variations([("wght", WEIGHT)])
         .build();
-    let darkening = compute_darkening(&DarkeningParams::DEFAULT, ppem, WEIGHT, 1);
+    let mut darkening = compute_darkening(&DarkeningParams::DEFAULT, ppem, WEIGHT, 1);
+    let strength = if light { 0.0 } else { 0.5 };
+    darkening.sx *= strength;
+    darkening.sy *= strength;
     let mut render = Render::new(&[
         Source::ColorOutline(0),
         Source::ColorBitmap(StrikeWith::BestFit),

@@ -55,7 +55,6 @@ const CLOSE: u32 = 24;
 
 #[derive(Clone, PartialEq)]
 pub enum Kind {
-    Launcher,
     /// The right-click menu of an app.
     Menu(String),
     /// The windows of an app, shown on hover.
@@ -229,15 +228,6 @@ impl Coral {
         match kind {
             Kind::Previews(app) => self.previews(index, app),
             Kind::Menu(app) => self.menu(index, app),
-            Kind::Launcher => {
-                // Temporary entries, until the launcher lists real apps.
-                let entries = ["Files", "Terminal", "Settings"].map(label).into();
-                Some(Built {
-                    content: Popup::new(entries, &mut self.assets),
-                    actions: vec![Action::Nothing; 3],
-                    windows: Vec::new(),
-                })
-            }
             Kind::Overflow => {
                 let apps = self.bars[index].taskbar.hidden().to_vec();
                 if apps.is_empty() {
@@ -272,13 +262,13 @@ impl Coral {
         kind: Kind,
         serial: Option<u32>,
     ) {
+        self.close_launcher(qh);
         self.close_popup(qh);
         let Some(built) = self.build(index, &kind) else {
             return;
         };
         let bar = &self.bars[index];
         let area = match &kind {
-            Kind::Launcher => Some(bar.launcher.area()),
             Kind::Menu(app) | Kind::Previews(app) => bar.taskbar.anchor(app),
             Kind::Overflow => bar.taskbar.more_area(),
         };
@@ -298,12 +288,10 @@ impl Coral {
             theme::BAR_HEIGHT as i32,
         );
         let top = self.edge == Anchor::TOP;
-        // The launcher lines up with its left edge; the rest are centered.
-        let (corner, gravity) = match (top, kind == Kind::Launcher) {
-            (true, true) => (Corner::BottomLeft, Gravity::BottomRight),
-            (true, false) => (Corner::Bottom, Gravity::Bottom),
-            (false, true) => (Corner::TopLeft, Gravity::TopRight),
-            (false, false) => (Corner::Top, Gravity::Top),
+        let (corner, gravity) = if top {
+            (Corner::Bottom, Gravity::Bottom)
+        } else {
+            (Corner::Top, Gravity::Top)
         };
         positioner.set_anchor(corner);
         positioner.set_gravity(gravity);
@@ -339,13 +327,6 @@ impl Coral {
         };
         self.start_captures(qh, &open);
         self.popup = Some(open);
-        if self
-            .popup
-            .as_ref()
-            .is_some_and(|p| p.kind == Kind::Launcher)
-        {
-            self.bars[index].launcher.state.set_active(true);
-        }
         // The bar holds the keyboard only while it is needed.
         self.update_keyboard(index);
         self.draw(qh, index);
@@ -460,7 +441,6 @@ impl Coral {
         let Some(index) = self.bar_index(&open.parent) else {
             return;
         };
-        self.bars[index].launcher.state.set_active(false);
         self.update_keyboard(index);
         self.draw(qh, index);
     }

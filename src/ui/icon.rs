@@ -20,6 +20,8 @@ pub enum Icon {
     More,
     /// Minimize all.
     Desktop,
+    Search,
+    Pin,
 }
 
 impl Icon {
@@ -35,6 +37,10 @@ impl Icon {
             (Icon::More, true) => include_str!("../../assets/icons/dots-three-fill.svg"),
             (Icon::Desktop, false) => include_str!("../../assets/icons/desktop.svg"),
             (Icon::Desktop, true) => include_str!("../../assets/icons/desktop-fill.svg"),
+            (Icon::Pin, false) => include_str!("../../assets/icons/push-pin.svg"),
+            (Icon::Pin, true) => include_str!("../../assets/icons/push-pin-fill.svg"),
+            (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
+            (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }
     }
 }

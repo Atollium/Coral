@@ -6,7 +6,8 @@ use resvg::tiny_skia::PixmapMut;
 
 use super::{
     faded, fill_rounded,
-    layout::{Element, Style},
+    icon::Icon,
+    layout::{icon, Element, Style},
     motion::{self, Tween},
     ring,
     state::{mix, Input, Rect, Response, State},
@@ -46,6 +47,8 @@ pub struct Button {
     pub presence: f32,
     /// Content starts at the left edge, as in a menu.
     pub left: bool,
+    pub tinted: bool,
+    pub trailing: Option<Icon>,
     area: Rect,
     pub content: Element,
 }
@@ -72,6 +75,8 @@ impl Button {
             zoom: Tween::new(1.0),
             presence: 1.0,
             left: false,
+            tinted: false,
+            trailing: None,
             area,
             content,
         }
@@ -149,7 +154,11 @@ impl Button {
         }
         let (width, height) = self.content.size(&mut assets.text);
         let style = Style {
-            color,
+            color: if self.tinted {
+                theme.accent_text
+            } else {
+                color
+            },
             fill: self.state.active_level(now),
             scale,
             zoom: self.zoom.value(now) * (0.5 + 0.5 * self.presence),
@@ -162,6 +171,28 @@ impl Button {
         };
         let y = area.y + area.height.saturating_sub(height) / 2;
         self.content.paint(canvas, assets, &style, x, y);
+
+        if let Some(name) = self.trailing {
+            let style = Style {
+                color: theme.muted,
+                fill: 1.0,
+                scale,
+                zoom: 0.8,
+                opacity: self.presence,
+            };
+            let x = area.x + area.width.saturating_sub(20 + PADDING);
+            let y = area.y + area.height.saturating_sub(20) / 2;
+            icon(name).paint(canvas, assets, &style, x, y);
+        }
+        if self.state.row && self.state.active() {
+            let pill = Rect {
+                x: area.x,
+                y: area.y + area.height.saturating_sub(20) / 2,
+                width: 3,
+                height: 20,
+            };
+            fill_rounded(canvas, pill, 1, theme.accent_text, scale);
+        }
 
         let length = self.line.value(now).round() as u32;
         if length > 0 {

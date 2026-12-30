@@ -1,4 +1,5 @@
 //! One file per bar widget.
 
 pub mod clock;
+pub mod launcher;
 pub mod taskbar;

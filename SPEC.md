@@ -31,7 +31,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only.
+- **Launcher:** apps only. Type to search; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -110,7 +110,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 | Token | Values |
 |---|---|
 | Spacing | 4, 8, 12, 16, 24 |
-| Radius | 6, 10, full |
+| Radius | 6, 10, 12, 14, full |
 | Text size | 12, 14, 18 |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
 | Motion | 120 ms hover, 180 ms popups |
@@ -134,7 +134,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 - States are built into the shared components and color tokens, so widgets never define them.
 - Each of the six must be visibly distinct, in dark and light themes.
 - Hover, press and active changes use the 120 ms transition.
-- A keyboard focus ring is drawn on top of any state.
+- A keyboard focus ring is drawn on top of any state. A text field shows its caret instead.
 
 **Disabled** is the one exception: a single dimmed style with no hover or press response.
 
@@ -173,6 +173,7 @@ button(row![icon(Icon::SpeakerHigh), label("40%")])
 - Rasterize with `swash` (its `swash` feature), pinned to a specific commit, and keep text in one module.
 - Do not use its FreeType, Cairo or GTK patches.
 - Mode: `coretext`.
+- Stem darkening is off for light text and at half strength for dark text. Full strength looked too heavy.
 - Cache glyphs so idle and redraw costs stay low.
 - Emoji and complex scripts need shaping and font fallback (for example, `cosmic-text`).
 

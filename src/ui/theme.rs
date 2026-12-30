@@ -8,7 +8,7 @@ pub const BAR_HEIGHT: u32 = 48;
 /// Pink, close to #F26D8E.
 const ACCENT_HUE: f64 = 11.0;
 /// A faint tint of the accent, so grays belong to it.
-const TINT: f64 = 0.012;
+const TINT: f64 = 0.006;
 
 /// Colors as opaque 0xAARRGGBB.
 #[derive(Clone, Copy)]
@@ -33,6 +33,10 @@ pub struct Theme {
     /// Accent-colored text and thin lines on `bg`.
     pub accent_text: u32,
     pub danger: u32,
+    pub border: u32,
+    pub row: u32,
+    pub row_hover: u32,
+    pub row_pressed: u32,
 }
 
 impl Theme {
@@ -54,6 +58,10 @@ impl Theme {
             on_accent: gray(0.12),
             accent_text: lch(0.63, 0.31, ACCENT_HUE),
             danger: lch(0.70, 0.34, 28.0),
+            border: gray(0.27),
+            row: gray(0.25),
+            row_hover: gray(0.27),
+            row_pressed: gray(0.31),
         }
     }
 
@@ -75,6 +83,10 @@ impl Theme {
             on_accent: gray(0.12),
             accent_text: lch(0.45, 0.28, ACCENT_HUE),
             danger: lch(0.48, 0.38, 28.0),
+            border: gray(0.87),
+            row: gray(0.925),
+            row_hover: gray(0.90),
+            row_pressed: gray(0.84),
         }
     }
 }

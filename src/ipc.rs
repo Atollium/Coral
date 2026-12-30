@@ -1,4 +1,4 @@
-//! `coral taskbar ...` commands, sent to the running shell over a socket. Bind
+//! `coral ...` commands, sent to the running shell over a socket. Bind
 //! them to keys in the compositor.
 
 use std::{
@@ -21,18 +21,21 @@ pub enum Command {
     Focus,
     /// Act as a click on the button at this place, counting from 1.
     Activate(usize),
+    Launcher,
 }
 
 pub fn parse(line: &str) -> Option<Command> {
-    let mut words = line.split_whitespace();
-    let command = match (words.next()?, words.next()?) {
-        ("taskbar", "focus") => Command::Focus,
-        ("taskbar", "activate") => {
-            Command::Activate(words.next()?.parse().ok().filter(|&n| n > 0)?)
-        }
-        _ => return None,
-    };
-    words.next().is_none().then_some(command)
+    let words: Vec<_> = line.split_whitespace().collect();
+    match words[..] {
+        ["launcher"] => Some(Command::Launcher),
+        ["taskbar", "focus"] => Some(Command::Focus),
+        ["taskbar", "activate", number] => number
+            .parse()
+            .ok()
+            .filter(|&n| n > 0)
+            .map(Command::Activate),
+        _ => None,
+    }
 }
 
 /// One socket for each Wayland session.
@@ -81,6 +84,7 @@ mod tests {
 
     #[test]
     fn parses_commands() {
+        assert_eq!(parse("launcher"), Some(Command::Launcher));
         assert_eq!(parse("taskbar focus"), Some(Command::Focus));
         assert_eq!(parse("taskbar activate 3"), Some(Command::Activate(3)));
         assert_eq!(parse("taskbar activate 0"), None);
