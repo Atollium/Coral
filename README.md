@@ -3,7 +3,7 @@
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
 Early development: it draws a bar on each monitor with a launcher button, a
-taskbar, network status, output volume, a clock and a button that minimizes all windows.
+taskbar, output volume, network status, a clock and a button that minimizes all windows.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -46,8 +46,10 @@ playing may stay on the old output.
 
 ## Network
 
-The icon left of the speaker shows the connection, in red when it has no
-internet. Rest on it to see the name. Clicking does nothing yet. It needs
+The icon right of the speaker shows the connection, in red when it has no
+internet. Rest on it to see the name, right-click it to turn Wi-Fi on or off,
+and click it for the networks in range, up to seven. Click a saved or open one
+to connect. New networks with a password cannot be joined yet. It needs
 NetworkManager, and is hidden without it.
 
 ## Launcher
@@ -105,7 +107,7 @@ Components:
 - [x] `popup`, keyboard input and focus ring
 - [x] `list`, `text_input`, `tabs`
 - [x] `slider`
-- [ ] `toggle`
+- [x] `toggle`
 
 Taskbar ([what finished means](SPEC.md#taskbar)):
 

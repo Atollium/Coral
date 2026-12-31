@@ -41,7 +41,7 @@ pub struct Response {
 }
 
 /// An on/off value that takes `FADE` to get from one end to the other.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Fade {
     on: bool,
     /// Level (0 to 1) and time at the last change.
@@ -49,6 +49,10 @@ pub struct Fade {
 }
 
 impl Fade {
+    pub fn at(on: bool) -> Self {
+        Self { on, since: None }
+    }
+
     pub fn set(&mut self, on: bool, now: Instant) {
         if on != self.on {
             self.since = Some((self.level(now), now));

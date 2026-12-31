@@ -15,7 +15,7 @@ use super::{
     Assets,
 };
 
-const WIDTH: u32 = 220;
+pub const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::SPACE_XS;
 pub const GAP: u32 = theme::SPACE_XXS;
 const RADIUS: u32 = theme::RADIUS_PANEL;
@@ -49,6 +49,7 @@ pub struct Popup {
     focus: Option<usize>,
     /// The width of a panel that follows its text, centered in `size`.
     panel: Option<Tween>,
+    pub visible: Option<Rect>,
 }
 
 impl Popup {
@@ -79,6 +80,7 @@ impl Popup {
             size,
             focus: None,
             panel: None,
+            visible: None,
         }
     }
 
@@ -145,6 +147,12 @@ impl Popup {
         response
     }
 
+    pub fn keep_focus(&mut self, old: &Popup) {
+        if let Some(focus) = old.focus {
+            self.set_focus(self.items.len().checked_sub(1).map(|last| focus.min(last)));
+        }
+    }
+
     fn set_focus(&mut self, focus: Option<usize>) {
         self.focus = focus;
         for (i, item) in self.items.iter_mut().enumerate() {
@@ -174,12 +182,12 @@ impl Popup {
         let shown = self
             .panel
             .map_or(width, |panel| panel.value(now).round() as u32);
-        let panel = Rect {
+        let panel = self.visible.unwrap_or(Rect {
             x: (width - shown) / 2,
             y: 0,
             width: shown,
             height,
-        };
+        });
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
         if self.panel.is_none() {
             border(canvas, panel, RADIUS, theme.border, scale);

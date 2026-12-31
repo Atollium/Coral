@@ -13,7 +13,7 @@ use super::{
     state::{mix, Fade, Input, Rect, Response, State},
     text::Text,
     theme::{self, Theme},
-    Assets,
+    toggle, Assets,
 };
 
 pub const HEIGHT: u32 = theme::CONTROL;
@@ -57,6 +57,7 @@ pub struct Button {
     /// shows.
     pub badge: Option<Icon>,
     pub badged: Fade,
+    pub switch: Option<Fade>,
     area: Rect,
     pub content: Element,
 }
@@ -88,6 +89,7 @@ impl Button {
             danger: Fade::default(),
             badge: None,
             badged: Fade::default(),
+            switch: None,
             area,
             content,
         }
@@ -158,6 +160,7 @@ impl Button {
             || self.cursor.animating(now)
             || self.danger.animating(now)
             || self.badged.animating(now)
+            || self.switch.is_some_and(|switch| switch.animating(now))
             || self.line.animating(now)
             || self.zoom.animating(now)
     }
@@ -230,6 +233,9 @@ impl Button {
             let x = area.x + area.width.saturating_sub(theme::ICON_XS + PADDING);
             let y = area.y + area.height.saturating_sub(theme::ICON_XS) / 2;
             Element::Badge(name).paint(canvas, assets, &style, x, y);
+        }
+        if let Some(switch) = self.switch {
+            toggle::paint(canvas, theme, area, switch.level(now), scale);
         }
         let cursor = self.cursor.level(now);
         if cursor > 0.0 {

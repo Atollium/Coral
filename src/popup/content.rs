@@ -37,6 +37,7 @@ pub enum Kind {
     Mixer,
     /// The name of an icon-only button.
     Tooltip(Tool),
+    Network,
 }
 
 /// The buttons on the bar that show only an icon and are not apps.
@@ -66,6 +67,8 @@ impl Tool {
 #[derive(Clone, PartialEq)]
 pub enum Action {
     Nothing,
+    ToggleWifi,
+    Connect(Vec<u8>),
     Launch(String),
     /// Pins the app, or unpins it.
     Pin(String, bool),
@@ -240,6 +243,15 @@ impl Coral {
 
     pub(super) fn build(&mut self, index: usize, kind: &Kind) -> Option<Built> {
         match kind {
+            Kind::Network => {
+                let (content, actions) = self.network_panel()?;
+                Some(Built {
+                    content,
+                    actions,
+                    windows: Vec::new(),
+                    passive: false,
+                })
+            }
             Kind::Mixer => Some(Built {
                 content: Popup::placed(Vec::new(), crate::widgets::volume::mixer::SIZE),
                 actions: Vec::new(),
@@ -247,7 +259,7 @@ impl Coral {
                 passive: false,
             }),
             Kind::Tooltip(Tool::Network) => {
-                let text = crate::widgets::network::text(&self.network);
+                let text = crate::widgets::network::text(&self.network.as_ref()?.status.connection);
                 Some(self.tooltip(&text, []))
             }
             Kind::Tooltip(Tool::Volume) => {

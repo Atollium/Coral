@@ -25,7 +25,7 @@ It is a shell only, not a compositor or window manager.
 - Top or bottom (default: bottom), about 48 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
-Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth, Volume (output and input), Clock, Minimize all.
+Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Volume (output and input), Internet, Bluetooth, Clock, Minimize all.
 
 ### Behavior
 
@@ -97,7 +97,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 
 Uses NetworkManager over the system D-Bus. It is finished when everything below works.
 
-- **Icon:** left of volume. Wi-Fi strength, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
+- **Icon:** right of volume. Wi-Fi strength, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
 - **Tooltip:** the connection's name, and what is wrong with it.
 - **Click:** a popup with a Wi-Fi toggle and the networks in range, strongest first, the current one marked.
 - **Connecting:** a click connects to a saved or open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.

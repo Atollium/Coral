@@ -1,18 +1,49 @@
-use std::{collections::HashMap, thread};
+use std::{
+    cmp::Reverse,
+    collections::HashMap,
+    iter,
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+};
 
 use smithay_client_toolkit::reexports::calloop::channel;
 use zbus::{
     blocking::{fdo::DBusProxy, Connection, MessageIterator},
     message::Type,
-    zvariant::{OwnedObjectPath, OwnedValue},
+    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
     MatchRule,
 };
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
 const ROOT: &str = "/org/freedesktop/NetworkManager";
+const SETTINGS: &str = "/org/freedesktop/NetworkManager/Settings";
 const WIRELESS: &str = "802-11-wireless";
+const WIFI_DEVICE: u32 = 2;
+const PRIVACY: u32 = 1;
 const PORTAL: u32 = 2;
 const LIMITED: u32 = 3;
+const SIGNAL_BAND: u8 = 34;
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Status {
+    pub connection: Network,
+    pub wifi: Option<Wifi>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Wifi {
+    pub enabled: bool,
+    pub stations: Vec<Station>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Station {
+    pub ssid: Vec<u8>,
+    pub signal: u8,
+    pub secured: bool,
+    pub saved: bool,
+    pub current: bool,
+}
 
 #[derive(Clone, Default, PartialEq)]
 pub enum Network {
@@ -35,19 +66,51 @@ pub enum Internet {
 }
 
 type Properties = HashMap<String, OwnedValue>;
+type Saved = HashMap<Vec<u8>, OwnedObjectPath>;
 
-pub fn start(updates: channel::Sender<Network>) {
-    thread::spawn(move || {
-        if let Err(error) = listen(&updates) {
-            eprintln!("coral: network is off: {error}");
-        }
-        let _ = updates.send(Network::Unavailable);
-    });
+struct AccessPoint {
+    path: OwnedObjectPath,
+    station: Station,
 }
 
-fn listen(updates: &channel::Sender<Network>) -> zbus::Result<()> {
+enum Message {
+    Changed,
+    Lost,
+    List(bool),
+    Connect(Vec<u8>),
+    Wifi(bool),
+}
+
+pub struct Control(Sender<Message>);
+
+impl Control {
+    pub fn list(&self, open: bool) {
+        let _ = self.0.send(Message::List(open));
+    }
+
+    pub fn connect(&self, ssid: Vec<u8>) {
+        let _ = self.0.send(Message::Connect(ssid));
+    }
+
+    pub fn set_wifi(&self, enabled: bool) {
+        let _ = self.0.send(Message::Wifi(enabled));
+    }
+}
+
+pub fn start(updates: channel::Sender<Status>) -> Control {
+    let (sender, messages) = mpsc::channel();
+    let events = sender.clone();
+    thread::spawn(move || {
+        if let Err(error) = serve(&updates, events, messages) {
+            eprintln!("coral: network is off: {error}");
+        }
+        let _ = updates.send(Status::default());
+    });
+    Control(sender)
+}
+
+fn watch(sender: Sender<Message>) -> zbus::Result<()> {
     let events = Connection::system()?;
-    let queries = Connection::system()?;
     let changes = MatchRule::builder()
         .msg_type(Type::Signal)
         .path_namespace(ROOT)?
@@ -62,23 +125,60 @@ fn listen(updates: &channel::Sender<Network>) -> zbus::Result<()> {
     let bus = DBusProxy::new(&events)?;
     bus.add_match_rule(changes)?;
     bus.add_match_rule(restarts)?;
+    thread::spawn(move || {
+        for message in messages {
+            let Ok(message) = message else {
+                break;
+            };
+            if message.message_type() == Type::Signal && sender.send(Message::Changed).is_err() {
+                return;
+            }
+        }
+        let _ = sender.send(Message::Lost);
+    });
+    Ok(())
+}
 
-    let mut shown = Network::Unavailable;
-    let mut refresh = || {
-        let network = read(&queries).unwrap_or_default();
-        if network == shown {
-            return true;
+fn serve(
+    updates: &channel::Sender<Status>,
+    events: Sender<Message>,
+    messages: Receiver<Message>,
+) -> zbus::Result<()> {
+    watch(events)?;
+    let connection = Connection::system()?;
+    let mut shown = Status::default();
+    let mut listing = false;
+    let mut next = Some(Message::Changed);
+    while let Some(first) = next {
+        for message in iter::once(first).chain(messages.try_iter()) {
+            let done = match message {
+                Message::Changed => Ok(()),
+                Message::Lost => return Ok(()),
+                Message::List(open) => {
+                    listing = open;
+                    if open {
+                        let _ = scan(&connection);
+                    }
+                    Ok(())
+                }
+                Message::Connect(ssid) => connect(&connection, &ssid),
+                Message::Wifi(enabled) => set_wifi(&connection, enabled),
+            };
+            if let Err(error) = done {
+                eprintln!("coral: network: {error}");
+            }
         }
-        shown = network.clone();
-        updates.send(network).is_ok()
-    };
-    if !refresh() {
-        return Ok(());
-    }
-    for message in messages {
-        if message?.message_type() == Type::Signal && !refresh() {
-            break;
+        let mut status = read(&connection, listing).unwrap_or_default();
+        if let (false, Some(wifi), Some(old)) = (listing, &mut status.wifi, &shown.wifi) {
+            wifi.stations.clone_from(&old.stations);
         }
+        if status != shown {
+            shown = status.clone();
+            if updates.send(status).is_err() {
+                break;
+            }
+        }
+        next = messages.recv().ok();
     }
     Ok(())
 }
@@ -104,10 +204,9 @@ fn object(properties: &Properties, name: &str) -> Option<OwnedObjectPath> {
     property::<OwnedObjectPath>(properties, name).filter(|path| path.as_str() != "/")
 }
 
-fn read(connection: &Connection) -> zbus::Result<Network> {
-    let manager = properties(connection, ROOT, "")?;
-    let Some(primary) = object(&manager, "PrimaryConnection") else {
-        let connecting = object(&manager, "ActivatingConnection").is_some();
+fn current(connection: &Connection, manager: &Properties) -> zbus::Result<Network> {
+    let Some(primary) = object(manager, "PrimaryConnection") else {
+        let connecting = object(manager, "ActivatingConnection").is_some();
         return Ok(if connecting {
             Network::Connecting
         } else {
@@ -120,7 +219,7 @@ fn read(connection: &Connection) -> zbus::Result<Network> {
         .filter(|_| wireless)
         .and_then(|path| properties(connection, path.as_str(), ".AccessPoint").ok())
         .and_then(|access_point| property::<u8>(&access_point, "Strength"));
-    let internet = match property::<u32>(&manager, "Connectivity") {
+    let internet = match property::<u32>(manager, "Connectivity") {
         Some(PORTAL) => Internet::SignInNeeded,
         Some(LIMITED) => Internet::Unreachable,
         _ => Internet::Reachable,
@@ -130,4 +229,181 @@ fn read(connection: &Connection) -> zbus::Result<Network> {
         signal,
         internet,
     })
+}
+
+fn read(connection: &Connection, listing: bool) -> zbus::Result<Status> {
+    let manager = properties(connection, ROOT, "")?;
+    let enabled = property::<bool>(&manager, "WirelessEnabled").unwrap_or(false)
+        && property::<bool>(&manager, "WirelessHardwareEnabled").unwrap_or(false);
+    let wifi = wifi_device(connection, &manager).map(|device| Wifi {
+        enabled,
+        stations: if listing && enabled {
+            stations(connection, &device).unwrap_or_default()
+        } else {
+            Vec::new()
+        },
+    });
+    Ok(Status {
+        connection: current(connection, &manager)?,
+        wifi,
+    })
+}
+
+fn wifi_device(connection: &Connection, manager: &Properties) -> Option<OwnedObjectPath> {
+    property::<Vec<OwnedObjectPath>>(manager, "Devices")?
+        .into_iter()
+        .find(|path| {
+            properties(connection, path.as_str(), ".Device")
+                .is_ok_and(|device| property::<u32>(&device, "DeviceType") == Some(WIFI_DEVICE))
+        })
+}
+
+fn access_points(
+    connection: &Connection,
+    device: &OwnedObjectPath,
+    saved: &Saved,
+) -> zbus::Result<Vec<AccessPoint>> {
+    let wireless = properties(connection, device.as_str(), ".Device.Wireless")?;
+    let active = object(&wireless, "ActiveAccessPoint");
+    let paths = property::<Vec<OwnedObjectPath>>(&wireless, "AccessPoints").unwrap_or_default();
+    Ok(paths
+        .into_iter()
+        .filter_map(|path| {
+            let point = properties(connection, path.as_str(), ".AccessPoint").ok()?;
+            let ssid = property::<Vec<u8>>(&point, "Ssid").filter(|ssid| !ssid.is_empty())?;
+            let flags = |name| property::<u32>(&point, name).unwrap_or(0);
+            let station = Station {
+                signal: property(&point, "Strength").unwrap_or(0),
+                secured: flags("Flags") & PRIVACY != 0
+                    || flags("WpaFlags") != 0
+                    || flags("RsnFlags") != 0,
+                saved: saved.contains_key(&ssid),
+                current: active.as_ref() == Some(&path),
+                ssid,
+            };
+            Some(AccessPoint { path, station })
+        })
+        .collect())
+}
+
+fn stations(connection: &Connection, device: &OwnedObjectPath) -> zbus::Result<Vec<Station>> {
+    let saved = saved(connection)?;
+    let mut points = access_points(connection, device, &saved)?;
+    points.sort_by_key(|point| {
+        let station = &point.station;
+        (!station.current, Reverse(station.signal))
+    });
+    let mut stations: Vec<Station> = Vec::new();
+    for point in points {
+        if stations.iter().all(|kept| kept.ssid != point.station.ssid) {
+            stations.push(point.station);
+        }
+    }
+    stations.sort_by(|first, second| {
+        let order = |station: &Station| {
+            (
+                !station.current,
+                !station.saved,
+                Reverse(station.signal / SIGNAL_BAND),
+            )
+        };
+        order(first)
+            .cmp(&order(second))
+            .then_with(|| first.ssid.cmp(&second.ssid))
+    });
+    Ok(stations)
+}
+
+fn saved(connection: &Connection) -> zbus::Result<Saved> {
+    let paths: Vec<OwnedObjectPath> = connection
+        .call_method(
+            Some(SERVICE),
+            SETTINGS,
+            Some("org.freedesktop.NetworkManager.Settings"),
+            "ListConnections",
+            &(),
+        )?
+        .body()
+        .deserialize()?;
+    Ok(paths
+        .into_iter()
+        .filter_map(|path| {
+            let reply = connection
+                .call_method(
+                    Some(SERVICE),
+                    path.as_str(),
+                    Some("org.freedesktop.NetworkManager.Settings.Connection"),
+                    "GetSettings",
+                    &(),
+                )
+                .ok()?;
+            let settings: HashMap<String, Properties> = reply.body().deserialize().ok()?;
+            let ssid = property::<Vec<u8>>(settings.get(WIRELESS)?, "ssid")?;
+            Some((ssid, path))
+        })
+        .collect())
+}
+
+fn device(connection: &Connection) -> zbus::Result<OwnedObjectPath> {
+    let manager = properties(connection, ROOT, "")?;
+    wifi_device(connection, &manager)
+        .ok_or_else(|| zbus::Error::Failure("there is no Wi-Fi device".into()))
+}
+
+fn scan(connection: &Connection) -> zbus::Result<()> {
+    let options: HashMap<&str, Value> = HashMap::new();
+    connection.call_method(
+        Some(SERVICE),
+        device(connection)?.as_str(),
+        Some("org.freedesktop.NetworkManager.Device.Wireless"),
+        "RequestScan",
+        &(options,),
+    )?;
+    Ok(())
+}
+
+fn connect(connection: &Connection, ssid: &[u8]) -> zbus::Result<()> {
+    let device = device(connection)?;
+    let saved = saved(connection)?;
+    let point = access_points(connection, &device, &saved)?
+        .into_iter()
+        .filter(|point| point.station.ssid == ssid)
+        .max_by_key(|point| point.station.signal)
+        .ok_or_else(|| zbus::Error::Failure("the network is out of range".into()))?;
+    let device: &ObjectPath = &device;
+    let target: &ObjectPath = &point.path;
+    match saved.get(ssid) {
+        Some(profile) => {
+            let profile: &ObjectPath = profile;
+            connection.call_method(
+                Some(SERVICE),
+                ROOT,
+                Some(SERVICE),
+                "ActivateConnection",
+                &(profile, device, target),
+            )?
+        }
+        None => {
+            let settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+            connection.call_method(
+                Some(SERVICE),
+                ROOT,
+                Some(SERVICE),
+                "AddAndActivateConnection",
+                &(settings, device, target),
+            )?
+        }
+    };
+    Ok(())
+}
+
+fn set_wifi(connection: &Connection, enabled: bool) -> zbus::Result<()> {
+    connection.call_method(
+        Some(SERVICE),
+        ROOT,
+        Some("org.freedesktop.DBus.Properties"),
+        "Set",
+        &(SERVICE, "WirelessEnabled", Value::from(enabled)),
+    )?;
+    Ok(())
 }

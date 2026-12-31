@@ -77,7 +77,7 @@ pub struct Coral {
     /// What the clocks show.
     pub time: String,
     pub volume: Option<crate::widgets::volume::Volume>,
-    pub network: crate::services::network::Network,
+    pub network: Option<crate::widgets::network::Widget>,
     pub assets: Assets,
     pub bars: Vec<Bar>,
 }

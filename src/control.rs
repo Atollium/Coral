@@ -381,6 +381,8 @@ impl Coral {
             }
             (Action::Nothing, _) => {}
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
+            (Action::ToggleWifi, _) => self.toggle_wifi(),
+            (Action::Connect(ssid), _) => self.connect_network(ssid),
             (Action::Focus(window), _) => {
                 self.leave_keys(qh);
                 self.close_popup(qh);
@@ -451,6 +453,9 @@ impl Coral {
                 if tool == Some(Tool::Volume) {
                     self.toggle_mute(qh);
                 }
+                if tool == Some(Tool::Network) {
+                    self.toggle_wifi();
+                }
             }
             _ => self.bar_left(qh, index, input, serial),
         }
@@ -490,6 +495,7 @@ impl Coral {
         let keep = self.popup.as_ref().is_some_and(|p| match &p.kind {
             Kind::Overflow => on_more,
             Kind::Mixer => bar.tool_at(x, y) == Some(Tool::Volume),
+            Kind::Network => bar.tool_at(x, y) == Some(Tool::Network),
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
             Kind::Menu(_) | Kind::Tooltip(_) => false,
         });
@@ -583,6 +589,13 @@ impl Coral {
         }
         if launcher.clicked {
             self.toggle_launcher(qh, index);
+        }
+        if network.clicked {
+            if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Network) {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Network, Some(serial));
+            }
         }
         if volume.clicked {
             if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Mixer) {

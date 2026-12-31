@@ -15,6 +15,7 @@ pub mod tabs;
 pub mod text;
 pub mod text_input;
 pub mod theme;
+pub mod toggle;
 
 use resvg::tiny_skia::{FillRule, Paint, Path, PathBuilder, PixmapMut, Stroke, Transform};
 

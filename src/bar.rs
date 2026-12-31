@@ -16,7 +16,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    popup::Tool,
+    popup::{Kind, Tool},
     ui::{
         button,
         button::Button,
@@ -138,13 +138,13 @@ impl Coral {
     /// Places the widgets left of the clock and returns where they start.
     fn widgets_x(&mut self, index: usize) -> u32 {
         let mut left = self.clock_x(index);
-        if let Some(volume) = &mut self.bars[index].volume {
-            left = left.saturating_sub(CLOCK_GAP + volume.area().width);
-            volume.set_x(left);
-        }
         if let Some(network) = &mut self.bars[index].network {
             left = left.saturating_sub(CLOCK_GAP + network.area().width);
             network.set_x(left);
+        }
+        if let Some(volume) = &mut self.bars[index].volume {
+            left = left.saturating_sub(CLOCK_GAP + volume.area().width);
+            volume.set_x(left);
         }
         left
     }
@@ -202,9 +202,15 @@ impl Coral {
             .popup
             .as_ref()
             .is_some_and(|p| p.mixer.is_some() && &p.parent == self.bars[index].layer.wl_surface());
+        let networking = self.popup.as_ref().is_some_and(|p| {
+            p.kind == Kind::Network && &p.parent == self.bars[index].layer.wl_surface()
+        });
         let bar = &mut self.bars[index];
         if let Some(volume) = &mut bar.volume {
             volume.state.set_active(mixing);
+        }
+        if let Some(network) = &mut bar.network {
+            network.state.set_active(networking);
         }
         let (buffer, canvas) = self
             .pool

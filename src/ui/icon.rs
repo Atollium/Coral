@@ -45,6 +45,7 @@ pub enum Icon {
     WifiNone,
     WifiOff,
     Wired,
+    Lock,
 }
 
 impl Icon {
@@ -112,6 +113,8 @@ impl Icon {
             (Icon::WifiOff, true) => include_str!("../../assets/icons/wifi-slash-fill.svg"),
             (Icon::Wired, false) => include_str!("../../assets/icons/network.svg"),
             (Icon::Wired, true) => include_str!("../../assets/icons/network-fill.svg"),
+            (Icon::Lock, false) => include_str!("../../assets/icons/lock.svg"),
+            (Icon::Lock, true) => include_str!("../../assets/icons/lock-fill.svg"),
             (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
             (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }

@@ -113,7 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         can_minimize: false,
         time: widgets::clock::text(),
         volume: None,
-        network: Default::default(),
+        network: None,
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
@@ -144,7 +144,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     })?;
     let (updates, network) = channel::channel();
-    services::network::start(updates);
+    coral.network = Some(widgets::network::Widget::new(services::network::start(
+        updates,
+    )));
     let network_qh = qh.clone();
     handle.insert_source(network, move |event, _, coral| {
         if let channel::Event::Msg(network) = event {

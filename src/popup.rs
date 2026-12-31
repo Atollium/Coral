@@ -200,6 +200,7 @@ impl Coral {
             Kind::Menu(app) | Kind::Previews(app) => bar.taskbar.anchor(app),
             Kind::Overflow => bar.taskbar.more_area(),
             Kind::Mixer => bar.tool_area(Tool::Volume),
+            Kind::Network => bar.tool_area(Tool::Network),
             Kind::Tooltip(tool) => bar.tool_area(*tool),
         };
         let (parent, scale) = (bar.layer.wl_surface().clone(), bar.scale);
@@ -224,6 +225,7 @@ impl Coral {
             .as_ref()
             .filter(|_| kind == Kind::Mixer)
             .map(|v| Mixer::new(&v.sound, top));
+        let kind_is_network = kind == Kind::Network;
         let open = OpenPopup {
             mixer,
             surface,
@@ -241,6 +243,9 @@ impl Coral {
         };
         self.start_captures(qh, &open);
         self.popup = Some(open);
+        if kind_is_network {
+            self.list_networks(true);
+        }
         // The bar holds the keyboard only while it is needed.
         self.update_keyboard(index);
         self.draw(qh, index);
@@ -250,6 +255,9 @@ impl Coral {
     fn take_popup(&mut self, qh: &QueueHandle<Self>) -> Option<OpenPopup> {
         let open = self.popup.take()?;
         self.captures.clear();
+        if open.kind == Kind::Network {
+            self.list_networks(false);
+        }
         if let Some(index) = self.bar_index(&open.parent) {
             self.update_keyboard(index);
             self.draw(qh, index);
@@ -303,6 +311,19 @@ impl Coral {
         let toward = self.popup_toward();
         if let Some(open) = &mut self.popup {
             // Only the visible panel takes the pointer.
+            if let Some(panel) = open.content.visible {
+                if let Ok(region) = Region::new(&self.compositor) {
+                    region.add(
+                        panel.x as i32,
+                        panel.y as i32,
+                        panel.width as i32,
+                        panel.height as i32,
+                    );
+                    open.surface
+                        .wl_surface()
+                        .set_input_region(Some(region.wl_region()));
+                }
+            }
             if let Some(mixer) = &open.mixer {
                 if let Ok(region) = Region::new(&self.compositor) {
                     let panel = mixer.panel(Instant::now());
@@ -364,6 +385,7 @@ impl Coral {
         if self.popup.as_ref().is_some_and(|p| &p.parent == bar) {
             self.popup = None;
             self.captures.clear();
+            self.list_networks(false);
         }
         if self
             .closing_popup
