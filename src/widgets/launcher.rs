@@ -121,7 +121,7 @@ fn local(input: Input, x: u32, y: u32) -> Input {
 
 impl Launcher {
     pub fn open(apps: Rc<[App]>, order: &Order, assets: &mut Assets) -> Self {
-        let panel = SearchPanel::new("Launcher", "Search apps", TABS);
+        let panel = SearchPanel::new("Search apps", TABS);
         let (x, y, width) = panel.footer_span();
         let user = session::user();
         let mut launcher = Self {

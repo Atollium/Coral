@@ -6,7 +6,6 @@ use super::{
     border, divider, fill_rounded, footer,
     icon::Icon,
     list::List,
-    popup::{title, HEADER},
     state::Rect,
     text_input::TextInput,
     theme::{self, Theme},
@@ -18,8 +17,8 @@ const RADIUS: u32 = theme::RADIUS_PANEL;
 const WIDTH: u32 = 367;
 pub const PADDING: u32 = theme::PANEL_PADDING;
 const FIELD: u32 = theme::CONTROL_L;
-/// The line under the search field, which sits below the header.
-const LINE: u32 = HEADER + FIELD;
+/// The line under the search field, which has space around it.
+const LINE: u32 = FIELD + 2 * PADDING;
 /// Where the column and the list start, below that line.
 pub const TOP: u32 = LINE + theme::DIVIDER + PADDING;
 const ROWS: usize = 9;
@@ -27,8 +26,6 @@ const ROWS: usize = 9;
 const FOOT: u32 = theme::DIVIDER + footer::HEIGHT + 2 * PADDING;
 
 pub struct SearchPanel {
-    /// Shown in the header.
-    name: &'static str,
     pub input: TextInput,
     pub list: List,
     size: (u32, u32),
@@ -37,17 +34,16 @@ pub struct SearchPanel {
 
 impl SearchPanel {
     /// `side` is the width of a column left of the list.
-    pub fn new(name: &'static str, placeholder: &'static str, side: u32) -> Self {
+    pub fn new(placeholder: &'static str, side: u32) -> Self {
         // A column beside the list has a divider, with the same space each side.
         let column = side + 2 * PADDING + theme::DIVIDER;
         let full = column + WIDTH;
         let width = full - 2 * PADDING;
-        let mut input = TextInput::new(PADDING, HEADER, width, placeholder, Some(Icon::Search));
+        let mut input = TextInput::new(PADDING, PADDING, width, placeholder, Some(Icon::Search));
         input.bare = true;
         let list = List::new(column + PADDING, TOP, WIDTH - 2 * PADDING, ROWS);
         let height = TOP + list.height() + PADDING + FOOT;
         Self {
-            name,
             input,
             list,
             size: (full, height),
@@ -104,7 +100,6 @@ impl SearchPanel {
             theme.divider,
             scale,
         );
-        title(canvas, theme, assets, panel, self.name, scale);
         self.input.paint(canvas, theme, assets, scale, now);
         self.list.paint(canvas, theme, assets, scale, now);
         for y in [LINE, height - FOOT] {

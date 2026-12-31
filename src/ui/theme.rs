@@ -133,8 +133,6 @@ const TINT: f64 = 0.006;
 pub struct Theme {
     pub bg: u32,
     pub surface: u32,
-    /// Behind a panel's header, lighter than `surface`.
-    pub header: u32,
     pub hover: u32,
     pub pressed: u32,
     /// Quiet fill for the focused app.
@@ -169,7 +167,6 @@ impl Theme {
         Self {
             bg: gray(0.04),
             surface: gray(0.07),
-            header: gray(0.11),
             hover: gray(0.13),
             pressed: gray(0.18),
             selected: gray(0.11),
@@ -198,7 +195,6 @@ impl Theme {
         Self {
             bg: gray(0.96),
             surface: gray(0.99),
-            header: gray(1.0),
             hover: gray(0.91),
             pressed: gray(0.86),
             selected: gray(0.99),

@@ -127,7 +127,7 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 ## Interactions
 
 - **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 80 ms.
-- **Headers:** a panel starts with a header on a lighter band, with no line under it: its switch, the way back, or its name.
+- **Headers:** a panel with a switch or a way back has it as a header, with a dividing line under it. The launcher and volume have none.
 - **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
 - **Reduced motion:** a config option turns animations off.

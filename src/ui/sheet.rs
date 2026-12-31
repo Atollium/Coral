@@ -39,8 +39,7 @@ pub struct Sheet<A> {
     actions: Vec<A>,
     bottom: u32,
     dividers: Vec<u32>,
-    header: Option<u32>,
-    /// The space under the header is due before what comes next.
+    /// The line under the header is due before what comes next.
     under_header: bool,
     field: Option<(TextInput, u32)>,
     /// Space is due before the next control.
@@ -60,7 +59,6 @@ impl<A: Default> Sheet<A> {
             actions: Vec::new(),
             bottom: PADDING,
             dividers: Vec::new(),
-            header: None,
             under_header: false,
             field: None,
             spaced: false,
@@ -71,29 +69,32 @@ impl<A: Default> Sheet<A> {
         self.items.is_empty()
     }
 
-    /// Makes the first row the page's header, on its own lighter band.
+    /// Makes what is there so far the page's header. A line follows it once
+    /// something comes under it.
     pub fn head(&mut self) {
-        let Some(row) = self.items.first_mut() else {
-            return;
-        };
-        row.state.on_header = true;
-        let area = row.area();
-        self.header = Some(area.y + area.height + PADDING);
-        self.under_header = true;
-        self.spaced = false;
+        self.under_header = !self.items.is_empty();
     }
 
-    fn leave_header(&mut self) {
-        if std::mem::take(&mut self.under_header) {
-            self.bottom += PADDING + theme::PANEL_PADDING;
+    /// Returns whether the header's line was due.
+    fn leave_header(&mut self) -> bool {
+        let due = std::mem::take(&mut self.under_header);
+        if due {
+            self.line();
         }
+        due
     }
 
-    pub fn divide(&mut self) {
-        self.leave_header();
+    fn line(&mut self) {
         self.dividers.push(self.bottom + SPLIT / 2);
         self.bottom += SPLIT;
         self.spaced = false;
+    }
+
+    pub fn divide(&mut self) {
+        // The header's line also serves as this one.
+        if !self.leave_header() {
+            self.line();
+        }
     }
 
     pub fn push(&mut self, content: Element, height: u32, action: A) -> &mut Button {
@@ -196,7 +197,6 @@ impl<A: Default> Sheet<A> {
             item.set_y(item.area().y + top);
         }
         let mut content = Popup::placed(self.items, (WIDTH, HEIGHT));
-        content.header = self.header;
         content.dividers = self.dividers.iter().map(|y| y + top).collect();
         content.field = self.field.map(|(mut field, y)| {
             field.set_y(y + top);
