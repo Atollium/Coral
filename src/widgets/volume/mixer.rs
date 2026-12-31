@@ -26,7 +26,7 @@ use crate::{
     },
 };
 
-const WIDTH: u32 = 300;
+const WIDTH: u32 = 320;
 /// Around the panel's contents.
 const MARGIN: u32 = theme::SPACE_S;
 /// A name above its slider, beside the mute button.
@@ -812,7 +812,8 @@ fn draw_row(
     row.slider.paint(canvas, theme, assets, scale, now);
     let mut room = WIDTH - MARGIN - BODY - 2 * INSET;
     if let Some(more) = row.more.as_ref().filter(|_| row.pickable) {
-        room = room.saturating_sub(TITLE);
+        // The extra space keeps a long name off the dots.
+        room = room.saturating_sub(TITLE + theme::SPACE_S);
         more.paint(canvas, theme, assets, scale, now);
     }
     let name = assets.text.truncate(&row.name, room);
