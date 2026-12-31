@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::{ops::Range, time::Instant};
 
 use resvg::tiny_skia::PixmapMut;
 use smithay_client_toolkit::{
@@ -18,12 +18,14 @@ use super::{title, LASTS, TITLE};
 use crate::{
     app::Coral,
     ui::{
+        border,
         button::{Button, Drain},
+        fill_rounded,
         icon::Icon,
         layout::{label, Element},
         motion::{self, Tween},
-        popup::Popup,
-        sheet::{INNER, MARGIN, SPLIT, WIDTH},
+        popup::{fade_and_slide, Popup, SLIDE},
+        sheet::{INNER, MARGIN, WIDTH},
         state::{Input, Rect},
         text::Text,
         theme,
@@ -40,11 +42,17 @@ enum Toasted {
     Invoke(u32, String),
 }
 
+struct Card {
+    id: u32,
+    area: Rect,
+    items: Range<usize>,
+}
+
 pub struct Toast {
     layer: LayerSurface,
     content: Popup,
     actions: Vec<Toasted>,
-    cards: Vec<(u32, Rect)>,
+    cards: Vec<Card>,
     appear: Tween,
     scale: i32,
     configured: bool,
@@ -52,14 +60,14 @@ pub struct Toast {
     leaving: bool,
 }
 
-type Built = (Popup, Vec<Toasted>, Vec<(u32, Rect)>);
+type Built = (Popup, Vec<Toasted>, Vec<Card>);
 
-fn under(cards: &[(u32, Rect)], at: Option<(f64, f64)>) -> Option<u32> {
+fn under(cards: &[Card], at: Option<(f64, f64)>) -> Option<u32> {
     let (x, y) = at?;
     cards
         .iter()
-        .find(|(_, area)| area.contains(x, y))
-        .map(|&(id, _)| id)
+        .find(|card| card.area.contains(x, y))
+        .map(|card| card.id)
 }
 
 fn wrap(text: &mut Text, body: &str) -> Vec<String> {
@@ -79,12 +87,16 @@ fn wrap(text: &mut Text, body: &str) -> Vec<String> {
     lines
 }
 
-fn card_area(start: u32, end: u32) -> Rect {
-    Rect {
-        x: MARGIN,
-        y: start,
-        width: INNER,
-        height: end - start,
+fn boxed(id: u32, start: u32, end: u32, items: Range<usize>) -> Card {
+    Card {
+        id,
+        area: Rect {
+            x: 0,
+            y: start - MARGIN,
+            width: WIDTH,
+            height: end - start + 2 * MARGIN,
+        },
+        items,
     }
 }
 
@@ -97,16 +109,14 @@ impl Coral {
         let text = &mut self.assets.text;
         let mut items = Vec::new();
         let mut actions = Vec::new();
-        let mut dividers = Vec::new();
         let mut cards = Vec::new();
         let mut y = MARGIN;
         for entry in widget.shown.iter().filter_map(|&id| widget.entry(id)) {
             if !items.is_empty() {
-                dividers.push(y + SPLIT / 2);
-                y += SPLIT;
+                y += 2 * MARGIN + theme::SCREEN_GAP;
             }
             let note = &entry.note;
-            let start = y;
+            let (start, first) = (y, items.len());
             let mut lines = vec![label(&text.truncate(title(note), TITLE))];
             lines.extend(wrap(text, &note.body).into_iter().map(Element::Caption));
             let content = Element::Row(vec![
@@ -149,7 +159,7 @@ impl Coral {
                 .take(CHOICES)
                 .collect();
             if choices.is_empty() {
-                cards.push((note.id, card_area(start, y)));
+                cards.push(boxed(note.id, start, y, first..items.len()));
                 continue;
             }
             y += theme::SPACE_XS;
@@ -171,7 +181,7 @@ impl Coral {
                 actions.push(Toasted::Invoke(note.id, key.clone()));
             }
             y += theme::CONTROL;
-            cards.push((note.id, card_area(start, y)));
+            cards.push(boxed(note.id, start, y, first..items.len()));
         }
         let used = y + MARGIN;
         let top = if self.edge == Anchor::TOP {
@@ -182,17 +192,10 @@ impl Coral {
         for item in &mut items {
             item.set_y(item.area().y + top);
         }
-        for (_, area) in &mut cards {
-            area.y += top;
+        for card in &mut cards {
+            card.area.y += top;
         }
-        let mut content = Popup::placed(items, (WIDTH, HEIGHT));
-        content.dividers = dividers.iter().map(|y| y + top).collect();
-        content.visible = Some(Rect {
-            x: 0,
-            y: top,
-            width: WIDTH,
-            height: used,
-        });
+        let content = Popup::placed(items, (WIDTH, HEIGHT));
         Some((content, actions, cards))
     }
 
@@ -243,7 +246,6 @@ impl Coral {
                 item.arrive(now);
             }
         }
-        content.turn_from(&toast.content, 0.0, now);
         let pointer = toast.content.pointer;
         if let Some((x, y)) = pointer {
             content.handle(Input::At(x, y));
@@ -288,14 +290,16 @@ impl Coral {
             return;
         }
         let surface = toast.layer.wl_surface();
-        if let Some(panel) = toast.content.visible.filter(|_| !toast.leaving) {
+        if !toast.leaving {
             if let Ok(region) = Region::new(&self.compositor) {
-                region.add(
-                    panel.x as i32,
-                    panel.y as i32,
-                    panel.width as i32,
-                    panel.height as i32,
-                );
+                for Card { area, .. } in &toast.cards {
+                    region.add(
+                        area.x as i32,
+                        area.y as i32,
+                        area.width as i32,
+                        area.height as i32,
+                    );
+                }
                 surface.set_input_region(Some(region.wl_region()));
             }
         }
@@ -325,15 +329,26 @@ impl Coral {
             }
         }
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
-            toast.content.paint(
-                &mut pixmap,
-                &self.theme,
-                &mut self.assets,
-                toast.scale as u32,
-                now,
-                toast.appear.value(now),
-                toward,
-            );
+            let scale = toast.scale as u32;
+            for card in toast.cards.iter().rev() {
+                let items = &toast.content.items[card.items.clone()];
+                let y = items[0].shown_y(now).round() as u32;
+                let area = Rect {
+                    y: y.saturating_sub(MARGIN),
+                    ..card.area
+                };
+                let radius = theme::RADIUS_PANEL;
+                fill_rounded(&mut pixmap, area, radius, self.theme.surface, scale);
+                for item in items {
+                    item.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+                }
+                border(&mut pixmap, area, radius, self.theme.border, scale);
+            }
+            let appear = toast.appear.value(now);
+            if appear < 1.0 {
+                let offset = toward * SLIDE * (1.0 - appear) * scale as f32;
+                fade_and_slide(&mut pixmap, appear, offset);
+            }
         }
         let moving = draining || toast.appear.animating(now) || toast.content.animating(now);
         if !toast.frame_pending && moving {
