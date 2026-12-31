@@ -90,6 +90,8 @@ pub struct State {
     pub row: bool,
     /// Sits on a panel and not on the bar, so fades start from its color.
     pub on_surface: bool,
+    /// Sits on a panel's header.
+    pub on_header: bool,
     /// Has the keyboard. Drawn as a ring on top of any state.
     pub focused: bool,
     pub disabled: bool,
@@ -188,7 +190,9 @@ impl State {
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);
         // Fades run between solid colors, starting from what is behind.
-        let base = if self.on_surface {
+        let base = if self.on_header {
+            theme.header
+        } else if self.on_surface {
             theme.surface
         } else {
             theme.bg

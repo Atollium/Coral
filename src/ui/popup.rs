@@ -67,6 +67,8 @@ pub struct Popup {
     pub field: Option<TextInput>,
     /// The top of a dividing line.
     pub dividers: Vec<u32>,
+    /// How far down from the top the header reaches.
+    pub header: Option<u32>,
     pub pointer: Option<(f64, f64)>,
     turn: Option<Turn>,
 }
@@ -102,6 +104,7 @@ impl Popup {
             visible: None,
             field: None,
             dividers: Vec::new(),
+            header: None,
             pointer: None,
             turn: None,
         }
@@ -256,6 +259,19 @@ impl Popup {
             panel.height = drawn;
         }
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
+        if let Some(header) = self.header {
+            let mut band = Rect {
+                height: header.min(panel.height),
+                ..panel
+            };
+            fill_rounded(canvas, band, RADIUS, theme.header, scale);
+            // Only the top corners are round.
+            if band.height < panel.height {
+                band.y += RADIUS;
+                band.height = band.height.saturating_sub(RADIUS);
+                fill_rounded(canvas, band, 0, theme.header, scale);
+            }
+        }
         if self.panel.is_none() {
             match turn {
                 None => self.paint_parts(canvas, theme, assets, panel, 0, scale, now),

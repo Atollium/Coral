@@ -39,6 +39,9 @@ pub struct Sheet<A> {
     actions: Vec<A>,
     bottom: u32,
     dividers: Vec<u32>,
+    header: Option<u32>,
+    /// The space under the header is due before what comes next.
+    under_header: bool,
     field: Option<(TextInput, u32)>,
     /// Space is due before the next control.
     spaced: bool,
@@ -57,6 +60,8 @@ impl<A: Default> Sheet<A> {
             actions: Vec::new(),
             bottom: PADDING,
             dividers: Vec::new(),
+            header: None,
+            under_header: false,
             field: None,
             spaced: false,
         }
@@ -66,13 +71,33 @@ impl<A: Default> Sheet<A> {
         self.items.is_empty()
     }
 
+    /// Makes the first row the page's header, on its own lighter band.
+    pub fn head(&mut self) {
+        let Some(row) = self.items.first_mut() else {
+            return;
+        };
+        row.state.on_header = true;
+        let area = row.area();
+        self.header = Some(area.y + area.height + PADDING);
+        self.under_header = true;
+        self.spaced = false;
+    }
+
+    fn leave_header(&mut self) {
+        if std::mem::take(&mut self.under_header) {
+            self.bottom += PADDING + theme::PANEL_PADDING;
+        }
+    }
+
     pub fn divide(&mut self) {
+        self.leave_header();
         self.dividers.push(self.bottom + SPLIT / 2);
         self.bottom += SPLIT;
         self.spaced = false;
     }
 
     pub fn push(&mut self, content: Element, height: u32, action: A) -> &mut Button {
+        self.leave_header();
         if self.spaced {
             self.bottom += theme::ROW_GAP;
         }
@@ -138,6 +163,7 @@ impl<A: Default> Sheet<A> {
         let name = text.truncate(name, NAME);
         let title = Element::Row(vec![Element::SmallIcon(Icon::Back), label(&name)]);
         self.push(title, theme::CONTROL, action);
+        self.head();
     }
 
     /// A line that only informs.
@@ -149,6 +175,7 @@ impl<A: Default> Sheet<A> {
     }
 
     pub fn field(&mut self, placeholder: &'static str, symbol: Icon, masked: bool) {
+        self.leave_header();
         self.bottom += theme::ROW_GAP;
         let mut field = TextInput::new(MARGIN, 0, INNER, placeholder, Some(symbol));
         field.masked = masked;
@@ -169,6 +196,7 @@ impl<A: Default> Sheet<A> {
             item.set_y(item.area().y + top);
         }
         let mut content = Popup::placed(self.items, (WIDTH, HEIGHT));
+        content.header = self.header;
         content.dividers = self.dividers.iter().map(|y| y + top).collect();
         content.field = self.field.map(|(mut field, y)| {
             field.set_y(y + top);

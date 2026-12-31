@@ -349,8 +349,8 @@ impl Coral {
                 let row = sheet.push(label("Bluetooth"), theme::CONTROL, Action::ToggleBluetooth);
                 row.switch = Some(Fade::at(adapter.powered));
                 row.state.disabled = adapter.blocked;
+                sheet.head();
                 if adapter.blocked {
-                    sheet.divide();
                     sheet.notice(text, "Blocked, as by airplane mode", theme::CONTROL);
                 } else if widget.status.refused {
                     sheet.notice(text, "Could not switch Bluetooth", theme::CONTROL_S);
@@ -363,7 +363,6 @@ impl Coral {
                     }
                 }
                 if adapter.powered {
-                    sheet.divide();
                     let devices = widget.status.devices.iter();
                     for device in devices.skip(widget.scroll.first).take(LISTED) {
                         let name = text.truncate(&device.name, NAME);

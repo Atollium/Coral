@@ -394,6 +394,7 @@ impl Coral {
             let row = sheet.push(label("Wi-Fi"), theme::CONTROL, Action::ToggleWifi);
             row.switch = Some(Fade::at(wifi.enabled));
             row.state.disabled = wifi.blocked;
+            sheet.head();
         }
         let wired = match &status.connection {
             Network::Connected {
@@ -403,10 +404,6 @@ impl Coral {
             } => Some((name, *internet)),
             _ => None,
         };
-        let below = |wifi: &network::Wifi| wired.is_some() || wifi.enabled || wifi.blocked;
-        if status.wifi.as_ref().is_some_and(below) {
-            sheet.divide();
-        }
         if let Some((name, internet)) = wired {
             let name = self.assets.text.truncate(name, NAME);
             let row = sheet.entry(Icon::Wired, name, Some(reach(internet)), Action::WiredRow);
