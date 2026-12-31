@@ -1,7 +1,7 @@
 use std::{
     cmp::Reverse,
     collections::HashMap,
-    iter,
+    fs, iter,
     sync::mpsc::{self, Receiver, Sender},
     thread,
 };
@@ -20,6 +20,8 @@ const SETTINGS: &str = "/org/freedesktop/NetworkManager/Settings";
 const WIRELESS: &str = "802-11-wireless";
 const WIFI_DEVICE: u32 = 2;
 const PRIVACY: u32 = 1;
+const ENTERPRISE: u32 = 0x200;
+const SAE: u32 = 0x400;
 const PORTAL: u32 = 2;
 const LIMITED: u32 = 3;
 const SIGNAL_BAND: u8 = 34;
@@ -28,6 +30,14 @@ const SIGNAL_BAND: u8 = 34;
 pub struct Status {
     pub connection: Network,
     pub wifi: Option<Wifi>,
+    pub link: Option<Link>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Link {
+    pub interface: String,
+    pub address: Option<String>,
+    pub router: Option<String>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -36,11 +46,21 @@ pub struct Wifi {
     pub stations: Vec<Station>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Security {
+    Open,
+    Wep,
+    Wpa,
+    Wpa2,
+    Wpa3,
+    Enterprise,
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Station {
     pub ssid: Vec<u8>,
     pub signal: u8,
-    pub secured: bool,
+    pub security: Security,
     pub saved: bool,
     pub current: bool,
 }
@@ -79,6 +99,7 @@ enum Message {
     List(bool),
     Connect(Vec<u8>),
     Wifi(bool),
+    Disconnect,
 }
 
 pub struct Control(Sender<Message>);
@@ -90,6 +111,10 @@ impl Control {
 
     pub fn connect(&self, ssid: Vec<u8>) {
         let _ = self.0.send(Message::Connect(ssid));
+    }
+
+    pub fn disconnect(&self) {
+        let _ = self.0.send(Message::Disconnect);
     }
 
     pub fn set_wifi(&self, enabled: bool) {
@@ -163,6 +188,7 @@ fn serve(
                 }
                 Message::Connect(ssid) => connect(&connection, &ssid),
                 Message::Wifi(enabled) => set_wifi(&connection, enabled),
+                Message::Disconnect => disconnect(&connection),
             };
             if let Err(error) = done {
                 eprintln!("coral: network: {error}");
@@ -246,6 +272,7 @@ fn read(connection: &Connection, listing: bool) -> zbus::Result<Status> {
     Ok(Status {
         connection: current(connection, &manager)?,
         wifi,
+        link: link(connection, &manager),
     })
 }
 
@@ -274,9 +301,7 @@ fn access_points(
             let flags = |name| property::<u32>(&point, name).unwrap_or(0);
             let station = Station {
                 signal: property(&point, "Strength").unwrap_or(0),
-                secured: flags("Flags") & PRIVACY != 0
-                    || flags("WpaFlags") != 0
-                    || flags("RsnFlags") != 0,
+                security: security(flags("Flags"), flags("WpaFlags"), flags("RsnFlags")),
                 saved: saved.contains_key(&ssid),
                 current: active.as_ref() == Some(&path),
                 ssid,
@@ -284,6 +309,53 @@ fn access_points(
             Some(AccessPoint { path, station })
         })
         .collect())
+}
+
+fn security(flags: u32, wpa: u32, rsn: u32) -> Security {
+    if (wpa | rsn) & ENTERPRISE != 0 {
+        Security::Enterprise
+    } else if rsn & SAE != 0 {
+        Security::Wpa3
+    } else if rsn != 0 {
+        Security::Wpa2
+    } else if wpa != 0 {
+        Security::Wpa
+    } else if flags & PRIVACY != 0 {
+        Security::Wep
+    } else {
+        Security::Open
+    }
+}
+
+fn link(connection: &Connection, manager: &Properties) -> Option<Link> {
+    let primary = object(manager, "PrimaryConnection")?;
+    let active = properties(connection, primary.as_str(), ".Connection.Active").ok()?;
+    let device = property::<Vec<OwnedObjectPath>>(&active, "Devices")?
+        .into_iter()
+        .next()?;
+    let device = properties(connection, device.as_str(), ".Device").ok()?;
+    let config = object(&active, "Ip4Config")
+        .and_then(|path| properties(connection, path.as_str(), ".IP4Config").ok())
+        .unwrap_or_default();
+    Some(Link {
+        interface: property(&device, "Interface")?,
+        address: address(&config),
+        router: property::<String>(&config, "Gateway").filter(|router| !router.is_empty()),
+    })
+}
+
+fn address(config: &Properties) -> Option<String> {
+    property::<Vec<HashMap<String, OwnedValue>>>(config, "AddressData")?
+        .iter()
+        .find_map(|entry| property(entry, "address"))
+}
+
+pub fn traffic(interface: &str) -> Option<(u64, u64)> {
+    let count = |name: &str| {
+        let path = format!("/sys/class/net/{interface}/statistics/{name}");
+        fs::read_to_string(path).ok()?.trim().parse::<u64>().ok()
+    };
+    Some((count("rx_bytes")?, count("tx_bytes")?))
 }
 
 fn stations(connection: &Connection, device: &OwnedObjectPath) -> zbus::Result<Vec<Station>> {
@@ -404,6 +476,17 @@ fn set_wifi(connection: &Connection, enabled: bool) -> zbus::Result<()> {
         Some("org.freedesktop.DBus.Properties"),
         "Set",
         &(SERVICE, "WirelessEnabled", Value::from(enabled)),
+    )?;
+    Ok(())
+}
+
+fn disconnect(connection: &Connection) -> zbus::Result<()> {
+    connection.call_method(
+        Some(SERVICE),
+        device(connection)?.as_str(),
+        Some("org.freedesktop.NetworkManager.Device"),
+        "Disconnect",
+        &(),
     )?;
     Ok(())
 }

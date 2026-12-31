@@ -98,11 +98,12 @@ The reduced motion option turns all of these off. No frames are requested when n
 Uses NetworkManager over the system D-Bus. It is finished when everything below works.
 
 - **Icon:** right of volume. Wi-Fi strength, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
-- **Tooltip:** the connection's name, and what is wrong with it.
+- **Tooltip:** the connection's name, what is wrong with it, and the download and upload speed, sampled once a second only while it is open.
 - **Click:** a popup with a Wi-Fi toggle and the networks in range, strongest first, the current one marked.
 - **Connecting:** a click connects to a saved or open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
+- **Details:** three dots on the current and saved networks show signal, security and addresses, with Connect or Disconnect.
 - **Right-click:** turns Wi-Fi on or off.
-- **Keyboard:** arrows move, Enter connects, Escape closes.
+- **Keyboard:** arrows move, Enter connects, Escape goes back, then closes.
 - **Not in version 1:** VPN, static addresses, hidden and enterprise networks.
 
 ## Interactions

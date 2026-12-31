@@ -48,6 +48,7 @@ pub struct Button {
     pub presence: f32,
     /// Content starts at the left edge, as in a menu.
     pub left: bool,
+    pub inset: u32,
     pub trailing: Option<Icon>,
     /// The line at the left of a selected tab, or a row chosen with the keyboard.
     pub cursor: Fade,
@@ -84,6 +85,7 @@ impl Button {
             zoom: Tween::new(1.0),
             presence: 1.0,
             left: false,
+            inset: PADDING,
             trailing: None,
             cursor: Fade::default(),
             danger: Fade::default(),
@@ -190,7 +192,7 @@ impl Button {
             opacity: self.presence,
         };
         let x = if self.left {
-            area.x + PADDING
+            area.x + self.inset
         } else {
             area.x + area.width.saturating_sub(width) / 2
         };

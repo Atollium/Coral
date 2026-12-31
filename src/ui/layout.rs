@@ -4,7 +4,7 @@ use std::{path::PathBuf, rc::Rc};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{icon::Icon, text::Text, theme, Assets};
+use super::{button, icon::Icon, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
 const LINE_GAP: u32 = 0;
@@ -16,6 +16,7 @@ pub const THUMBNAIL: (u32, u32) = (200, 120);
 #[derive(Clone)]
 pub enum Element {
     Icon(Icon),
+    Leading(Icon),
     /// An icon beside text.
     SmallIcon(Icon),
     /// A small mark that only informs.
@@ -79,6 +80,7 @@ impl Element {
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
             Element::Icon(_) => (theme::ICON, theme::ICON),
+            Element::Leading(_) => (button::TILE + theme::SPACE_XS, theme::ICON),
             Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
             Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
             Element::Image(_, size) => (*size, *size),
@@ -130,6 +132,10 @@ impl Element {
     ) {
         let (width, height) = self.size(&mut assets.text);
         match self {
+            Element::Leading(name) => {
+                let left = x + (button::TILE - theme::ICON) / 2;
+                Element::Icon(*name).paint(canvas, assets, style, left, y);
+            }
             Element::Icon(name) | Element::SmallIcon(name) | Element::Badge(name) => {
                 for (filled, opacity) in [(false, 1.0 - style.fill), (true, style.fill)] {
                     if opacity <= 0.0 {

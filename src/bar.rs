@@ -138,12 +138,14 @@ impl Coral {
     /// Places the widgets left of the clock and returns where they start.
     fn widgets_x(&mut self, index: usize) -> u32 {
         let mut left = self.clock_x(index);
+        let mut gap = CLOCK_GAP;
         if let Some(network) = &mut self.bars[index].network {
             left = left.saturating_sub(CLOCK_GAP + network.area().width);
             network.set_x(left);
+            gap = button::SPACING;
         }
         if let Some(volume) = &mut self.bars[index].volume {
-            left = left.saturating_sub(CLOCK_GAP + volume.area().width);
+            left = left.saturating_sub(gap + volume.area().width);
             volume.set_x(left);
         }
         left
@@ -162,7 +164,7 @@ impl Coral {
     pub fn update_taskbar(&mut self, index: usize) -> bool {
         let apps = self.windows.apps();
         let entries = self.order.entries(&apps);
-        let right = self.widgets_x(index).saturating_sub(CLOCK_GAP);
+        let right = self.widgets_x(index).saturating_sub(button::SPACING);
         let bar = &mut self.bars[index];
         let launcher = bar.launcher.area();
         let changed = bar.taskbar.update(

@@ -383,6 +383,8 @@ impl Coral {
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
             (Action::ToggleWifi, _) => self.toggle_wifi(),
             (Action::Connect(ssid), _) => self.connect_network(ssid),
+            (Action::Disconnect, _) => self.disconnect_network(),
+            (Action::Show(page), _) => self.show_network_page(qh, page),
             (Action::Focus(window), _) => {
                 self.leave_keys(qh);
                 self.close_popup(qh);
@@ -658,7 +660,9 @@ impl Coral {
                 let response = open.content.key(key);
                 let chosen = response.chosen.map(|i| open.actions[i].clone());
                 if response.close {
-                    self.close_popup(qh);
+                    if !self.network_back(qh) {
+                        self.close_popup(qh);
+                    }
                 } else if let Some(action) = chosen {
                     let button = if key == Key::Menu {
                         BTN_RIGHT

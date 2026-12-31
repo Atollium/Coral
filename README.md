@@ -47,9 +47,10 @@ playing may stay on the old output.
 ## Network
 
 The icon right of the speaker shows the connection, in red when it has no
-internet. Rest on it to see the name, right-click it to turn Wi-Fi on or off,
-and click it for the networks in range, up to seven. Click a saved or open one
-to connect. New networks with a password cannot be joined yet. It needs
+internet. Rest on it to see the name and the current speeds, right-click it to turn Wi-Fi on or off,
+and click it for the networks in range, up to five. Click a saved or open one
+to connect. The three dots show a network's details and let you disconnect.
+New networks with a password cannot be joined yet. It needs
 NetworkManager, and is hidden without it.
 
 ## Launcher

@@ -24,6 +24,7 @@ const CARD_WIDTH: u32 = 216;
 const CARD_HEIGHT: u32 = 156;
 /// Room for an app's or window's name beside its icon.
 const NAME: u32 = 128;
+const TIP: u32 = 400;
 const CLOSE: u32 = theme::CONTROL_S;
 
 #[derive(Clone, PartialEq)]
@@ -69,6 +70,8 @@ pub enum Action {
     Nothing,
     ToggleWifi,
     Connect(Vec<u8>),
+    Disconnect,
+    Show(crate::widgets::network::Page),
     Launch(String),
     /// Pins the app, or unpins it.
     Pin(String, bool),
@@ -215,7 +218,16 @@ impl Coral {
     /// is open lists what it can turn into, which makes its surface wide
     /// enough for the panel to glide between them.
     fn tooltip(&mut self, name: &str, can_become: impl IntoIterator<Item = String>) -> Built {
-        let name = self.assets.text.truncate(name, NAME);
+        self.tooltip_within(name, NAME, can_become)
+    }
+
+    fn tooltip_within(
+        &mut self,
+        name: &str,
+        limit: u32,
+        can_become: impl IntoIterator<Item = String>,
+    ) -> Built {
+        let name = self.assets.text.truncate(name, limit);
         let mut widest = self.assets.text.measure(&name, theme::TEXT).0;
         for text in can_become {
             widest = widest.max(self.assets.text.measure(&text, theme::TEXT).0);
@@ -259,8 +271,8 @@ impl Coral {
                 passive: false,
             }),
             Kind::Tooltip(Tool::Network) => {
-                let text = crate::widgets::network::text(&self.network.as_ref()?.status.connection);
-                Some(self.tooltip(&text, []))
+                let (text, widest) = self.network_tip()?;
+                Some(self.tooltip_within(&text, TIP, [widest]))
             }
             Kind::Tooltip(Tool::Volume) => {
                 let output = self.volume.as_ref()?.sound.output?;

@@ -226,6 +226,7 @@ impl Coral {
             .filter(|_| kind == Kind::Mixer)
             .map(|v| Mixer::new(&v.sound, top));
         let kind_is_network = kind == Kind::Network;
+        let kind_is_tip = kind == Kind::Tooltip(Tool::Network);
         let open = OpenPopup {
             mixer,
             surface,
@@ -245,6 +246,9 @@ impl Coral {
         self.popup = Some(open);
         if kind_is_network {
             self.list_networks(true);
+        }
+        if kind_is_tip {
+            self.watch_traffic(qh);
         }
         // The bar holds the keyboard only while it is needed.
         self.update_keyboard(index);
