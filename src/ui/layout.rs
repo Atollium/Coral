@@ -34,12 +34,21 @@ pub enum Element {
 
 /// Text whose lines sit side by side, with a rule between them.
 pub fn parted(text: &str) -> Element {
+    lines(text, label)
+}
+
+/// As `parted`, in the small secondary text.
+pub fn parted_caption(text: &str) -> Element {
+    lines(text, |part| Element::Caption(part.into()))
+}
+
+fn lines(text: &str, line: fn(&str) -> Element) -> Element {
     let mut parts = Vec::new();
     for (i, part) in text.split('\n').enumerate() {
         if i > 0 {
             parts.push(Element::Rule);
         }
-        parts.push(label(part));
+        parts.push(line(part));
     }
     Element::Row(parts)
 }

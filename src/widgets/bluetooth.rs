@@ -1,13 +1,19 @@
 //! The Bluetooth button and its popup.
 
-use std::cmp::Ordering;
+use std::{
+    cmp::Ordering,
+    path::{Path, PathBuf},
+};
 
 use smithay_client_toolkit::{reexports::client::QueueHandle, shell::wlr_layer::Anchor};
 
 use crate::{
     app::Coral,
     popup::{Action, Kind, Tool},
-    services::bluetooth::{self, Ask, Control, Device, Doing, Failure, Status},
+    services::{
+        bluetooth::{self, Ask, Control, Device, Doing, Failure, Stage, Status},
+        obex,
+    },
     ui::{
         button,
         button::Button,
@@ -32,6 +38,10 @@ pub enum Page {
     Details(String),
     /// Asks before forgetting it.
     Forget(String),
+    /// Types a new name for it.
+    Rename(String),
+    /// Picks a file in this folder to send to it.
+    Browse(String, PathBuf),
     /// Waits for a code to be confirmed or typed.
     Pairing(String),
 }
@@ -41,7 +51,7 @@ impl Page {
     fn depth(&self) -> u8 {
         match self {
             Page::Devices => 0,
-            Page::Forget(_) => 2,
+            Page::Forget(_) | Page::Rename(_) | Page::Browse(..) => 2,
             _ => 1,
         }
     }
@@ -54,6 +64,8 @@ pub struct Widget {
     /// The page the popup's content was last built for.
     shown: Page,
     scroll: Scroll,
+    /// How many rows the scrolled list has.
+    rows: usize,
 }
 
 impl Widget {
@@ -64,6 +76,7 @@ impl Widget {
             page: Page::Devices,
             shown: Page::Devices,
             scroll: Scroll::default(),
+            rows: 0,
         }
     }
 
@@ -84,22 +97,47 @@ impl Widget {
         if let Some(prompt) = &self.status.prompt {
             self.page = Page::Pairing(prompt.device.clone());
         }
-        let paired = |path: &str| self.device(path).is_some_and(|device| device.paired);
+        let known = |path: &str| {
+            self.device(path)
+                .is_some_and(|device| device.paired || device.connected)
+        };
         let keep = match &self.page {
             Page::Devices => true,
-            Page::Details(path) | Page::Forget(path) => paired(path),
+            Page::Details(path)
+            | Page::Forget(path)
+            | Page::Rename(path)
+            | Page::Browse(path, _) => known(path),
             Page::Pairing(_) => self.status.prompt.is_some(),
         };
         if !keep {
             self.page = Page::Devices;
         }
-        self.scroll.clamp(self.status.devices.len());
     }
 
     /// The prompt has been dealt with, so its page closes without waiting.
     fn answered(&mut self) {
         self.status.prompt = None;
         self.page = Page::Devices;
+    }
+
+    /// How the file for or from this device is doing.
+    fn transfer(&self, path: &str) -> Option<String> {
+        let transfer = self.status.transfer.as_ref()?;
+        if transfer.device != path {
+            return None;
+        }
+        let sending = transfer.sending;
+        Some(match transfer.stage {
+            Stage::Choosing => "Choosing a file…".into(),
+            Stage::Moving(percent) => {
+                let verb = if sending { "Sending" } else { "Receiving" };
+                format!("{verb}\n{percent}%")
+            }
+            Stage::Done if sending => "File sent".into(),
+            Stage::Done => "Saved to Downloads".into(),
+            Stage::Failed if sending => "Could not send".into(),
+            Stage::Failed => "Could not receive".into(),
+        })
     }
 
     /// The line under a device's name.
@@ -110,9 +148,12 @@ impl Widget {
         if let Some(failed) = self.failure(&device.path) {
             return Some(failed.into());
         }
+        if let Some(transfer) = self.transfer(&device.path) {
+            return Some(transfer);
+        }
         if device.connected {
             Some(match device.battery {
-                Some(battery) => format!("Connected · {battery}%"),
+                Some(battery) => format!("Connected\n{battery}%"),
                 None => "Connected".into(),
             })
         } else {
@@ -131,6 +172,7 @@ impl Widget {
             Failure::Pair => "Could not pair",
             Failure::Connect => "Could not connect",
             Failure::Disconnect => "Could not disconnect",
+            Failure::Forget => "Could not forget",
         })
     }
 }
@@ -180,11 +222,26 @@ fn valid(pin: &str, digits: bool) -> bool {
     }
 }
 
+fn scrolls(page: &Page) -> bool {
+    matches!(page, Page::Devices | Page::Browse(..))
+}
+
+/// Where going back from a folder leads.
+fn above(device: &str, folder: &Path) -> Page {
+    match folder.parent().filter(|_| folder != obex::home()) {
+        Some(parent) => Page::Browse(device.into(), parent.into()),
+        None => Page::Details(device.into()),
+    }
+}
+
 /// Whether the item is part of the list of devices.
 fn listed(action: &Action) -> bool {
     matches!(
         action,
-        Action::PairDevice(_) | Action::ConnectDevice(_) | Action::ShowDevices(Page::Details(_))
+        Action::PairDevice(_)
+            | Action::ConnectDevice(_)
+            | Action::SendFile(..)
+            | Action::ShowDevices(Page::Details(_) | Page::Browse(..))
     )
 }
 
@@ -215,6 +272,12 @@ impl Coral {
             return;
         };
         let asked = status.prompt.is_some() && widget.status.prompt != status.prompt;
+        // Without a system file chooser, Coral lists the files itself.
+        let browse = status.browse.clone();
+        if let Some(path) = browse.filter(|_| widget.status.browse != status.browse) {
+            widget.page = Page::Browse(path, obex::home());
+            widget.scroll = Scroll::default();
+        }
         widget.status = status;
         if asked {
             self.keyboard.reset_compose();
@@ -281,6 +344,8 @@ impl Coral {
         let mut sheet: Sheet<Action> = Sheet::new();
         match &widget.page {
             Page::Devices => {
+                widget.rows = widget.status.devices.len();
+                widget.scroll.clamp(widget.rows);
                 let row = sheet.push(label("Bluetooth"), theme::CONTROL, Action::ToggleBluetooth);
                 row.switch = Some(Fade::at(adapter.powered));
                 row.state.disabled = adapter.blocked;
@@ -289,6 +354,13 @@ impl Coral {
                     sheet.notice(text, "Blocked, as by airplane mode", theme::CONTROL);
                 } else if widget.status.refused {
                     sheet.notice(text, "Could not switch Bluetooth", theme::CONTROL_S);
+                }
+                if let Some(name) = widget.status.adapters.get(widget.status.chosen) {
+                    // Only worth a row where there is a choice.
+                    if widget.status.adapters.len() > 1 {
+                        let name = text.truncate(&format!("Adapter: {name}"), NAME);
+                        sheet.push(label(&name), theme::CONTROL, Action::NextAdapter);
+                    }
                 }
                 if adapter.powered {
                     sheet.divide();
@@ -322,18 +394,39 @@ impl Coral {
                 let device = widget.device(path)?;
                 let back = Action::ShowDevices(Page::Devices);
                 sheet.heading(text, &device.name, back);
-                let kind = format!("Type: {}", describe(device.kind));
-                sheet.notice(text, &kind, theme::CONTROL_S);
-                if let Some(battery) = device.battery {
-                    let battery = format!("Battery: {battery}%");
-                    sheet.notice(text, &battery, theme::CONTROL_S);
+                let trust = Action::ToggleTrust(path.clone());
+                let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
+                row.switch = Some(Fade::at(device.trusted));
+                sheet.divide();
+                let state = if device.connected {
+                    "Connected"
+                } else {
+                    "Not connected"
+                };
+                let state = match device.battery {
+                    Some(battery) => format!("{state}\n{battery}%"),
+                    None => state.into(),
+                };
+                // A failure or a transfer takes the place of the state, so
+                // the page fits.
+                let state = widget.transfer(path).unwrap_or(state);
+                let mut facts = vec![
+                    widget.failure(path).map_or(state, String::from),
+                    format!("Type: {}", describe(device.kind)),
+                    format!("Address: {}", device.address),
+                ];
+                if !device.services.is_empty() {
+                    facts.push(format!("Services: {}", device.services.join(", ")));
                 }
-                if let Some(failed) = widget.failure(path) {
-                    sheet.notice(text, failed, theme::CONTROL_S);
+                if let Some(signal) = device.signal {
+                    facts.push(format!("Signal: {signal} dBm"));
+                }
+                for fact in facts {
+                    sheet.notice(text, &fact, theme::CONTROL_S);
                 }
                 sheet.divide();
                 let doing = widget.doing(path);
-                let (symbol, verb, action) = if device.connected {
+                let (mark, verb, action) = if device.connected {
                     let action = Action::DisconnectDevice(path.clone());
                     (Icon::Disconnect, "Disconnect", action)
                 } else {
@@ -341,9 +434,49 @@ impl Coral {
                     (Icon::Connect, "Connect", action)
                 };
                 let verb = doing.map_or(verb, progress);
-                sheet.action(symbol, verb, action).state.disabled = doing.is_some();
+                sheet.action(mark, verb, action).state.disabled = doing.is_some();
+                if device.paired && device.services.contains(&"Files") {
+                    let transfer = widget.status.transfer.as_ref();
+                    let running = transfer.filter(|transfer| transfer.running());
+                    match running {
+                        Some(running) if running.device == *path => {
+                            let stop = Action::StopTransfer;
+                            let row = sheet.action(Icon::Close, "Cancel transfer", stop);
+                            row.state.disabled = running.stage == Stage::Choosing;
+                        }
+                        _ => {
+                            let send = Action::SendFile(path.clone(), None);
+                            let row = sheet.action(Icon::Send, "Send file", send);
+                            row.state.disabled = running.is_some();
+                        }
+                    }
+                }
+                let rename = Action::ShowDevices(Page::Rename(path.clone()));
+                sheet.action(Icon::Rename, "Rename", rename);
                 let forget = Action::ShowDevices(Page::Forget(path.clone()));
                 sheet.action(Icon::Forget, "Forget", forget).danger = Fade::at(true);
+            }
+            Page::Browse(path, folder) => {
+                let name = folder.file_name().unwrap_or("/".as_ref());
+                let back = Action::ShowDevices(above(path, folder));
+                sheet.heading(text, &name.to_string_lossy(), back);
+                let entries = obex::entries(folder);
+                widget.rows = entries.len();
+                widget.scroll.clamp(widget.rows);
+                for entry in entries.iter().skip(widget.scroll.first).take(LISTED) {
+                    let (mark, action) = if entry.folder {
+                        let page = Page::Browse(path.clone(), entry.path.clone());
+                        (Icon::Folder, Action::ShowDevices(page))
+                    } else {
+                        let file = Some(entry.path.clone());
+                        (Icon::File, Action::SendFile(path.clone(), file))
+                    };
+                    let name = text.truncate(&entry.name, NAME);
+                    sheet.entry(mark, name, None, action);
+                }
+                if entries.is_empty() {
+                    sheet.notice(text, "Nothing here", theme::CONTROL);
+                }
             }
             Page::Forget(path) => {
                 let device = widget.device(path)?;
@@ -353,6 +486,14 @@ impl Coral {
                 sheet.notice(text, warning, theme::CONTROL);
                 let action = Action::ForgetDevice(path.clone());
                 sheet.action(Icon::Forget, "Forget device", action).danger = Fade::at(true);
+            }
+            Page::Rename(path) => {
+                let device = widget.device(path)?;
+                let back = Action::ShowDevices(Page::Details(path.clone()));
+                sheet.heading(text, &device.name, back);
+                sheet.field("New name", Icon::Rename, false);
+                let button = sheet.action(Icon::Check, "Save", Action::SubmitName);
+                button.state.disabled = typed.trim().is_empty();
             }
             Page::Pairing(path) => {
                 let name = widget.device(path).map_or("Pairing", |device| &device.name);
@@ -366,6 +507,21 @@ impl Coral {
                         sheet.action(Icon::Connect, "Pair", Action::ConfirmPairing);
                         sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
                     }
+                    Ask::Receive(file) => {
+                        let question = "Receive this file?";
+                        sheet.notice(text, question, theme::CONTROL_S);
+                        sheet.notice(text, file, theme::CONTROL_S);
+                        sheet.divide();
+                        sheet.action(Icon::Check, "Receive", Action::ConfirmPairing);
+                        sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
+                    }
+                    Ask::Allow => {
+                        let question = "Allow this device to pair?";
+                        sheet.notice(text, question, theme::CONTROL_S);
+                        sheet.divide();
+                        sheet.action(Icon::Connect, "Pair", Action::ConfirmPairing);
+                        sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
+                    }
                     Ask::Show(code) => {
                         let request = "Type this on the device, then Enter:";
                         sheet.notice(text, request, theme::CONTROL_S);
@@ -374,7 +530,7 @@ impl Coral {
                         sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
                     }
                     Ask::Pin { digits } => {
-                        sheet.field("PIN", false);
+                        sheet.field("PIN", Icon::Lock, false);
                         let button = sheet.action(Icon::Connect, "Pair", Action::SubmitPin);
                         button.state.disabled = !valid(&typed, *digits);
                     }
@@ -386,6 +542,10 @@ impl Coral {
 
     pub fn show_bluetooth_page(&mut self, qh: &QueueHandle<Self>, page: Page) {
         if let Some(widget) = &mut self.bluetooth {
+            // Each folder starts at its top.
+            if matches!(page, Page::Browse(..)) || matches!(widget.page, Page::Browse(..)) {
+                widget.scroll = Scroll::default();
+            }
             widget.page = page;
         }
         self.refresh_bluetooth_panel(qh);
@@ -403,7 +563,12 @@ impl Coral {
         match page {
             Page::Devices => return false,
             Page::Details(_) => self.show_bluetooth_page(qh, Page::Devices),
-            Page::Forget(path) => self.show_bluetooth_page(qh, Page::Details(path)),
+            Page::Forget(path) | Page::Rename(path) => {
+                self.show_bluetooth_page(qh, Page::Details(path));
+            }
+            Page::Browse(path, folder) => {
+                self.show_bluetooth_page(qh, above(&path, &folder));
+            }
             Page::Pairing(_) => self.cancel_pairing(qh),
         }
         true
@@ -442,14 +607,71 @@ impl Coral {
         }
     }
 
+    /// Enter in the text field, which is a name or a PIN.
+    pub fn submit_bluetooth(&mut self, qh: &QueueHandle<Self>) {
+        match self.bluetooth.as_ref().map(|widget| &widget.page) {
+            Some(Page::Rename(_)) => self.submit_name(qh),
+            _ => self.submit_pin(qh),
+        }
+    }
+
+    pub fn submit_name(&mut self, qh: &QueueHandle<Self>) {
+        let typed = self.field_value(&Kind::Bluetooth).unwrap_or_default();
+        let name = typed.trim().to_string();
+        let Some(widget) = &self.bluetooth else {
+            return;
+        };
+        let Page::Rename(path) = widget.page.clone() else {
+            return;
+        };
+        if name.is_empty() {
+            return;
+        }
+        widget.control.rename(path.clone(), name);
+        self.show_bluetooth_page(qh, Page::Details(path));
+    }
+
+    pub fn toggle_trust(&self, path: String) {
+        let Some(widget) = &self.bluetooth else {
+            return;
+        };
+        if let Some(trusted) = widget.device(&path).map(|device| device.trusted) {
+            widget.control.trust(path, !trusted);
+        }
+    }
+
+    pub fn send_file(&mut self, qh: &QueueHandle<Self>, path: String, file: Option<PathBuf>) {
+        let Some(widget) = &self.bluetooth else {
+            return;
+        };
+        let picked = file.is_some();
+        widget.control.send_file(path.clone(), file);
+        if picked {
+            self.show_bluetooth_page(qh, Page::Details(path));
+        }
+    }
+
+    pub fn stop_transfer(&self) {
+        if let Some(widget) = &self.bluetooth {
+            widget.control.stop_transfer();
+        }
+    }
+
+    pub fn next_adapter(&mut self) {
+        if let Some(widget) = &mut self.bluetooth {
+            widget.scroll = Scroll::default();
+            widget.control.next_adapter();
+        }
+    }
+
     pub fn scroll_devices(&mut self, qh: &QueueHandle<Self>, amount: f64) {
         let Some(widget) = &mut self.bluetooth else {
             return;
         };
-        if widget.page != Page::Devices {
+        if !scrolls(&widget.page) {
             return;
         }
-        if widget.scroll.wheel(amount, widget.status.devices.len()) {
+        if widget.scroll.wheel(amount, widget.rows) {
             self.refresh_bluetooth_panel(qh);
         }
     }
@@ -459,16 +681,22 @@ impl Coral {
         let (Some(open), Some(widget)) = (&self.popup, &mut self.bluetooth) else {
             return;
         };
-        if open.kind != Kind::Bluetooth || widget.page != Page::Devices {
+        if open.kind != Kind::Bluetooth || !scrolls(&widget.page) {
             return;
         }
         let Some(focus) = open.content.focus() else {
             return;
         };
-        let first = open.actions.iter().position(listed);
+        // The top row is a switch or the way back, never part of the list.
+        let first = open
+            .actions
+            .iter()
+            .skip(1)
+            .position(listed)
+            .map(|at| at + 1);
         let last = open.content.items.len().checked_sub(1);
         let ends = (Some(focus) == first, Some(focus) == last);
-        let count = widget.status.devices.len();
+        let count = widget.rows;
         if widget.scroll.key(key, ends, count, |_| true) {
             self.refresh_bluetooth_panel(qh);
         }

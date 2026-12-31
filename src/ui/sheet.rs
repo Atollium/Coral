@@ -3,7 +3,7 @@
 use super::{
     button::{self, Button},
     icon::Icon,
-    layout::{label, Element},
+    layout::{label, parted, parted_caption, Element},
     popup::{Key, Popup, PADDING},
     state::{Fade, Rect},
     text::Text,
@@ -26,9 +26,10 @@ pub const INNER: u32 = WIDTH - 2 * MARGIN;
 /// The room for a row's name.
 pub const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
 const DETAIL: u32 = INNER - 2 * INSET;
-/// The surface keeps this size: a switch, one more row and the list.
+/// The surface keeps this size, which holds the tallest page: a device's
+/// details.
 const HEIGHT: u32 =
-    2 * PADDING + theme::CONTROL + SPLIT + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 1);
+    2 * PADDING + theme::CONTROL + SPLIT + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 3);
 /// Scrolled distance that moves the list by one.
 const NOTCH: f64 = 15.0;
 
@@ -37,7 +38,7 @@ pub struct Sheet<A> {
     items: Vec<Button>,
     actions: Vec<A>,
     bottom: u32,
-    divider: Option<u32>,
+    dividers: Vec<u32>,
     field: Option<(TextInput, u32)>,
     /// Space is due before the next control.
     spaced: bool,
@@ -55,7 +56,7 @@ impl<A: Default> Sheet<A> {
             items: Vec::new(),
             actions: Vec::new(),
             bottom: PADDING,
-            divider: None,
+            dividers: Vec::new(),
             field: None,
             spaced: false,
         }
@@ -66,7 +67,7 @@ impl<A: Default> Sheet<A> {
     }
 
     pub fn divide(&mut self) {
-        self.divider = Some(self.bottom + SPLIT / 2);
+        self.dividers.push(self.bottom + SPLIT / 2);
         self.bottom += SPLIT;
         self.spaced = false;
     }
@@ -101,7 +102,7 @@ impl<A: Default> Sheet<A> {
         action: A,
     ) -> &mut Button {
         let mut lines = vec![label(&name)];
-        lines.extend(detail.map(|detail| Element::Caption(detail.into())));
+        lines.extend(detail.map(parted_caption));
         let content = Element::Row(vec![Element::Leading(symbol), Element::Stack(lines)]);
         let row = self.push(content, theme::ROW, action);
         row.inset = 0;
@@ -143,13 +144,13 @@ impl<A: Default> Sheet<A> {
     pub fn notice(&mut self, text: &mut Text, message: &str, height: u32) {
         let message = text.truncate(message, DETAIL);
         self.spaced = false;
-        let row = self.push(label(&message), height, A::default());
+        let row = self.push(parted(&message), height, A::default());
         row.state.disabled = true;
     }
 
-    pub fn field(&mut self, placeholder: &'static str, masked: bool) {
+    pub fn field(&mut self, placeholder: &'static str, symbol: Icon, masked: bool) {
         self.bottom += theme::ROW_GAP;
-        let mut field = TextInput::new(MARGIN, 0, INNER, placeholder, Some(Icon::Lock));
+        let mut field = TextInput::new(MARGIN, 0, INNER, placeholder, Some(symbol));
         field.masked = masked;
         self.field = Some((field, self.bottom));
         self.bottom += theme::CONTROL_L;
@@ -168,7 +169,7 @@ impl<A: Default> Sheet<A> {
             item.set_y(item.area().y + top);
         }
         let mut content = Popup::placed(self.items, (WIDTH, HEIGHT));
-        content.divider = self.divider.map(|y| y + top);
+        content.dividers = self.dividers.iter().map(|y| y + top).collect();
         content.field = self.field.map(|(mut field, y)| {
             field.set_y(y + top);
             field

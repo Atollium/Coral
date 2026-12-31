@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     iter,
+    path::PathBuf,
     sync::mpsc::{self, Receiver, Sender},
     thread,
 };
@@ -14,6 +15,8 @@ use zbus::{
     zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
     MatchRule,
 };
+
+use super::obex;
 
 const SERVICE: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -31,6 +34,9 @@ const PASSKEY: u32 = 999_999;
 pub struct Status {
     /// Missing without BlueZ or an adapter.
     pub adapter: Option<Adapter>,
+    /// The names of all adapters, and which one is shown.
+    pub adapters: Vec<String>,
+    pub chosen: usize,
     /// Connected ones first, then paired ones, then those nearby.
     pub devices: Vec<Device>,
     /// What pairing is waiting for.
@@ -41,6 +47,32 @@ pub struct Status {
     pub failed: Option<(String, Failure)>,
     /// Turning it on or off did not work.
     pub refused: bool,
+    /// The file being sent or received, or how the last one ended.
+    pub transfer: Option<Transfer>,
+    /// The device to pick a file for, where the system has no file chooser.
+    pub browse: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Transfer {
+    pub device: String,
+    pub sending: bool,
+    pub stage: Stage,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Stage {
+    Choosing,
+    /// Percent moved.
+    Moving(u8),
+    Done,
+    Failed,
+}
+
+impl Transfer {
+    pub fn running(&self) -> bool {
+        matches!(self.stage, Stage::Choosing | Stage::Moving(_))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -60,6 +92,12 @@ pub struct Device {
     pub connected: bool,
     /// Percent, where the device reports it.
     pub battery: Option<u8>,
+    pub address: String,
+    /// It may connect without being asked about.
+    pub trusted: bool,
+    /// Signal strength in dBm, known only while it is being found.
+    pub signal: Option<i16>,
+    pub services: Vec<&'static str>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -88,6 +126,7 @@ pub enum Failure {
     Pair,
     Connect,
     Disconnect,
+    Forget,
 }
 
 #[derive(Clone, PartialEq)]
@@ -98,6 +137,10 @@ pub struct Prompt {
 
 #[derive(Clone, PartialEq)]
 pub enum Ask {
+    /// Whether another device may pair, where there is no code.
+    Allow,
+    /// Whether to take the file of this name.
+    Receive(String),
     /// Whether the device shows the same code.
     Confirm(String),
     /// The code to type on the device.
@@ -118,6 +161,12 @@ enum Message {
     Connect(String),
     Disconnect(String),
     Forget(String),
+    Rename(String, String),
+    Trust(String, bool),
+    NextAdapter,
+    Send(String, Option<PathBuf>),
+    StopTransfer,
+    File(obex::Event),
     Confirm,
     Pin(String),
     Cancel,
@@ -160,7 +209,28 @@ impl Control {
         self.send(Message::Forget(path));
     }
 
-    /// The shown code matches.
+    pub fn rename(&self, path: String, name: String) {
+        self.send(Message::Rename(path, name));
+    }
+
+    pub fn trust(&self, path: String, trusted: bool) {
+        self.send(Message::Trust(path, trusted));
+    }
+
+    pub fn next_adapter(&self) {
+        self.send(Message::NextAdapter);
+    }
+
+    /// Without a file, the system is asked for one.
+    pub fn send_file(&self, path: String, file: Option<PathBuf>) {
+        self.send(Message::Send(path, file));
+    }
+
+    pub fn stop_transfer(&self) {
+        self.send(Message::StopTransfer);
+    }
+
+    /// The shown code matches, or the device may pair.
     pub fn confirm(&self) {
         self.send(Message::Confirm);
     }
@@ -242,8 +312,21 @@ struct Service {
     connection: Connection,
     sender: Sender<Message>,
     listing: bool,
-    /// We asked BlueZ to search, which lasts until we ask it to stop.
-    discovering: bool,
+    /// The adapter we asked to search, which lasts until we ask it to stop.
+    discovering: Option<String>,
+    /// The adapter we made discoverable.
+    visible: Option<String>,
+    /// The adapter picked in the list.
+    chosen: Option<String>,
+    /// The device that started pairing from its side.
+    incoming: Option<String>,
+    transfer: Option<Transfer>,
+    stop: Option<obex::Stop>,
+    /// The answer that an offered file waits for.
+    offer: Option<Sender<bool>>,
+    /// Whether files can be received.
+    hearing: bool,
+    browse: Option<String>,
     busy: Vec<(String, Doing)>,
     failed: Option<(String, Failure)>,
     refused: bool,
@@ -265,7 +348,15 @@ fn serve(
         connection,
         sender: events,
         listing: false,
-        discovering: false,
+        discovering: None,
+        visible: None,
+        chosen: None,
+        incoming: None,
+        transfer: None,
+        stop: None,
+        offer: None,
+        hearing: false,
+        browse: None,
         busy: Vec::new(),
         failed: None,
         refused: false,
@@ -286,11 +377,14 @@ fn serve(
         }
         let (adapter, mut status) = service.read().unwrap_or_default();
         service.search(adapter.as_deref(), status.adapter);
+        service.trust_incoming(&status.devices);
         if status.adapter.is_some() {
             status.prompt.clone_from(&service.prompt);
             status.busy.clone_from(&service.busy);
             status.failed.clone_from(&service.failed);
             status.refused = service.refused;
+            status.transfer.clone_from(&service.transfer);
+            status.browse.clone_from(&service.browse);
         }
         if status != shown {
             shown = status.clone();
@@ -308,17 +402,26 @@ impl Service {
         match message {
             Message::Changed | Message::Lost => {}
             Message::Restarted => {
-                self.discovering = false;
+                self.discovering = None;
+                self.visible = None;
+                self.incoming = None;
                 self.prompt = None;
                 self.call = None;
             }
             Message::List(open) => {
                 self.listing = open;
+                if open && !self.hearing {
+                    self.hearing = true;
+                    obex::receive(self.report());
+                }
                 if !open {
+                    self.browse = None;
+                    self.transfer.take_if(|transfer| !transfer.running());
                     self.failed = None;
                     self.refused = false;
                     // A code can no longer be seen or answered.
                     self.cancel()?;
+                    self.incoming = None;
                 }
             }
             Message::Power(on) => {
@@ -346,20 +449,58 @@ impl Service {
                 self.failed = None;
                 if let Some(adapter) = self.read()?.0 {
                     let device = ObjectPath::try_from(path.as_str())?;
-                    self.connection.call_method(
+                    let done = self.connection.call_method(
                         Some(SERVICE),
                         adapter.as_str(),
                         Some(ADAPTER),
                         "RemoveDevice",
                         &(device,),
-                    )?;
+                    );
+                    if let Err(error) = done {
+                        self.failed = Some((path, Failure::Forget));
+                        return Err(error);
+                    }
                 }
             }
+            Message::Rename(path, name) => {
+                set(&self.connection, &path, DEVICE, "Alias", name.as_str())?;
+            }
+            Message::Trust(path, trusted) => {
+                set(&self.connection, &path, DEVICE, "Trusted", trusted)?;
+            }
+            Message::NextAdapter => {
+                let paths = adapters(&self.objects()?);
+                let current = self.read()?.0;
+                let at = paths.iter().position(|path| Some(path) == current.as_ref());
+                if let Some(at) = at {
+                    self.cancel()?;
+                    self.failed = None;
+                    self.refused = false;
+                    self.chosen = paths.get((at + 1) % paths.len()).cloned();
+                }
+            }
+            Message::Send(path, file) => self.send_file(path, file)?,
+            Message::StopTransfer => {
+                if let Some(stop) = self.stop.take() {
+                    stop.stop();
+                }
+                self.transfer = None;
+            }
+            Message::File(event) => self.file(event)?,
             Message::Confirm => {
-                if matches!(
+                if let Some(answer) = self.offer.take() {
+                    if let Some(prompt) = self.prompt.take() {
+                        self.transfer = Some(Transfer {
+                            device: prompt.device,
+                            sending: false,
+                            stage: Stage::Moving(0),
+                        });
+                        let _ = answer.send(true);
+                    }
+                } else if matches!(
                     self.prompt,
                     Some(Prompt {
-                        ask: Ask::Confirm(_),
+                        ask: Ask::Confirm(_) | Ask::Allow,
                         ..
                     })
                 ) {
@@ -450,6 +591,16 @@ impl Service {
 
     fn cancel(&mut self) -> zbus::Result<()> {
         let Some(path) = self.pairing().map(str::to_string) else {
+            // Turns down what another device asked for.
+            if self.prompt.take().is_some() {
+                self.incoming = None;
+            }
+            // Dropping the answer turns an offered file down.
+            self.offer = None;
+            if let Some(asked) = self.call.take() {
+                self.connection
+                    .reply_error(&asked.header(), REJECTED, &())?;
+            }
             return Ok(());
         };
         self.prompt = None;
@@ -502,18 +653,18 @@ impl Service {
                 let (device, pin): (OwnedObjectPath, String) = body.deserialize()?;
                 (device, Ask::Show(pin), false)
             }
-            // Pairing that needs no code, which the click already allowed.
+            // Pairing that needs no code, which a click here already allowed.
             Some("RequestAuthorization") => {
                 let device: OwnedObjectPath = body.deserialize()?;
-                return if self.pairing() == Some(device.as_str()) {
-                    self.connection.reply(&header, &())
-                } else {
-                    self.connection.reply_error(&header, REJECTED, &())
-                };
+                if self.pairing() == Some(device.as_str()) {
+                    return self.connection.reply(&header, &());
+                }
+                (device, Ask::Allow, true)
             }
             Some("AuthorizeService") => {
                 let (device, _): (OwnedObjectPath, String) = body.deserialize()?;
-                return if self.is_busy(device.as_str()) {
+                let expected = self.incoming.as_deref() == Some(device.as_str());
+                return if expected || self.is_busy(device.as_str()) {
                     self.connection.reply(&header, &())
                 } else {
                     self.connection.reply_error(&header, REJECTED, &())
@@ -522,12 +673,22 @@ impl Service {
             Some("Cancel") => {
                 self.prompt = None;
                 self.call = None;
+                self.incoming = None;
                 return self.connection.reply(&header, &());
             }
             _ => return self.connection.reply(&header, &()),
         };
         if self.pairing() != Some(device.as_str()) {
-            return self.connection.reply_error(&header, REJECTED, &());
+            // Another device may ask only while the list is open to answer it.
+            let free = self.pairing().is_none()
+                && self
+                    .prompt
+                    .as_ref()
+                    .is_none_or(|prompt| prompt.device == device.as_str());
+            if !self.listing || !free {
+                return self.connection.reply_error(&header, REJECTED, &());
+            }
+            self.incoming = Some(device.as_str().into());
         }
         self.prompt = Some(Prompt {
             device: device.as_str().into(),
@@ -542,10 +703,111 @@ impl Service {
         }
     }
 
-    /// The adapter's path, and what there is to show.
-    fn read(&self) -> zbus::Result<(Option<String>, Status)> {
-        let objects: Objects = self
-            .connection
+    fn report(&self) -> impl Fn(obex::Event) + Clone + Send + 'static {
+        let sender = self.sender.clone();
+        move |event| {
+            let _ = sender.send(Message::File(event));
+        }
+    }
+
+    fn send_file(&mut self, path: String, file: Option<PathBuf>) -> zbus::Result<()> {
+        if self.transfer.as_ref().is_some_and(Transfer::running) {
+            return Ok(());
+        }
+        let (Some(adapter), status) = self.read()? else {
+            return Ok(());
+        };
+        let Some(device) = status.devices.iter().find(|device| device.path == path) else {
+            return Ok(());
+        };
+        let source = self
+            .objects()?
+            .iter()
+            .find(|(at, _)| at.as_str() == adapter)
+            .and_then(|(_, interfaces)| property(interfaces.get(ADAPTER)?, "Address"))
+            .unwrap_or_default();
+        self.browse = None;
+        self.transfer = Some(Transfer {
+            device: path,
+            sending: true,
+            stage: Stage::Choosing,
+        });
+        obex::send(source, device.address.clone(), file, self.report());
+        Ok(())
+    }
+
+    fn file(&mut self, event: obex::Event) -> zbus::Result<()> {
+        let running = self.transfer.as_mut().filter(|transfer| transfer.running());
+        match (event, running) {
+            (obex::Event::Started(stop), Some(transfer)) => {
+                transfer.stage = Stage::Moving(0);
+                self.stop = Some(stop);
+            }
+            (obex::Event::Progress(percent), Some(transfer)) => {
+                transfer.stage = Stage::Moving(percent);
+            }
+            (obex::Event::Ended(whole), Some(transfer)) => {
+                transfer.stage = if whole { Stage::Done } else { Stage::Failed };
+                self.stop = None;
+            }
+            (obex::Event::Dropped, Some(_)) => self.transfer = None,
+            (obex::Event::NoChooser, Some(transfer)) => {
+                if self.listing {
+                    self.browse = Some(transfer.device.clone());
+                    self.transfer = None;
+                } else {
+                    transfer.stage = Stage::Failed;
+                }
+            }
+            (
+                obex::Event::Offer {
+                    address,
+                    name,
+                    answer,
+                },
+                None,
+            ) => {
+                // Only paired devices, one question at a time, and only while
+                // the list is open to answer it.
+                if !self.listing || self.prompt.is_some() || self.pairing().is_some() {
+                    return Ok(());
+                }
+                let devices = self.read()?.1.devices;
+                let from = devices
+                    .into_iter()
+                    .find(|device| device.paired && device.address == address);
+                if let Some(device) = from {
+                    self.prompt = Some(Prompt {
+                        device: device.path,
+                        ask: Ask::Receive(name),
+                    });
+                    self.offer = Some(answer);
+                }
+            }
+            (obex::Event::Deaf, _) => self.hearing = false,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Trusts a device that paired from its side, so that it can reconnect.
+    fn trust_incoming(&mut self, devices: &[Device]) {
+        // Its question is still open.
+        if self.call.is_some() {
+            return;
+        }
+        let paired = |path: &mut String| devices.iter().any(|d| d.paired && d.path == *path);
+        let Some(path) = self.incoming.take_if(paired) else {
+            return;
+        };
+        self.prompt = None;
+        if let Err(error) = set(&self.connection, &path, DEVICE, "Trusted", true) {
+            eprintln!("coral: bluetooth: {error}");
+        }
+    }
+
+    fn objects(&self) -> zbus::Result<Objects> {
+        self.connection
             .call_method(
                 Some(SERVICE),
                 "/",
@@ -554,14 +816,28 @@ impl Service {
                 &(),
             )?
             .body()
-            .deserialize()?;
+            .deserialize()
+    }
+
+    /// The shown adapter's path, and what there is to show.
+    fn read(&self) -> zbus::Result<(Option<String>, Status)> {
+        let objects = self.objects()?;
         let mut status = Status::default();
-        // The first adapter, on the rare machine with several.
-        let adapter = objects
+        let paths = adapters(&objects);
+        status.chosen = paths
             .iter()
-            .filter_map(|(path, interfaces)| Some((path.as_str(), interfaces.get(ADAPTER)?)))
-            .min_by_key(|(path, _)| *path);
-        let Some((adapter, properties)) = adapter else {
+            .position(|path| Some(path) == self.chosen.as_ref())
+            .unwrap_or(0);
+        let found = |path: &String| {
+            let (path, interfaces) = objects.iter().find(|(at, _)| at.as_str() == path)?;
+            Some((path.as_str(), interfaces.get(ADAPTER)?))
+        };
+        status.adapters = paths
+            .iter()
+            .filter_map(found)
+            .map(|(_, properties)| property(properties, "Alias").unwrap_or_default())
+            .collect();
+        let Some((adapter, properties)) = paths.get(status.chosen).and_then(found) else {
             return Ok((None, status));
         };
         status.adapter = Some(Adapter {
@@ -595,6 +871,12 @@ impl Service {
                     paired,
                     connected,
                     battery: battery.filter(|_| connected),
+                    address: property(device, "Address").unwrap_or_default(),
+                    trusted: flag("Trusted"),
+                    signal: property(device, "RSSI"),
+                    services: services(
+                        &property::<Vec<String>>(device, "UUIDs").unwrap_or_default(),
+                    ),
                 })
             })
             .collect();
@@ -609,29 +891,60 @@ impl Service {
         Ok((Some(adapter.into()), status))
     }
 
-    /// Searches while the list is open, and pauses while connecting, which a
-    /// search can disturb.
+    /// Searches and can be found while the list is open. Searching pauses
+    /// while connecting, which it can disturb.
     fn search(&mut self, path: Option<&str>, adapter: Option<Adapter>) {
         let powered = adapter.is_some_and(|adapter| adapter.powered);
         // Turning off ends a search by itself.
-        self.discovering &= powered;
+        if !powered && self.discovering.as_deref() == path {
+            self.discovering = None;
+        }
+        let open = path.filter(|_| self.listing && powered);
+        self.show(open);
         let slow = |busy: &(String, Doing)| busy.1 != Doing::Disconnecting;
-        let wanted = self.listing && powered && !self.busy.iter().any(slow);
-        let Some(path) = path.filter(|_| wanted != self.discovering) else {
+        let moving = self.transfer.as_ref().is_some_and(Transfer::running);
+        let wanted = open.filter(|_| !moving && !self.busy.iter().any(slow));
+        if self.discovering.as_deref() == wanted {
             return;
-        };
-        let method = if wanted {
-            "StartDiscovery"
-        } else {
-            "StopDiscovery"
-        };
+        }
+        if let Some(old) = self.discovering.take() {
+            self.discover(&old, "StopDiscovery");
+        }
+        // A start that fails is tried again at the next change.
+        if let Some(new) = wanted.filter(|new| self.discover(new, "StartDiscovery")) {
+            self.discovering = Some(new.into());
+        }
+    }
+
+    /// Returns whether it worked.
+    fn discover(&self, path: &str, method: &str) -> bool {
         let done = self
             .connection
             .call_method(Some(SERVICE), path, Some(ADAPTER), method, &());
-        // A start that fails is tried again at the next change.
-        self.discovering = wanted && done.is_ok();
-        if let Err(error) = done {
+        if let Err(error) = &done {
             eprintln!("coral: bluetooth: {error}");
+        }
+        done.is_ok()
+    }
+
+    /// Lets other devices find and pair with the `wanted` adapter.
+    fn show(&mut self, wanted: Option<&str>) {
+        if self.visible.as_deref() == wanted {
+            return;
+        }
+        if let Some(old) = self.visible.take() {
+            if let Err(error) = set(&self.connection, &old, ADAPTER, "Discoverable", false) {
+                eprintln!("coral: bluetooth: {error}");
+            }
+        }
+        let Some(path) = wanted else {
+            return;
+        };
+        let done = register(&self.connection)
+            .and_then(|()| set(&self.connection, path, ADAPTER, "Discoverable", true));
+        match done {
+            Ok(()) => self.visible = Some(path.into()),
+            Err(error) => eprintln!("coral: bluetooth: {error}"),
         }
     }
 }
@@ -641,6 +954,38 @@ type Objects = HashMap<OwnedObjectPath, HashMap<String, Properties>>;
 
 fn property<T: TryFrom<OwnedValue>>(properties: &Properties, name: &str) -> Option<T> {
     properties.get(name)?.try_clone().ok()?.try_into().ok()
+}
+
+/// The paths of all adapters, in order.
+fn adapters(objects: &Objects) -> Vec<String> {
+    let mut paths: Vec<String> = objects
+        .iter()
+        .filter(|(_, interfaces)| interfaces.contains_key(ADAPTER))
+        .map(|(path, _)| path.as_str().into())
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// What a device offers, from the start of its service numbers.
+fn services(uuids: &[String]) -> Vec<&'static str> {
+    const KNOWN: [(&str, &[&str]); 5] = [
+        ("Audio", &["0000110a", "0000110b"]),
+        ("Calls", &["00001108", "0000111e"]),
+        ("Input", &["00001124", "00001812"]),
+        ("Files", &["00001105", "00001106"]),
+        ("Network", &["00001115", "00001116"]),
+    ];
+    let offers = |starts: &[&str]| {
+        uuids
+            .iter()
+            .any(|uuid| starts.iter().any(|start| uuid.starts_with(start)))
+    };
+    KNOWN
+        .iter()
+        .filter(|(_, starts)| offers(starts))
+        .map(|(name, _)| *name)
+        .collect()
 }
 
 /// BlueZ names a device's icon after its class.
@@ -657,19 +1002,19 @@ fn kind(icon: &str) -> Kind {
     }
 }
 
-fn set(
+fn set<'a>(
     connection: &Connection,
     path: &str,
     interface: &str,
     name: &str,
-    value: bool,
+    value: impl Into<Value<'a>>,
 ) -> zbus::Result<()> {
     connection.call_method(
         Some(SERVICE),
         path,
         Some("org.freedesktop.DBus.Properties"),
         "Set",
-        &(interface, name, Value::from(value)),
+        &(interface, name, value.into()),
     )?;
     Ok(())
 }
@@ -689,7 +1034,7 @@ fn failure(done: zbus::Result<()>) -> Option<String> {
     }
 }
 
-/// Makes Coral the agent for the pairing it is about to start.
+/// Makes Coral the agent that pairing asks.
 fn register(connection: &Connection) -> zbus::Result<()> {
     let path = ObjectPath::try_from(AGENT_PATH)?;
     let done = connection.call_method(
@@ -699,10 +1044,20 @@ fn register(connection: &Connection) -> zbus::Result<()> {
         "RegisterAgent",
         &(path, "KeyboardDisplay"),
     );
-    match done {
+    let registered = match done {
         Err(zbus::Error::MethodError(name, ..)) if name.as_str() == EXISTS => Ok(()),
         done => done.map(|_| ()),
-    }
+    };
+    registered?;
+    // So that it is asked when another device starts pairing.
+    connection.call_method(
+        Some(SERVICE),
+        "/org/bluez",
+        Some("org.bluez.AgentManager1"),
+        "RequestDefaultAgent",
+        &(ObjectPath::try_from(AGENT_PATH)?,),
+    )?;
+    Ok(())
 }
 
 /// Pairs, trusts so that it can reconnect by itself, and connects.

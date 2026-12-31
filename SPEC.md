@@ -116,10 +116,13 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 - **Click:** a popup, kept 8 px from the screen edge, with a Bluetooth toggle and devices: connected first and marked, then paired, then nearby, each by name. Five show at a time; scroll for more.
 - **Discovery:** only while the popup is open, paused while pairing or connecting.
 - **Connecting:** a click connects a paired device, or pairs, trusts and connects a new one. A code to confirm or type is shown in the popup, and a PIN is entered there. A failure is shown there. Closing the popup cancels a pairing.
-- **Details:** opened by a click on a connected device or the chevron of a paired one. Type, battery, Connect or Disconnect, and Forget in red (asks first).
+- **Details:** opened by a click on a connected device or the chevron of a paired one. A Trusted switch at the top, then state, battery, type, address, services, signal where known, Connect or Disconnect, Rename, and Forget in red (asks first).
+- **Incoming pairing:** while the popup is open this machine can be found, and another device's request is confirmed there.
+- **Adapters:** with more than one, a row switches which one the toggle, list and icon follow.
 - **Right-click:** turns Bluetooth on or off.
 - **Keyboard:** arrows move, Enter chooses, Escape goes back, then closes. Escape while pairing cancels it.
-- **Not in version 1:** file transfer, renaming devices, pairing started from the other device, more than one adapter.
+- **Sending files:** from the details of a paired device that takes them. The system file chooser picks the file, or without one the popup lists the home folder. Progress and Cancel are shown there.
+- **Receiving files:** while the popup is open, a paired device's file is asked about and saved to Downloads.
 
 ## Interactions
 

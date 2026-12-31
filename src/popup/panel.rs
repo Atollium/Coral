@@ -102,7 +102,7 @@ impl Coral {
         if key == Key::Activate && focused.is_none() {
             match self.popup.as_ref().map(|open| open.kind.clone()) {
                 Some(Kind::Network) => self.submit_password(),
-                Some(Kind::Bluetooth) => self.submit_pin(qh),
+                Some(Kind::Bluetooth) => self.submit_bluetooth(qh),
                 _ => {}
             }
         } else {

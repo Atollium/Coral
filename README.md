@@ -65,8 +65,14 @@ paired, then those nearby, five at a time with the rest a scroll away. Click a
 nearby one to pair and connect it, confirming or typing a code if asked. Click a
 paired one to connect. A connected one, or the arrow of a paired one, opens its
 details, where you can connect, disconnect or forget it. It searches only while
-the popup is open, and closing it cancels a pairing. Pairing started from the
-other device is not accepted. It needs BlueZ and an adapter, and is hidden
+the popup is open, when this machine can also be found, and closing it cancels
+a pairing. Pairing started from the
+other device is asked about while the popup is open. Details also show the
+address and services, and let you rename the device or stop trusting it. With
+several adapters, a row in the popup switches between them. Devices that take
+files have Send file in their details, and a file they send is asked about
+while the popup is open and saved to Downloads. Files need BlueZ's OBEX
+service. It needs BlueZ and an adapter, and is hidden
 without them. On NixOS, set `hardware.bluetooth.enable = true`.
 
 ## Launcher

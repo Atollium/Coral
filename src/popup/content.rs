@@ -82,6 +82,11 @@ pub enum Action {
     ConfirmPairing,
     CancelPairing,
     SubmitPin,
+    SubmitName,
+    ToggleTrust(String),
+    NextAdapter,
+    SendFile(String, Option<std::path::PathBuf>),
+    StopTransfer,
     ToggleWifi,
     /// A network's row. What a click does depends on its state.
     Station(Vec<u8>),

@@ -11,13 +11,7 @@ use crate::{
     app::Coral,
     popup::{Kind, Tool},
     services::volume::{Control, Level, Sound, Target},
-    ui::{
-        button,
-        button::Button,
-        icon::Icon,
-        layout::icon,
-        theme,
-    },
+    ui::{button, button::Button, icon::Icon, layout::icon, theme},
 };
 
 const STEP: u32 = 5;

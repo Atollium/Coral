@@ -530,7 +530,7 @@ impl Coral {
     ) {
         let name = String::from_utf8_lossy(ssid);
         self.heading(sheet, &name, Page::Networks);
-        sheet.field("Password", true);
+        sheet.field("Password", Icon::Lock, true);
         if let Some(failed) = failure(status, ssid) {
             self.notice(sheet, failed, theme::CONTROL_S);
         }

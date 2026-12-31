@@ -66,7 +66,7 @@ pub struct Popup {
     /// A text field among the buttons.
     pub field: Option<TextInput>,
     /// The top of a dividing line.
-    pub divider: Option<u32>,
+    pub dividers: Vec<u32>,
     pub pointer: Option<(f64, f64)>,
     turn: Option<Turn>,
 }
@@ -101,7 +101,7 @@ impl Popup {
             panel: None,
             visible: None,
             field: None,
-            divider: None,
+            dividers: Vec::new(),
             pointer: None,
             turn: None,
         }
@@ -317,7 +317,7 @@ impl Popup {
         scale: u32,
         now: Instant,
     ) {
-        if let Some(y) = self.divider {
+        for &y in &self.dividers {
             let inset = theme::DIVIDER_INSET;
             let width = panel.width - 2 * inset;
             let y = y.saturating_add_signed(lift);
