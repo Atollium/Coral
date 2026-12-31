@@ -18,7 +18,7 @@ use crate::{
         icon::Icon,
         layout::{icon, image, label, Element},
         motion::{self, Tween},
-        popup::{fade_and_slide, Key, Popup, GAP, PADDING, SLIDE},
+        popup::{fade_and_slide, title, Key, Popup, GAP, HEADER, PADDING, SLIDE},
         sheet::{BODY, INSET, MARGIN, SPLIT, WIDTH},
         slider::{self, Slider},
         state::{Input, Rect},
@@ -35,10 +35,12 @@ pub const TITLE: u32 = theme::CONTROL_S;
 // shortcut: no scrolling, so only this many devices and apps are listed.
 const DEVICES: usize = 6;
 const APPS: usize = 7;
+/// Where the rows start, below the header.
+const HEAD: u32 = HEADER + theme::PANEL_PADDING;
 /// The surface keeps this size, so rows can come and go without moving it.
 pub const SIZE: (u32, u32) = (
     WIDTH,
-    2 * PADDING + SPLIT + (ROW + theme::ROW_GAP) * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
+    HEAD + PADDING + SPLIT + (ROW + theme::ROW_GAP) * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
 );
 
 struct Row {
@@ -398,8 +400,8 @@ impl Mixer {
         let blocks = self.blocks(now);
         let shown = |presence: f32, full: u32| (presence * full as f32).round() as u32;
         let total: u32 = blocks.iter().map(|&(_, p, full)| shown(p, full)).sum();
-        let height = (total + 2 * PADDING).min(SIZE.1);
-        let mut y = PADDING + if self.top { 0 } else { SIZE.1 - height };
+        let height = (HEAD + total + PADDING).min(SIZE.1);
+        let mut y = HEAD + if self.top { 0 } else { SIZE.1 - height };
         blocks
             .into_iter()
             .map(|(block, presence, full)| {
@@ -413,7 +415,7 @@ impl Mixer {
     /// The visible part of the surface, which takes the pointer.
     pub fn panel(&self, now: Instant) -> Rect {
         let total: u32 = self.placed(now).iter().map(|b| b.2).sum();
-        let height = (total + 2 * PADDING).min(SIZE.1);
+        let height = (HEAD + total + PADDING).min(SIZE.1);
         Rect {
             x: 0,
             y: if self.top { 0 } else { SIZE.1 - height },
@@ -693,6 +695,7 @@ impl Mixer {
         self.prune(now);
         let panel = self.panel(now);
         fill_rounded(canvas, panel, theme::RADIUS_PANEL, theme.surface, scale);
+        title(canvas, theme, assets, panel, "Volume", scale);
         border(canvas, panel, theme::RADIUS_PANEL, theme.border, scale);
         for (block, y, height, full) in self.placed(now) {
             if height == 0 {

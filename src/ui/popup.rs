@@ -18,6 +18,8 @@ use super::{
 
 pub const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::PANEL_PADDING;
+/// The height of a header: a control with space around it.
+pub const HEADER: u32 = 2 * PADDING + theme::CONTROL;
 pub const GAP: u32 = theme::MENU_GAP;
 const RADIUS: u32 = theme::RADIUS_PANEL;
 /// How far a popup slides while it appears.
@@ -259,18 +261,8 @@ impl Popup {
             panel.height = drawn;
         }
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
-        if let Some(header) = self.header {
-            let mut band = Rect {
-                height: header.min(panel.height),
-                ..panel
-            };
-            fill_rounded(canvas, band, RADIUS, theme.header, scale);
-            // Only the top corners are round.
-            if band.height < panel.height {
-                band.y += RADIUS;
-                band.height = band.height.saturating_sub(RADIUS);
-                fill_rounded(canvas, band, 0, theme.header, scale);
-            }
+        if let Some(height) = self.header {
+            band(canvas, theme, panel, height, scale);
         }
         if self.panel.is_none() {
             match turn {
@@ -346,6 +338,45 @@ impl Popup {
             item.paint(canvas, theme, assets, scale, now);
         }
     }
+}
+
+/// The lighter band of a header, over the top of a rounded `panel`.
+fn band(canvas: &mut PixmapMut, theme: &Theme, panel: Rect, height: u32, scale: u32) {
+    let mut band = Rect {
+        height: height.min(panel.height),
+        ..panel
+    };
+    fill_rounded(canvas, band, RADIUS, theme.header, scale);
+    // Only the top corners are round.
+    if band.height < panel.height {
+        band.y += RADIUS;
+        band.height = band.height.saturating_sub(RADIUS);
+        fill_rounded(canvas, band, 0, theme.header, scale);
+    }
+}
+
+/// A header that only names its panel.
+pub fn title(
+    canvas: &mut PixmapMut,
+    theme: &Theme,
+    assets: &mut Assets,
+    panel: Rect,
+    text: &str,
+    scale: u32,
+) {
+    band(canvas, theme, panel, HEADER, scale);
+    let height = assets.text.measure(text, theme::BODY).1;
+    let x = panel.x + theme::PANEL_PADDING + theme::ROW_INSET;
+    let y = panel.y + HEADER.saturating_sub(height) / 2;
+    assets.text.draw(
+        canvas,
+        text,
+        theme::BODY,
+        scale,
+        theme.text,
+        x * scale,
+        y * scale,
+    );
 }
 
 pub fn fade_and_slide(canvas: &mut PixmapMut, alpha: f32, offset: f32) {
