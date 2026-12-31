@@ -179,17 +179,16 @@ impl Coral {
         };
         match change {
             Change::Volume(_, new) => {
-                // Changing the level also unmutes.
                 if level.muted && !new.muted {
-                    volume.control.set_muted(target, false);
-                }
-                if level.percent() != new.percent() {
-                    volume.control.set_volume(target, new);
+                    // Changing the level also unmutes, fading in to it.
+                    volume.control.set_muted(target, false, new);
+                } else if level.percent() != new.percent() {
+                    volume.control.set_volume(target, *level, new);
                 }
                 *level = new;
             }
             Change::Mute(_, mute) => {
-                volume.control.set_muted(target, mute);
+                volume.control.set_muted(target, mute, *level);
                 level.muted = mute;
             }
             Change::Default(..) => {}
