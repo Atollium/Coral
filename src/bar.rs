@@ -42,6 +42,7 @@ pub struct Bar {
     pub scale: i32,
     pub launcher: Button,
     pub taskbar: Taskbar,
+    pub network: Option<Button>,
     /// Missing without a sound output.
     pub volume: Option<Button>,
     /// Missing where windows cannot be minimized.
@@ -57,6 +58,7 @@ impl Bar {
         match tool {
             Tool::Launcher => Some(self.launcher.area()),
             Tool::More => self.taskbar.more_area(),
+            Tool::Network => self.network.as_ref().map(Button::area),
             Tool::Volume => self.volume.as_ref().map(Button::area),
             Tool::Minimize => self.minimize.as_ref().map(Button::area),
         }
@@ -64,9 +66,15 @@ impl Bar {
 
     /// The tool whose button is at (x, y).
     pub fn tool_at(&self, x: f64, y: f64) -> Option<Tool> {
-        [Tool::Launcher, Tool::More, Tool::Volume, Tool::Minimize]
-            .into_iter()
-            .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
+        [
+            Tool::Launcher,
+            Tool::More,
+            Tool::Network,
+            Tool::Volume,
+            Tool::Minimize,
+        ]
+        .into_iter()
+        .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
     }
 }
 
@@ -96,12 +104,14 @@ impl Coral {
             taskbar: Taskbar::default(),
             pointer: None,
             launcher,
+            network: None,
             volume: None,
             // Placed once the width is known.
             minimize: self
                 .can_minimize
                 .then(|| Button::tile(0, button_y, icon(Icon::Desktop))),
         });
+        self.show_network(self.bars.len() - 1);
         self.show_volume(self.bars.len() - 1);
         self.update_taskbar(self.bars.len() - 1);
     }
@@ -131,6 +141,10 @@ impl Coral {
         if let Some(volume) = &mut self.bars[index].volume {
             left = left.saturating_sub(CLOCK_GAP + volume.area().width);
             volume.set_x(left);
+        }
+        if let Some(network) = &mut self.bars[index].network {
+            left = left.saturating_sub(CLOCK_GAP + network.area().width);
+            network.set_x(left);
         }
         left
     }
@@ -216,6 +230,9 @@ impl Coral {
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             bar.taskbar
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            if let Some(network) = &bar.network {
+                network.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            }
             if let Some(volume) = &bar.volume {
                 volume.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
@@ -248,6 +265,7 @@ impl Coral {
         if !bar.frame_pending
             && (bar.launcher.animating(now)
                 || bar.taskbar.animating(now)
+                || bar.network.as_ref().is_some_and(|n| n.animating(now))
                 || bar.volume.as_ref().is_some_and(|v| v.animating(now))
                 || bar.minimize.as_ref().is_some_and(|m| m.animating(now)))
         {

@@ -516,6 +516,9 @@ impl Coral {
                 bar.taskbar.grab(x, y);
                 bar.taskbar.handle(Input::Press);
                 bar.launcher.handle(Input::Press);
+                if let Some(network) = &mut bar.network {
+                    network.handle(Input::Press);
+                }
                 if let Some(volume) = &mut bar.volume {
                     volume.handle(Input::Press);
                 }
@@ -538,6 +541,8 @@ impl Coral {
         let bar = &mut self.bars[index];
         let tasks = bar.taskbar.handle(input);
         let launcher = bar.launcher.handle(input);
+        let network = bar.network.as_mut().map(|n| n.handle(input));
+        let network = network.unwrap_or_default();
         let volume = bar.volume.as_mut().map(|v| v.handle(input));
         let volume = volume.unwrap_or_default();
         let minimize = bar.minimize.as_mut().map(|m| m.handle(input));
@@ -590,7 +595,13 @@ impl Coral {
             self.windows.minimize_all();
         }
         // Redraw only when the look changes.
-        if tasks.redraw || launcher.redraw || volume.redraw || minimize.redraw || released {
+        if tasks.redraw
+            || launcher.redraw
+            || network.redraw
+            || volume.redraw
+            || minimize.redraw
+            || released
+        {
             self.draw(qh, index);
         }
     }

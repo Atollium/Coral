@@ -3,6 +3,7 @@
 pub mod apps;
 pub mod capture;
 pub mod clipboard;
+pub mod network;
 pub mod order;
 pub mod session;
 pub mod volume;

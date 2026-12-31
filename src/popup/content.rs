@@ -45,6 +45,7 @@ pub enum Tool {
     Launcher,
     /// Opens the apps that do not fit.
     More,
+    Network,
     Volume,
     Minimize,
 }
@@ -54,6 +55,7 @@ impl Tool {
         match self {
             Tool::Launcher => "Apps",
             Tool::More => "More apps",
+            Tool::Network => "Network",
             Tool::Volume => "Volume",
             Tool::Minimize => "Minimize all",
         }
@@ -244,6 +246,10 @@ impl Coral {
                 windows: Vec::new(),
                 passive: false,
             }),
+            Kind::Tooltip(Tool::Network) => {
+                let text = crate::widgets::network::text(&self.network);
+                Some(self.tooltip(&text, []))
+            }
             Kind::Tooltip(Tool::Volume) => {
                 let output = self.volume.as_ref()?.sound.output?;
                 use crate::widgets::volume::{text, texts};

@@ -93,6 +93,18 @@ The reduced motion option turns all of these off. No frames are requested when n
 - These list windows separately from the window management protocol, so the two lists are matched by app id and title.
 - Without them, cards show the icon and title only.
 
+## Internet
+
+Uses NetworkManager over the system D-Bus. It is finished when everything below works.
+
+- **Icon:** left of volume. Wi-Fi strength, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
+- **Tooltip:** the connection's name, and what is wrong with it.
+- **Click:** a popup with a Wi-Fi toggle and the networks in range, strongest first, the current one marked.
+- **Connecting:** a click connects to a saved or open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
+- **Right-click:** turns Wi-Fi on or off.
+- **Keyboard:** arrows move, Enter connects, Escape closes.
+- **Not in version 1:** VPN, static addresses, hidden and enterprise networks.
+
 ## Interactions
 
 - **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 80 ms.

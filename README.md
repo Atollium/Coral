@@ -3,7 +3,7 @@
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
 Early development: it draws a bar on each monitor with a launcher button, a
-taskbar, output volume, a clock and a button that minimizes all windows.
+taskbar, network status, output volume, a clock and a button that minimizes all windows.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -43,6 +43,12 @@ clicking an icon mutes. Up, Down and Tab move through it, Left and Right change 
 volume, Enter mutes or chooses and Escape closes. It needs PipeWire or
 PulseAudio, and is hidden without one. On plain PulseAudio, apps already
 playing may stay on the old output.
+
+## Network
+
+The icon left of the speaker shows the connection, in red when it has no
+internet. Rest on it to see the name. Clicking does nothing yet. It needs
+NetworkManager, and is hidden without it.
 
 ## Launcher
 

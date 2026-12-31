@@ -39,6 +39,12 @@ pub enum Icon {
     VolumeMuted,
     Microphone,
     MicrophoneMuted,
+    WifiHigh,
+    WifiMedium,
+    WifiLow,
+    WifiNone,
+    WifiOff,
+    Wired,
 }
 
 impl Icon {
@@ -94,6 +100,18 @@ impl Icon {
             (Icon::MicrophoneMuted, true) => {
                 include_str!("../../assets/icons/microphone-slash-fill.svg")
             }
+            (Icon::WifiHigh, false) => include_str!("../../assets/icons/wifi-high.svg"),
+            (Icon::WifiHigh, true) => include_str!("../../assets/icons/wifi-high-fill.svg"),
+            (Icon::WifiMedium, false) => include_str!("../../assets/icons/wifi-medium.svg"),
+            (Icon::WifiMedium, true) => include_str!("../../assets/icons/wifi-medium-fill.svg"),
+            (Icon::WifiLow, false) => include_str!("../../assets/icons/wifi-low.svg"),
+            (Icon::WifiLow, true) => include_str!("../../assets/icons/wifi-low-fill.svg"),
+            (Icon::WifiNone, false) => include_str!("../../assets/icons/wifi-none.svg"),
+            (Icon::WifiNone, true) => include_str!("../../assets/icons/wifi-none-fill.svg"),
+            (Icon::WifiOff, false) => include_str!("../../assets/icons/wifi-slash.svg"),
+            (Icon::WifiOff, true) => include_str!("../../assets/icons/wifi-slash-fill.svg"),
+            (Icon::Wired, false) => include_str!("../../assets/icons/network.svg"),
+            (Icon::Wired, true) => include_str!("../../assets/icons/network-fill.svg"),
             (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
             (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }

@@ -113,6 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         can_minimize: false,
         time: widgets::clock::text(),
         volume: None,
+        network: Default::default(),
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
@@ -140,6 +141,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(volume, move |event, _, coral| {
         if let channel::Event::Msg(sound) = event {
             coral.volume_changed(&volume_qh, sound);
+        }
+    })?;
+    let (updates, network) = channel::channel();
+    services::network::start(updates);
+    let network_qh = qh.clone();
+    handle.insert_source(network, move |event, _, coral| {
+        if let channel::Event::Msg(network) = event {
+            coral.network_changed(&network_qh, network);
         }
     })?;
     WaylandSource::new(connection, queue).insert(handle)?;
