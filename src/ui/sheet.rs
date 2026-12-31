@@ -4,7 +4,7 @@ use super::{
     button::{self, Button},
     icon::Icon,
     layout::{label, parted, parted_caption, Element},
-    popup::{Key, Popup, PADDING},
+    popup::{Key, Listing, Popup, PADDING},
     state::{Fade, Rect},
     text::Text,
     text_input::TextInput,
@@ -39,6 +39,7 @@ pub struct Sheet<A> {
     actions: Vec<A>,
     bottom: u32,
     dividers: Vec<u32>,
+    list: Option<Listing>,
     /// The line under the header is due before what comes next.
     under_header: bool,
     field: Option<(TextInput, u32)>,
@@ -59,6 +60,7 @@ impl<A: Default> Sheet<A> {
             actions: Vec::new(),
             bottom: PADDING,
             dividers: Vec::new(),
+            list: None,
             under_header: false,
             field: None,
             spaced: false,
@@ -117,6 +119,28 @@ impl<A: Default> Sheet<A> {
         self.actions.push(action);
         let last = self.items.len() - 1;
         &mut self.items[last]
+    }
+
+    /// What comes until `end_list` is a scrolling list, from its row `first`.
+    pub fn start_list(&mut self, first: usize) {
+        let at = self.items.len();
+        self.list = Some(Listing {
+            items: at..at,
+            top: 0,
+            bottom: 0,
+            first,
+        });
+    }
+
+    pub fn end_list(&mut self) {
+        let Some(list) = &mut self.list else {
+            return;
+        };
+        list.items.end = self.items.len();
+        if let Some(row) = self.items.get(list.items.start) {
+            list.top = row.area().y;
+            list.bottom = self.bottom;
+        }
     }
 
     /// A row of the list: an icon, a name and a line under it.
@@ -198,6 +222,11 @@ impl<A: Default> Sheet<A> {
         }
         let mut content = Popup::placed(self.items, (WIDTH, HEIGHT));
         content.dividers = self.dividers.iter().map(|y| y + top).collect();
+        content.list = self.list.map(|mut list| {
+            list.top += top;
+            list.bottom += top;
+            list
+        });
         content.field = self.field.map(|(mut field, y)| {
             field.set_y(y + top);
             field

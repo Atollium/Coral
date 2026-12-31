@@ -422,9 +422,11 @@ impl Coral {
         if !wifi.enabled {
             return;
         }
+        sheet.start_list(scroll);
         for station in wifi.stations.iter().skip(scroll).take(LISTED) {
             self.station(sheet, status, station);
         }
+        sheet.end_list();
         if wifi.stations.is_empty() {
             self.notice(sheet, "Searching…", theme::CONTROL);
         }

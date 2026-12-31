@@ -364,6 +364,7 @@ impl Coral {
                 }
                 if adapter.powered {
                     let devices = widget.status.devices.iter();
+                    sheet.start_list(widget.scroll.first);
                     for device in devices.skip(widget.scroll.first).take(LISTED) {
                         let name = text.truncate(&device.name, NAME);
                         let detail = widget.summary(device);
@@ -384,6 +385,7 @@ impl Coral {
                             sheet.corner(Icon::Next, details);
                         }
                     }
+                    sheet.end_list();
                     if widget.status.devices.is_empty() {
                         sheet.notice(text, "Searching…", theme::CONTROL);
                     }
@@ -462,6 +464,7 @@ impl Coral {
                 let entries = obex::entries(folder);
                 widget.rows = entries.len();
                 widget.scroll.clamp(widget.rows);
+                sheet.start_list(widget.scroll.first);
                 for entry in entries.iter().skip(widget.scroll.first).take(LISTED) {
                     let (mark, action) = if entry.folder {
                         let page = Page::Browse(path.clone(), entry.path.clone());
@@ -473,6 +476,7 @@ impl Coral {
                     let name = text.truncate(&entry.name, NAME);
                     sheet.entry(mark, name, None, action);
                 }
+                sheet.end_list();
                 if entries.is_empty() {
                     sheet.notice(text, "Nothing here", theme::CONTROL);
                 }

@@ -1,6 +1,6 @@
 //! A panel of buttons, used with the pointer or the keyboard.
 
-use std::time::Instant;
+use std::{ops::Range, time::Instant};
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
@@ -56,6 +56,17 @@ struct Turn {
     height: u32,
 }
 
+/// The rows of a scrolling list, which move together and are cut off at its
+/// edges.
+pub struct Listing {
+    /// Which of the items they are.
+    pub items: Range<usize>,
+    pub top: u32,
+    pub bottom: u32,
+    /// The first row of the whole list that is in view.
+    pub first: usize,
+}
+
 pub struct Popup {
     pub items: Vec<Button>,
     size: (u32, u32),
@@ -67,6 +78,9 @@ pub struct Popup {
     pub field: Option<TextInput>,
     /// The top of a dividing line.
     pub dividers: Vec<u32>,
+    pub list: Option<Listing>,
+    /// Rows on their way out of the list. They take no input.
+    pub leaving: Vec<Button>,
     pub pointer: Option<(f64, f64)>,
     turn: Option<Turn>,
 }
@@ -102,6 +116,8 @@ impl Popup {
             visible: None,
             field: None,
             dividers: Vec::new(),
+            list: None,
+            leaving: Vec::new(),
             pointer: None,
             turn: None,
         }
@@ -326,9 +342,35 @@ impl Popup {
         if let Some(field) = &self.field {
             field.paint(canvas, theme, assets, scale, now);
         }
-        for item in &self.items {
-            item.paint(canvas, theme, assets, scale, now);
+        // Only a list in the middle of scrolling needs cutting off.
+        let scrolling = self
+            .list
+            .as_ref()
+            .filter(|_| self.leaving.iter().any(|row| row.animating(now)));
+        for (i, item) in self.items.iter().enumerate() {
+            if scrolling.is_none_or(|list| !list.items.contains(&i)) {
+                item.paint(canvas, theme, assets, scale, now);
+            }
         }
+        let Some(list) = scrolling else {
+            return;
+        };
+        let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) else {
+            return;
+        };
+        // Text is blended with what is under it, so the layer cannot be clear.
+        layer.fill(super::skia(theme.surface));
+        for row in self.items[list.items.clone()].iter().chain(&self.leaving) {
+            row.paint(&mut layer.as_mut(), theme, assets, scale, now);
+        }
+        let row = canvas.width() as usize * 4;
+        let data = layer.data_mut();
+        let edge = |y: u32| (y.saturating_add_signed(lift) * scale) as usize * row;
+        let (top, bottom) = (edge(list.top), edge(list.bottom).min(data.len()));
+        data[..top.min(bottom)].fill(0);
+        data[bottom..].fill(0);
+        let (paint, same) = (PixmapPaint::default(), Transform::identity());
+        canvas.draw_pixmap(0, 0, layer.as_ref(), &paint, same, None);
     }
 }
 

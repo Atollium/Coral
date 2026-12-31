@@ -9,9 +9,11 @@ use crate::{
     app::Coral,
     popup::{Action, Kind},
     ui::{
+        motion,
         popup::{Key, Popup},
         state::{Fade, Input},
         text_input::{Edit, TextInput},
+        theme,
     },
 };
 
@@ -31,24 +33,71 @@ impl Coral {
             return;
         };
         let focused = open.content.focus().map(|i| open.actions[i].clone());
+        // Changes while the popup is still opening are not animated on top of
+        // that, so every popup opens alike.
+        let opening = open.appear.animating(now);
+        let moving = side == 0.0 && !opening;
+        // How far the list scrolled. A longer jump than its height is not
+        // animated.
+        let scrolled = match (&open.content.list, &content.list) {
+            (Some(old), Some(new)) if moving => {
+                let rows = new.first as f32 - old.first as f32;
+                let by = rows * (theme::ROW + theme::ROW_GAP) as f32;
+                let fits = by.abs() <= (new.bottom - new.top) as f32;
+                if fits {
+                    by
+                } else {
+                    0.0
+                }
+            }
+            _ => 0.0,
+        };
         // Rows move, so they are matched by what they do.
-        for (item, action) in content.items.iter_mut().zip(&actions) {
+        for (i, (item, action)) in content.items.iter_mut().zip(&actions).enumerate() {
+            let listed = content.list.as_ref().is_some_and(|l| l.items.contains(&i));
+            let length = if listed { motion::QUICK } else { motion::SLOW };
             let Some(at) = open.actions.iter().position(|old| old == action) else {
+                // A row scrolling in moves with the others.
+                if listed && scrolled != 0.0 {
+                    item.glide_from(item.area().y as f32 + scrolled, length, now);
+                } else if moving {
+                    item.arrive(now);
+                }
                 continue;
             };
+            // Lines that only inform are told apart by what they say.
             if *action == Action::Nothing {
+                let kept = open.content.items.iter().any(|o| o.content == item.content);
+                if moving && !kept {
+                    item.arrive(now);
+                }
                 continue;
             }
             let old = &mut open.content.items[at];
-            item.state.carry(&old.state);
+            item.carry(old, now);
             // Rows that moved glide to their new place.
-            if side == 0.0 {
-                item.glide_from(old.shown_y(now), now);
+            if moving {
+                item.glide_from(old.shown_y(now), length, now);
             }
             if let (Some(switch), Some(mut kept)) = (item.switch, old.switch) {
                 kept.set(switch == Fade::at(true), now);
                 item.switch = Some(kept);
             }
+        }
+        // Rows scrolling out stay until they are gone.
+        if let (Some(list), true) = (&open.content.list, content.list.is_some() && side == 0.0) {
+            let range = list.items.clone();
+            let out = open.content.items.drain(range.clone());
+            let gone = out
+                .zip(&open.actions[range])
+                .filter(|(_, action)| !actions.contains(action))
+                .map(|(row, _)| row);
+            let mut leaving: Vec<_> = gone.chain(open.content.leaving.drain(..)).collect();
+            for row in &mut leaving {
+                row.scroll_out(scrolled, now);
+            }
+            leaving.retain(|row| row.animating(now));
+            content.leaving = leaving;
         }
         // What is typed stays.
         if let (Some(new), Some(mut old)) = (&mut content.field, open.content.field.take()) {
@@ -60,7 +109,9 @@ impl Coral {
             // A new page starts at its top, or in its field.
             content.set_focus(same.or(content.field.is_none().then_some(0)));
         }
-        content.turn_from(&open.content, side, now);
+        if !opening {
+            content.turn_from(&open.content, side, now);
+        }
         if let Some((x, y)) = open.content.pointer {
             content.handle(Input::At(x, y));
         }

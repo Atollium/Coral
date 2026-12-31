@@ -11,7 +11,7 @@ const LINE_GAP: u32 = 0;
 /// The box a window preview is fitted into.
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Element {
     Icon(Icon),
     Leading(Icon),
@@ -66,6 +66,7 @@ pub fn image(path: Option<PathBuf>) -> Element {
 }
 
 /// What every element is painted with.
+#[derive(Clone, Copy)]
 pub struct Style {
     pub color: u32,
     /// Secondary text.
@@ -140,6 +141,81 @@ impl Element {
                         let gap = if i == 0 { 0 } else { GAP };
                         (width.max(w), height + gap + h)
                     })
+            }
+        }
+    }
+
+    /// Where the children of a row or a stack go.
+    fn places(&self, text: &mut Text, x: u32, y: u32) -> Vec<(u32, u32)> {
+        let height = self.size(text).1;
+        let (mut left, mut top) = (x, y);
+        match self {
+            Element::Row(children) => children
+                .iter()
+                .map(|child| {
+                    let (w, h) = child.size(text);
+                    let at = (left, y + (height - h) / 2);
+                    left += w + 2 * GAP;
+                    at
+                })
+                .collect(),
+            Element::Stack(children) => children
+                .iter()
+                .map(|child| {
+                    let at = (x, top);
+                    top += child.size(text).1 + LINE_GAP;
+                    at
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Paints the change from `old`, `t` from 0 to 1. What stays glides to its
+    /// new place, and what differs cross-fades.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_change(
+        &self,
+        old: &Element,
+        canvas: &mut PixmapMut,
+        assets: &mut Assets,
+        style: &Style,
+        t: f32,
+        from: (u32, u32),
+        to: (u32, u32),
+    ) {
+        let faded = |opacity: f32| Style {
+            opacity: style.opacity * opacity,
+            ..*style
+        };
+        let between = |a: u32, b: u32| (a as f32 + (b as f32 - a as f32) * t).round() as u32;
+        let (x, y) = (between(from.0, to.0), between(from.1, to.1));
+        match (old, self) {
+            (Element::Row(a), Element::Row(b)) | (Element::Stack(a), Element::Stack(b)) => {
+                let before = old.places(&mut assets.text, from.0, from.1);
+                let after = self.places(&mut assets.text, to.0, to.1);
+                for i in 0..a.len().max(b.len()) {
+                    match (a.get(i), b.get(i)) {
+                        (Some(a), Some(b)) => {
+                            let (from, to) = (before[i], after[i]);
+                            b.paint_change(a, canvas, assets, style, t, from, to);
+                        }
+                        (Some(a), None) => {
+                            let (x, y) = before[i];
+                            a.paint(canvas, assets, &faded(1.0 - t), x, y);
+                        }
+                        (None, Some(b)) => {
+                            let (x, y) = after[i];
+                            b.paint(canvas, assets, &faded(t), x, y);
+                        }
+                        (None, None) => {}
+                    }
+                }
+            }
+            _ if old == self => self.paint(canvas, assets, style, x, y),
+            _ => {
+                old.paint(canvas, assets, &faded(1.0 - t), x, y);
+                self.paint(canvas, assets, &faded(t), x, y);
             }
         }
     }

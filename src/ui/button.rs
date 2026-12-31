@@ -1,6 +1,6 @@
 //! A button around any element.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::PixmapMut;
 
@@ -64,6 +64,9 @@ pub struct Button {
     pub ghost: Option<Icon>,
     /// How far from its place it is drawn while gliding there.
     shift: Tween,
+    /// The content being changed from, none for a button that is new, and how
+    /// far the change is.
+    change: Option<(Option<Element>, Tween)>,
     area: Rect,
     pub content: Element,
 }
@@ -99,6 +102,7 @@ impl Button {
             switch: None,
             ghost: None,
             shift: Tween::new(0.0),
+            change: None,
             area,
             content,
         }
@@ -139,9 +143,40 @@ impl Button {
     }
 
     /// Glides into its place from where it was drawn before.
-    pub fn glide_from(&mut self, y: f32, now: Instant) {
+    pub fn glide_from(&mut self, y: f32, length: Duration, now: Instant) {
         self.shift = Tween::new(y - self.area.y as f32);
-        self.shift.go(0.0, motion::SLOW, now);
+        self.shift.go(0.0, length, now);
+    }
+
+    /// Glides `by` further up, out of a list that scrolled.
+    pub fn scroll_out(&mut self, by: f32, now: Instant) {
+        self.shift
+            .go(self.shift.target() - by, motion::QUICK, now);
+    }
+
+    /// Takes over from the button this one replaces, so nothing restarts or
+    /// snaps.
+    pub fn carry(&mut self, old: &Button, now: Instant) {
+        self.state.carry(&old.state);
+        self.zoom = old.zoom;
+        for (new, old) in [
+            (&mut self.cursor, old.cursor),
+            (&mut self.danger, old.danger),
+        ] {
+            let on = *new == Fade::at(true);
+            *new = old;
+            new.set(on, now);
+        }
+        self.change = if self.content == old.content {
+            old.change.clone()
+        } else {
+            Some((Some(old.content.clone()), Tween::appear(now)))
+        };
+    }
+
+    /// Fades in the content of a button that was not there before.
+    pub fn arrive(&mut self, now: Instant) {
+        self.change = Some((None, Tween::appear(now)));
     }
 
     /// Stretches the button, keeping its content centered.
@@ -184,6 +219,10 @@ impl Button {
             || self.line.animating(now)
             || self.zoom.animating(now)
             || self.shift.animating(now)
+            || self
+                .change
+                .as_ref()
+                .is_some_and(|(_, at)| at.animating(now))
     }
 
     pub fn paint(
@@ -240,7 +279,31 @@ impl Button {
             };
             under_icon.paint(canvas, assets, &style, x, under_y);
         }
-        self.content.paint(canvas, assets, &style, x, y);
+        let mut arrived = 1.0;
+        match &self.change {
+            Some((Some(old), at)) if at.animating(now) => {
+                let (old_width, old_height) = old.size(&mut assets.text);
+                let old_x = if self.left {
+                    x
+                } else {
+                    area.x + area.width.saturating_sub(old_width) / 2
+                };
+                let old_y = area.y + area.height.saturating_sub(old_height) / 2;
+                let (t, from) = (at.value(now), (old_x, old_y));
+                self.content
+                    .paint_change(old, canvas, assets, &style, t, from, (x, y));
+            }
+            change => {
+                if let Some((None, at)) = change {
+                    arrived = at.value(now);
+                }
+                let style = Style {
+                    opacity: style.opacity * arrived,
+                    ..style
+                };
+                self.content.paint(canvas, assets, &style, x, y);
+            }
+        }
 
         let badged = self.badged.level(now);
         if let Some(name) = self.badge.filter(|_| badged > 0.0) {
@@ -275,7 +338,7 @@ impl Button {
                 fill: 1.0,
                 scale,
                 zoom: 1.0,
-                opacity: self.presence,
+                opacity: self.presence * arrived,
             };
             let x = area.x + area.width.saturating_sub(theme::ICON_XS + PADDING);
             let y = area.y + area.height.saturating_sub(theme::ICON_XS) / 2;
