@@ -15,7 +15,7 @@ use super::{
 const RADIUS: u32 = theme::RADIUS_PANEL;
 /// Width of the list and the space around it.
 const WIDTH: u32 = 367;
-pub const PADDING: u32 = theme::SPACE_XS;
+pub const PADDING: u32 = theme::PANEL_PADDING;
 const FIELD: u32 = theme::CONTROL_L;
 /// Where the column and the list start, below the search field and its line.
 pub const TOP: u32 = FIELD + theme::DIVIDER + PADDING;
@@ -95,13 +95,13 @@ impl SearchPanel {
             FIELD + theme::DIVIDER,
             height - FOOT - FIELD - theme::DIVIDER,
             true,
-            theme.border,
+            theme.divider,
             scale,
         );
         self.input.paint(canvas, theme, assets, scale, now);
         self.list.paint(canvas, theme, assets, scale, now);
         for y in [FIELD, height - FOOT] {
-            divider(canvas, 1, y, width - 2, false, theme.border, scale);
+            divider(canvas, 1, y, width - 2, false, theme.divider, scale);
         }
         border(canvas, panel, RADIUS, theme.border, scale);
     }

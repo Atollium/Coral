@@ -19,9 +19,8 @@ const RADIUS: u32 = theme::RADIUS;
 const PADDING: u32 = theme::SPACE_S;
 const ICON: u32 = theme::ICON_S;
 const GAP: u32 = theme::SPACE_S;
-const TEXT: u32 = theme::TEXT;
 const HEIGHT: u32 = theme::CONTROL_L;
-const CARET: u32 = 2;
+const CARET: u32 = theme::STROKE_FOCUS;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const LIMIT: usize = 100;
 
@@ -238,7 +237,10 @@ impl TextInput {
             .chain([self.value.len()])
             .filter(|&i| i >= start)
             .map(|i| {
-                let at = left + text.measure(&self.shown(&self.value[start..i]), TEXT).0 as f64;
+                let at = left
+                    + text
+                        .measure(&self.shown(&self.value[start..i]), theme::BODY)
+                        .0 as f64;
                 (i, (at - x).abs())
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -296,7 +298,7 @@ impl TextInput {
         if !self.bare {
             fill_rounded(canvas, area, RADIUS, theme.hover, scale);
         }
-        let color = theme.text;
+        let color = theme::BODY.color(theme);
         if let Some(name) = self.icon {
             let image = assets.icons.get(name, false, ICON * scale, theme.muted);
             let x = (area.x + PADDING) * scale;
@@ -317,7 +319,7 @@ impl TextInput {
         }
         while assets
             .text
-            .measure(&self.shown(&self.value[start..self.cursor]), TEXT)
+            .measure(&self.shown(&self.value[start..self.cursor]), theme::BODY)
             .0
             > room
         {
@@ -327,7 +329,10 @@ impl TextInput {
         while let Some(c) = self.value[..start].chars().next_back() {
             if assets
                 .text
-                .measure(&self.shown(&self.value[start - c.len_utf8()..]), TEXT)
+                .measure(
+                    &self.shown(&self.value[start - c.len_utf8()..]),
+                    theme::BODY,
+                )
                 .0
                 > room
             {
@@ -340,7 +345,7 @@ impl TextInput {
         while end > self.cursor
             && assets
                 .text
-                .measure(&self.shown(&self.value[start..end]), TEXT)
+                .measure(&self.shown(&self.value[start..end]), theme::BODY)
                 .0
                 > room
         {
@@ -349,7 +354,7 @@ impl TextInput {
                 .next_back()
                 .map_or(1, char::len_utf8);
         }
-        let height = assets.text.measure("", TEXT).1;
+        let height = assets.text.measure("", theme::BODY).1;
         let top = area.y + (area.height - height) / 2;
         let before = &self.value[start..self.cursor];
         let typed = if self.preedit.is_empty() {
@@ -359,20 +364,20 @@ impl TextInput {
             format!("{}{}{after}", self.shown(before), self.preedit)
         };
         let (shown, color) = if typed.is_empty() {
-            (self.placeholder.to_string(), theme.muted)
+            (self.placeholder.to_string(), theme::BODY_MUTED.color(theme))
         } else {
-            (assets.text.truncate_at(&typed, room, TEXT), color)
+            (assets.text.truncate_at(&typed, room, theme::BODY), color)
         };
         let (from, to) = self.range();
         let (from, to) = (from.max(start), to.min(end));
         if from < to {
             let x = assets
                 .text
-                .measure(&self.shown(&self.value[start..from]), TEXT)
+                .measure(&self.shown(&self.value[start..from]), theme::BODY)
                 .0;
             let right = assets
                 .text
-                .measure(&self.shown(&self.value[start..to]), TEXT)
+                .measure(&self.shown(&self.value[start..to]), theme::BODY)
                 .0;
             let selected = Rect {
                 x: left + x,
@@ -385,21 +390,21 @@ impl TextInput {
         assets.text.draw(
             canvas,
             &shown,
-            TEXT,
+            theme::BODY,
             scale,
             color,
             left * scale,
             top * scale,
         );
 
-        let mut x = left + assets.text.measure(&self.shown(before), TEXT).0;
+        let mut x = left + assets.text.measure(&self.shown(before), theme::BODY).0;
         if !self.preedit.is_empty() {
-            let width = assets.text.measure(&self.preedit, TEXT).0;
+            let width = assets.text.measure(&self.preedit, theme::BODY).0;
             let underline = Rect {
                 x,
                 y: top + height,
                 width: width.min(room),
-                height: 1,
+                height: theme::DIVIDER,
             };
             fill_rounded(canvas, underline, 0, theme.accent_text, scale);
             x += width;
@@ -410,7 +415,7 @@ impl TextInput {
             width: CARET,
             height,
         };
-        fill_rounded(canvas, caret, 1, theme.accent_text, scale);
+        fill_rounded(canvas, caret, theme::RADIUS_MARK, theme.accent_text, scale);
     }
 }
 

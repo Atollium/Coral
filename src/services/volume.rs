@@ -15,8 +15,9 @@ use std::{
 use pulseaudio::protocol::{self, Command};
 use smithay_client_toolkit::reexports::calloop::channel;
 
-/// Every change of loudness, muting included, is made in steps this far
-/// apart, so that it does not click. All of them take 50 ms.
+/// Muting and unmuting fade in steps this far apart, 50 ms in all, so that
+/// they do not click. Other volume changes are sent once: hardware can tick at
+/// every step.
 const RAMP_GAP: Duration = Duration::from_millis(10);
 const RAMP_STEPS: u32 = 6;
 
@@ -94,8 +95,7 @@ pub enum Target {
 }
 
 enum Change {
-    /// From the old volume to the new one.
-    Volume(Target, protocol::ChannelVolume, protocol::ChannelVolume),
+    Volume(Target, protocol::ChannelVolume),
     /// Whether to mute, and the volume to fade from or to.
     Mute(Target, bool, protocol::ChannelVolume),
     /// The new default output or input.
@@ -117,13 +117,13 @@ impl Change {
             mute,
         };
         match self {
-            Change::Volume(Target::Output, _, volume) => {
+            Change::Volume(Target::Output, volume) => {
                 Command::SetSinkVolume(volume_of(output(), volume))
             }
-            Change::Volume(Target::Input, _, volume) => {
+            Change::Volume(Target::Input, volume) => {
                 Command::SetSourceVolume(volume_of(input(), volume))
             }
-            Change::Volume(Target::App(index), _, volume) => {
+            Change::Volume(Target::App(index), volume) => {
                 Command::SetSinkInputVolume(protocol::SetStreamVolumeParams { index, volume })
             }
             Change::Mute(Target::Output, mute, _) => Command::SetSinkMute(mute_of(output(), mute)),
@@ -142,8 +142,8 @@ pub struct Control(mpsc::Sender<Change>);
 
 impl Control {
     // Sending fails only once the server is gone.
-    pub fn set_volume(&self, target: Target, from: Level, to: Level) {
-        let change = Change::Volume(target, from.channels, to.channels);
+    pub fn set_volume(&self, target: Target, to: Level) {
+        let change = Change::Volume(target, to.channels);
         let _ = self.0.send(change);
     }
 
@@ -247,7 +247,7 @@ impl Connection {
             if i > 0 {
                 thread::sleep(RAMP_GAP);
             }
-            self.change(Change::Volume(target, step, step))?;
+            self.change(Change::Volume(target, step))?;
         }
         Ok(())
     }
@@ -396,13 +396,11 @@ fn write(changes: mpsc::Receiver<Change>, changing: &Mutex<()>) -> Result<(), Fa
     let mut server = None;
     while let Ok(first) = changes.recv() {
         // Dragging sends faster than the server answers, so volume changes
-        // in a row become one, from where the first of them starts.
+        // in a row become one.
         let mut batch = vec![first];
         for change in changes.try_iter() {
             match (batch.last_mut(), &change) {
-                (Some(Change::Volume(last, _, end)), Change::Volume(target, _, to))
-                    if last == target =>
-                {
+                (Some(Change::Volume(last, end)), Change::Volume(target, to)) if last == target => {
                     *end = *to;
                 }
                 _ => batch.push(change),
@@ -416,21 +414,20 @@ fn write(changes: mpsc::Receiver<Change>, changing: &Mutex<()>) -> Result<(), Fa
         let _held = changing.lock().unwrap_or_else(PoisonError::into_inner);
         for change in batch {
             match change {
-                Change::Volume(target, from, to) => server.ramp(target, from, to)?,
                 // Fades out, mutes, then puts the volume back unheard.
                 Change::Mute(target, true, level) => {
                     server.ramp(target, level, silent(level))?;
                     server.change(Change::Mute(target, true, level))?;
-                    server.change(Change::Volume(target, level, level))?;
+                    server.change(Change::Volume(target, level))?;
                 }
                 // Unmutes at silence, then fades in.
                 Change::Mute(target, false, level) => {
                     let silence = silent(level);
-                    server.change(Change::Volume(target, silence, silence))?;
+                    server.change(Change::Volume(target, silence))?;
                     server.change(Change::Mute(target, false, level))?;
                     server.ramp(target, silence, level)?;
                 }
-                Change::Default(..) => server.change(change)?,
+                Change::Volume(..) | Change::Default(..) => server.change(change)?,
             }
         }
     }
@@ -475,7 +472,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ramps_every_change_and_ends_on_the_target() {
+    fn a_fade_ends_on_the_target() {
         let volume = |raw| {
             let mut volume = protocol::ChannelVolume::empty();
             volume.push(protocol::Volume::from_u32_clamped(raw));

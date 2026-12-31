@@ -99,7 +99,7 @@ impl Tabs {
                 line.y,
                 line.width,
                 false,
-                theme.border,
+                theme.divider,
                 scale,
             );
         }

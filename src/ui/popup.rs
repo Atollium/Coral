@@ -8,7 +8,7 @@ use super::{
     border,
     button::{self, Button},
     divider, fill_rounded,
-    layout::{label, Element},
+    layout::{parted, Element},
     motion::{self, Tween},
     state::{Input, Rect},
     text_input::TextInput,
@@ -17,8 +17,8 @@ use super::{
 };
 
 pub const WIDTH: u32 = 220;
-pub const PADDING: u32 = theme::SPACE_XS;
-pub const GAP: u32 = theme::SPACE_XXS;
+pub const PADDING: u32 = theme::PANEL_PADDING;
+pub const GAP: u32 = theme::MENU_GAP;
 const RADIUS: u32 = theme::RADIUS_PANEL;
 /// How far a popup slides while it appears.
 pub const SLIDE: f32 = 8.0;
@@ -44,6 +44,18 @@ pub struct Response {
     pub close: bool,
 }
 
+/// The change from what a popup showed before.
+#[derive(Clone, Copy)]
+struct Turn {
+    /// 0 to 1.
+    at: Tween,
+    /// Where the new content comes from: 1 is the right, -1 the left, and 0
+    /// only changes the height.
+    side: f32,
+    /// The panel's height before.
+    height: u32,
+}
+
 pub struct Popup {
     pub items: Vec<Button>,
     size: (u32, u32),
@@ -56,6 +68,7 @@ pub struct Popup {
     /// The top of a dividing line.
     pub divider: Option<u32>,
     pub pointer: Option<(f64, f64)>,
+    turn: Option<Turn>,
 }
 
 impl Popup {
@@ -90,6 +103,7 @@ impl Popup {
             field: None,
             divider: None,
             pointer: None,
+            turn: None,
         }
     }
 
@@ -101,14 +115,14 @@ impl Popup {
     /// Sets the text of a one-item panel, which glides to its new width. It
     /// can be no wider than `size`.
     pub fn set_text(&mut self, text: &str, assets: &mut Assets) {
-        let width = assets.text.measure(text, theme::TEXT).0 + 2 * theme::SPACE_S;
+        let width = parted(text).size(&mut assets.text).0 + 2 * theme::SPACE_S;
         let width = width.min(self.size.0) as f32;
         match &mut self.panel {
             Some(panel) => panel.go(width, motion::QUICK, Instant::now()),
             None => self.panel = Some(Tween::new(width)),
         }
         if let Some(item) = self.items.first_mut() {
-            item.content = label(text);
+            item.content = parted(text);
         }
     }
 
@@ -163,6 +177,32 @@ impl Popup {
         response
     }
 
+    /// The height of the visible panel as drawn now.
+    fn drawn_height(&self, now: Instant) -> Option<u32> {
+        let end = self.visible?.height;
+        Some(self.turn.map_or(end, |turn| {
+            let (start, end) = (turn.height as f32, end as f32);
+            (start + (end - start) * turn.at.value(now)).round() as u32
+        }))
+    }
+
+    /// Starts from how `old` looks. `side` is that of `Turn`.
+    pub fn turn_from(&mut self, old: &Popup, side: f32, now: Instant) {
+        let (Some(new), Some(height)) = (self.visible, old.drawn_height(now)) else {
+            return;
+        };
+        // An update that keeps the size leaves a running change alone.
+        if side == 0.0 && old.visible.is_some_and(|old| old.height == new.height) {
+            self.turn = old.turn;
+            return;
+        }
+        self.turn = Some(Turn {
+            at: Tween::appear(now),
+            side,
+            height,
+        });
+    }
+
     pub fn focus(&self) -> Option<usize> {
         self.focus
     }
@@ -176,6 +216,7 @@ impl Popup {
 
     pub fn animating(&self, now: Instant) -> bool {
         self.panel.is_some_and(|panel| panel.animating(now))
+            || self.turn.is_some_and(|turn| turn.at.animating(now))
             || self.items.iter().any(|item| item.animating(now))
             || self.field.as_ref().is_some_and(|f| f.animating(now))
     }
@@ -197,26 +238,55 @@ impl Popup {
         let shown = self
             .panel
             .map_or(width, |panel| panel.value(now).round() as u32);
-        let panel = self.visible.unwrap_or(Rect {
+        let mut panel = self.visible.unwrap_or(Rect {
             x: (width - shown) / 2,
             y: 0,
             width: shown,
             height,
         });
+        let turn = self.turn.filter(|turn| turn.at.animating(now));
+        // How far below its final place the top edge still is.
+        let mut lift = 0;
+        if let (Some(_), Some(drawn)) = (turn, self.drawn_height(now)) {
+            // A panel over a bottom bar grows upward.
+            if toward > 0.0 {
+                lift = panel.height as i32 - drawn as i32;
+                panel.y = panel.y.saturating_add_signed(lift);
+            }
+            panel.height = drawn;
+        }
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
         if self.panel.is_none() {
+            match turn {
+                None => self.paint_parts(canvas, theme, assets, panel, 0, scale, now),
+                Some(turn) => {
+                    let (w, h) = (canvas.width(), canvas.height());
+                    if let Some(mut layer) = Pixmap::new(w, h) {
+                        // Opaque under the content, so text blends as usual.
+                        fill_rounded(&mut layer.as_mut(), panel, RADIUS, theme.surface, scale);
+                        let lift = if turn.side == 0.0 { lift } else { 0 };
+                        let target = &mut layer.as_mut();
+                        self.paint_parts(target, theme, assets, panel, lift, scale, now);
+                        // Nothing shows outside the panel.
+                        let row = w as usize * 4;
+                        let data = layer.data_mut();
+                        let top = ((panel.y * scale) as usize * row).min(data.len());
+                        let bottom = (panel.y + panel.height) * scale;
+                        let bottom = (bottom as usize * row).min(data.len());
+                        data[..top].fill(0);
+                        data[bottom..].fill(0);
+                        let at = turn.at.value(now);
+                        let offset = turn.side * SLIDE * (1.0 - at) * scale as f32;
+                        let paint = PixmapPaint {
+                            opacity: if turn.side == 0.0 { 1.0 } else { at },
+                            ..PixmapPaint::default()
+                        };
+                        let (x, same) = (offset.round() as i32, Transform::identity());
+                        canvas.draw_pixmap(x, 0, layer.as_ref(), &paint, same, None);
+                    }
+                }
+            }
             border(canvas, panel, RADIUS, theme.border, scale);
-            if let Some(y) = self.divider {
-                let inset = theme::SPACE_S + theme::SPACE_XS;
-                let width = panel.width - 2 * inset;
-                divider(canvas, inset, y, width, false, theme.border, scale);
-            }
-            if let Some(field) = &self.field {
-                field.paint(canvas, theme, assets, scale, now);
-            }
-            for item in &self.items {
-                item.paint(canvas, theme, assets, scale, now);
-            }
         } else if let Some(mut layer) = Pixmap::new(shown * scale, height * scale) {
             // Drawn apart, so that text is cut off where the panel ends.
             for item in &self.items {
@@ -232,6 +302,32 @@ impl Popup {
                 appear,
                 toward * SLIDE * (1.0 - appear) * scale as f32,
             );
+        }
+    }
+
+    /// The line, the field and the buttons.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_parts(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        panel: Rect,
+        lift: i32,
+        scale: u32,
+        now: Instant,
+    ) {
+        if let Some(y) = self.divider {
+            let inset = theme::DIVIDER_INSET;
+            let width = panel.width - 2 * inset;
+            let y = y.saturating_add_signed(lift);
+            divider(canvas, inset, y, width, false, theme.divider, scale);
+        }
+        if let Some(field) = &self.field {
+            field.paint(canvas, theme, assets, scale, now);
+        }
+        for item in &self.items {
+            item.paint(canvas, theme, assets, scale, now);
         }
     }
 }

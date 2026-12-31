@@ -13,7 +13,7 @@ use crate::{
     ui::{
         button::{self, Button, Mark},
         icon::Icon,
-        layout::{icon, image, label, Element},
+        layout::{icon, image, label, parted, Element},
         popup::{Popup, GAP, PADDING},
         state::Rect,
         theme,
@@ -234,9 +234,9 @@ impl Coral {
         can_become: impl IntoIterator<Item = String>,
     ) -> Built {
         let name = self.assets.text.truncate(name, limit);
-        let mut widest = self.assets.text.measure(&name, theme::TEXT).0;
+        let mut widest = parted(&name).size(&mut self.assets.text).0;
         for text in can_become {
-            widest = widest.max(self.assets.text.measure(&text, theme::TEXT).0);
+            widest = widest.max(parted(&text).size(&mut self.assets.text).0);
         }
         let width = widest + 2 * theme::SPACE_S;
         let height = theme::CONTROL_S;
@@ -246,7 +246,7 @@ impl Coral {
             width,
             height,
         };
-        let mut tip = Button::sized(area, label(&name));
+        let mut tip = Button::sized(area, parted(&name));
         // It starts where the panel does.
         tip.left = true;
         let mut content = Popup::placed(vec![tip], (width, height));

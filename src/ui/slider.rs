@@ -143,7 +143,7 @@ impl Slider {
             if width < s {
                 return;
             }
-            let radius = width.min(height).min(4.0 * s) / 2.0;
+            let radius = width.min(height).min(theme::RADIUS as f32 * s) / 2.0;
             let top = middle * s - height / 2.0;
             if let Some(path) = outline(from * s, top, width, height, radius) {
                 let same = Transform::identity();
@@ -156,11 +156,19 @@ impl Slider {
         let height = HEIGHT + GROW * (hovered + pressed);
         pill(at - HANDLE / 2.0, at + HANDLE / 2.0, height, color);
 
-        let (width, height) = assets.text.measure(&self.readout, theme::TEXT);
+        let (width, height) = assets.text.measure(&self.readout, theme::BODY_MUTED);
         let x = (self.area.x + self.area.width).saturating_sub(width) * scale;
         let y = (self.area.y + self.area.height.saturating_sub(height) / 2) * scale;
         let text = &mut assets.text;
-        text.draw(canvas, &self.readout, theme::TEXT, scale, theme.muted, x, y);
+        text.draw(
+            canvas,
+            &self.readout,
+            theme::BODY_MUTED,
+            scale,
+            theme::BODY_MUTED.color(theme),
+            x,
+            y,
+        );
         if self.state.focused {
             ring(canvas, self.area, theme::RADIUS, theme.accent_text, scale);
         }

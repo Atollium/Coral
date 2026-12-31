@@ -28,11 +28,9 @@ use crate::{
 
 pub const WIDTH: u32 = 320;
 /// At the sides of the panel's contents.
-pub const MARGIN: u32 = theme::SPACE_S;
+pub const MARGIN: u32 = theme::PANEL_PADDING;
 /// A name above its slider, beside the mute button.
-pub const ROW: u32 = 56;
-/// Clear space above and below a row's contents.
-pub const AIR: u32 = theme::SPACE_XS;
+const ROW: u32 = theme::ROW;
 /// One device in the menu.
 const CHOICE: u32 = theme::CONTROL;
 /// Between the devices and the apps.
@@ -46,7 +44,7 @@ const APPS: usize = 7;
 /// The surface keeps this size, so rows can come and go without moving it.
 pub const SIZE: (u32, u32) = (
     WIDTH,
-    2 * PADDING + SPLIT + ROW * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
+    2 * PADDING + SPLIT + (ROW + theme::ROW_GAP) * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
 );
 
 struct Row {
@@ -379,7 +377,7 @@ impl Mixer {
                 }
                 apps += presence;
             }
-            blocks.push((Block::Row(i), presence, ROW));
+            blocks.push((Block::Row(i), presence, ROW + self.gap(i)));
         }
         if !divided {
             blocks.push((Block::Divider, 1.0, SPLIT));
@@ -388,6 +386,17 @@ impl Mixer {
             blocks.push((Block::Note, 1.0 - apps, ROW));
         }
         blocks
+    }
+
+    /// The space above a row, which the first of a group does not have.
+    fn gap(&self, i: usize) -> u32 {
+        let app = |row: &Row| matches!(row.target, Target::App(_));
+        let follows = i > 0 && app(&self.rows[i - 1]) == app(&self.rows[i]);
+        if follows {
+            theme::ROW_GAP
+        } else {
+            0
+        }
     }
 
     /// The blocks with their place: where each starts and how tall it is now.
@@ -424,6 +433,7 @@ impl Mixer {
         let width = |w: u32| if ready { w } else { 0 };
         match block {
             Block::Row(i) => {
+                let y = y + self.gap(i);
                 let row = &mut self.rows[i];
                 row.mute.place(Rect {
                     x: MARGIN,
@@ -434,7 +444,7 @@ impl Mixer {
                 if let Some(more) = &mut row.more {
                     more.place(Rect {
                         x: WIDTH - MARGIN - TITLE,
-                        y: y + AIR + theme::SPACE_XXS,
+                        y,
                         width: width(if row.pickable { TITLE } else { 0 }),
                         height: TITLE,
                     });
@@ -443,9 +453,9 @@ impl Mixer {
                 row.slider.place(Rect {
                     // The track then lines up with the name.
                     x,
-                    y: y + AIR + TITLE + theme::SPACE_XXS,
+                    y: y + TITLE,
                     width: width(WIDTH - MARGIN - INSET - x),
-                    height: ROW - 2 * AIR - TITLE - theme::SPACE_XS,
+                    height: ROW - TITLE,
                 });
             }
             Block::Divider | Block::Note => {}
@@ -774,32 +784,35 @@ impl Mixer {
         now: Instant,
     ) {
         match block {
-            Block::Row(i) => draw_row(&mut self.rows[i], y, canvas, theme, assets, scale, now),
+            Block::Row(i) => {
+                let y = y + self.gap(i);
+                draw_row(&mut self.rows[i], y, canvas, theme, assets, scale, now);
+            }
             Block::Divider => divider(
                 canvas,
-                MARGIN + theme::SPACE_XS,
+                theme::DIVIDER_INSET,
                 y + SPLIT / 2,
-                WIDTH - 2 * (MARGIN + theme::SPACE_XS),
+                WIDTH - 2 * theme::DIVIDER_INSET,
                 false,
-                theme.border,
+                theme.divider,
                 scale,
             ),
             Block::Note => {
                 let note = "No apps are playing sound";
-                let (width, height) = assets.text.measure(note, theme::TEXT);
+                let (width, height) = assets.text.measure(note, theme::BODY);
                 let x = (WIDTH - width) / 2 * scale;
                 let y = (y + (ROW - height) / 2) * scale;
-                let color = theme.muted;
+                let color = theme::BODY_MUTED.color(theme);
                 assets
                     .text
-                    .draw(canvas, note, theme::TEXT, scale, color, x, y);
+                    .draw(canvas, note, theme::BODY, scale, color, x, y);
             }
         }
     }
 }
 
 /// Space inside a button, left of its text.
-pub const INSET: u32 = theme::SPACE_S;
+pub const INSET: u32 = theme::ROW_INSET;
 
 /// Cuts a button's text to what fits in it.
 fn fit(button: &mut Button, text: &str, assets: &mut Assets) {
@@ -825,10 +838,16 @@ fn draw_row(
         more.paint(canvas, theme, assets, scale, now);
     }
     let name = assets.text.truncate(&row.name, room);
-    let height = assets.text.measure(&name, theme::TEXT).1;
-    let top = y + AIR + theme::SPACE_XXS + TITLE.saturating_sub(height) / 2;
+    let height = assets.text.measure(&name, theme::BODY).1;
+    let top = y + TITLE.saturating_sub(height) / 2;
     let (x, top) = ((BODY + INSET) * scale, top * scale);
-    assets
-        .text
-        .draw(canvas, &name, theme::TEXT, scale, theme.text, x, top);
+    assets.text.draw(
+        canvas,
+        &name,
+        theme::BODY,
+        scale,
+        theme::BODY.color(theme),
+        x,
+        top,
+    );
 }

@@ -47,6 +47,10 @@ pub enum Icon {
     Wired,
     Lock,
     Back,
+    Next,
+    Connect,
+    Disconnect,
+    Forget,
 }
 
 impl Icon {
@@ -118,6 +122,14 @@ impl Icon {
             (Icon::Lock, true) => include_str!("../../assets/icons/lock-fill.svg"),
             (Icon::Back, false) => include_str!("../../assets/icons/caret-left.svg"),
             (Icon::Back, true) => include_str!("../../assets/icons/caret-left-fill.svg"),
+            (Icon::Next, false) => include_str!("../../assets/icons/caret-right.svg"),
+            (Icon::Next, true) => include_str!("../../assets/icons/caret-right-fill.svg"),
+            (Icon::Connect, false) => include_str!("../../assets/icons/link.svg"),
+            (Icon::Connect, true) => include_str!("../../assets/icons/link-fill.svg"),
+            (Icon::Disconnect, false) => include_str!("../../assets/icons/link-break.svg"),
+            (Icon::Disconnect, true) => include_str!("../../assets/icons/link-break-fill.svg"),
+            (Icon::Forget, false) => include_str!("../../assets/icons/trash.svg"),
+            (Icon::Forget, true) => include_str!("../../assets/icons/trash-fill.svg"),
             (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
             (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }

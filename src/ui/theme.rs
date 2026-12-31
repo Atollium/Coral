@@ -29,8 +29,68 @@ pub const CONTROL_S: u32 = 24;
 pub const CONTROL: u32 = 32;
 /// List rows and fields.
 pub const CONTROL_L: u32 = 40;
-pub const TEXT: u32 = 13;
-pub const CAPTION: u32 = 12;
+/// Rows of a list: apps, networks and volumes.
+pub const ROW: u32 = CONTROL_L;
+/// Between the rows of a list.
+pub const ROW_GAP: u32 = SPACE_XS;
+/// Between the items of a menu.
+pub const MENU_GAP: u32 = SPACE_XXS;
+/// Between a panel's edge and its content, on every side.
+pub const PANEL_PADDING: u32 = SPACE_XS;
+/// Inside a button or row, before its content.
+pub const ROW_INSET: u32 = SPACE_S;
+/// From a panel's edge to the ends of a dividing line.
+pub const DIVIDER_INSET: u32 = PANEL_PADDING + SPACE_S;
+/// Between a panel and the bar or the screen's edge.
+pub const SCREEN_GAP: u32 = SPACE_S;
+/// The focus ring and the text caret.
+pub const STROKE_FOCUS: u32 = 2;
+/// Lines that mark a running, focused or chosen item.
+pub const STROKE_MARK: u32 = 3;
+/// Carets and marks.
+pub const RADIUS_MARK: u32 = 1;
+
+/// The one weight of the bundled fonts.
+pub const WEIGHT: f32 = 400.0;
+
+/// A text style: a size and a tone, at `WEIGHT`. All text is one of these.
+/// A state, such as disabled or danger, may replace the color.
+#[derive(Clone, Copy)]
+pub struct Type {
+    pub size: u32,
+    muted: bool,
+}
+
+/// Names, labels and typed text.
+pub const BODY: Type = Type {
+    size: 13,
+    muted: false,
+};
+/// Placeholders, readouts and empty notes.
+pub const BODY_MUTED: Type = Type {
+    size: 13,
+    muted: true,
+};
+/// The time on the bar.
+pub const CAPTION: Type = Type {
+    size: 12,
+    muted: false,
+};
+/// The second line of a row, and the date.
+pub const CAPTION_MUTED: Type = Type {
+    size: 12,
+    muted: true,
+};
+
+impl Type {
+    pub fn color(self, theme: &Theme) -> u32 {
+        if self.muted {
+            theme.muted
+        } else {
+            theme.text
+        }
+    }
+}
 
 /// Bar height in logical pixels.
 pub const BAR_HEIGHT: u32 = 48;
@@ -64,6 +124,8 @@ pub struct Theme {
     pub accent_text: u32,
     pub danger: u32,
     pub border: u32,
+    /// Lines between groups, a little stronger than a panel's edge.
+    pub divider: u32,
     /// Behind selected text.
     pub selection: u32,
     pub row: u32,
@@ -91,6 +153,7 @@ impl Theme {
             accent_text: lch(0.63, 0.31, ACCENT_HUE),
             danger: lch(0.70, 0.34, 28.0),
             border: gray(0.18),
+            divider: gray(0.24),
             selection: lch(0.42, 0.18, ACCENT_HUE),
             row: gray(0.14),
             row_hover: gray(0.17),
@@ -117,6 +180,7 @@ impl Theme {
             accent_text: lch(0.45, 0.28, ACCENT_HUE),
             danger: lch(0.48, 0.38, 28.0),
             border: gray(0.87),
+            divider: gray(0.82),
             selection: lch(0.85, 0.12, ACCENT_HUE),
             row: gray(0.925),
             row_hover: gray(0.90),

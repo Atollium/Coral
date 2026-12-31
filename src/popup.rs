@@ -2,7 +2,7 @@
 
 mod content;
 
-use std::time::Instant;
+use std::{mem, time::Instant};
 
 use resvg::tiny_skia::PixmapMut;
 use smithay_client_toolkit::{
@@ -50,7 +50,7 @@ use crate::{
 pub use content::{Action, Kind, Tool};
 
 /// Space between the bar and the popup.
-const OFFSET: i32 = 8;
+const OFFSET: i32 = theme::SCREEN_GAP as i32;
 
 /// A popup on screen.
 pub struct OpenPopup {
@@ -73,6 +73,8 @@ pub struct OpenPopup {
     scale: i32,
     configured: bool,
     frame_pending: bool,
+    /// While closing: the surface still on screen until its stand-in is.
+    stale: Option<popup::Popup>,
 }
 
 impl OpenPopup {
@@ -241,6 +243,7 @@ impl Coral {
             scale,
             configured: false,
             frame_pending: false,
+            stale: None,
         };
         self.start_captures(qh, &open);
         self.popup = Some(open);
@@ -277,7 +280,6 @@ impl Coral {
         if motion::reduced() || !open.configured {
             return; // Dropping it destroys the surface.
         }
-        open.appear.vanish(Instant::now());
         if open.grabbed {
             // A grab ends only with its surface, and after a click elsewhere
             // the compositor has already hidden it. Fade a stand-in instead.
@@ -290,12 +292,13 @@ impl Coral {
             };
             self.ignore_pointer(surface.wl_surface());
             surface.wl_surface().commit();
-            open.surface = surface;
+            open.stale = Some(mem::replace(&mut open.surface, surface));
             open.grabbed = false;
             open.configured = false;
             open.frame_pending = false;
             self.closing_popup = Some(open);
         } else {
+            open.appear.vanish(Instant::now());
             self.ignore_pointer(open.surface.wl_surface());
             self.closing_popup = Some(open);
             self.draw_closing_popup(qh);
@@ -418,7 +421,12 @@ impl PopupHandler for Coral {
             .filter(|open| &open.surface == surface)
         {
             open.configured = true;
+            // The fade starts once there is something to show it on.
+            open.appear.vanish(Instant::now());
             self.draw_closing_popup(qh);
+            if let Some(open) = &mut self.closing_popup {
+                open.stale = None;
+            }
         }
     }
 

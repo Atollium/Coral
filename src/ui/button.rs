@@ -19,12 +19,13 @@ use super::{
 pub const HEIGHT: u32 = theme::CONTROL;
 /// Side of a square icon button, as on the taskbar.
 pub const TILE: u32 = theme::CONTROL_L;
-const PADDING: u32 = theme::SPACE_S;
+const PADDING: u32 = theme::ROW_INSET;
 const RADIUS: u32 = theme::RADIUS;
 /// Space between neighboring buttons.
 pub const SPACING: u32 = theme::SPACE_XS;
-const MARK_HEIGHT: u32 = 3;
+const MARK_HEIGHT: u32 = theme::STROKE_MARK;
 const CURSOR_HEIGHT: u32 = 16;
+const GHOST: f32 = 0.35;
 
 /// The line along the bottom of a button.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -59,6 +60,10 @@ pub struct Button {
     pub badge: Option<Icon>,
     pub badged: Fade,
     pub switch: Option<Fade>,
+    /// A dim icon under the content, such as the full signal behind a weak one.
+    pub ghost: Option<Icon>,
+    /// How far from its place it is drawn while gliding there.
+    shift: Tween,
     area: Rect,
     pub content: Element,
 }
@@ -92,6 +97,8 @@ impl Button {
             badge: None,
             badged: Fade::default(),
             switch: None,
+            ghost: None,
+            shift: Tween::new(0.0),
             area,
             content,
         }
@@ -124,6 +131,17 @@ impl Button {
 
     pub fn set_x(&mut self, x: u32) {
         self.area.x = x;
+    }
+
+    /// Where it is drawn now.
+    pub fn shown_y(&self, now: Instant) -> f32 {
+        self.area.y as f32 + self.shift.value(now)
+    }
+
+    /// Glides into its place from where it was drawn before.
+    pub fn glide_from(&mut self, y: f32, now: Instant) {
+        self.shift = Tween::new(y - self.area.y as f32);
+        self.shift.go(0.0, motion::SLOW, now);
     }
 
     /// Stretches the button, keeping its content centered.
@@ -165,6 +183,7 @@ impl Button {
             || self.switch.is_some_and(|switch| switch.animating(now))
             || self.line.animating(now)
             || self.zoom.animating(now)
+            || self.shift.animating(now)
     }
 
     pub fn paint(
@@ -177,7 +196,9 @@ impl Button {
     ) {
         let (background, color) = self.state.colors(theme, now);
         let color = mix(color, theme.danger, self.danger.level(now));
-        let area = self.area;
+        let mut area = self.area;
+        let shift = self.shift.value(now).round() as i32;
+        area.y = area.y.saturating_add_signed(shift);
         if let Some(background) = background {
             let background = faded(background, self.presence);
             fill_rounded(canvas, area, RADIUS, background, scale);
@@ -186,6 +207,7 @@ impl Button {
         let style = Style {
             color,
             muted: theme.muted,
+            line: theme.divider,
             fill: self.state.active_level(now),
             scale,
             zoom: self.zoom.value(now) * (0.5 + 0.5 * self.presence),
@@ -197,6 +219,15 @@ impl Button {
             area.x + area.width.saturating_sub(width) / 2
         };
         let y = area.y + area.height.saturating_sub(height) / 2;
+        if let Some(name) = self.ghost {
+            // Dimmed from the content's own color, so it follows its changes.
+            let under = background.unwrap_or(theme.bg);
+            let style = Style {
+                color: mix(under, color, GHOST),
+                ..style
+            };
+            Element::Icon(name).paint(canvas, assets, &style, x, y);
+        }
         self.content.paint(canvas, assets, &style, x, y);
 
         let badged = self.badged.level(now);
@@ -214,6 +245,7 @@ impl Button {
             let style = Style {
                 color: theme.danger,
                 muted: theme.muted,
+                line: theme.divider,
                 fill: 1.0,
                 scale,
                 zoom: 1.0,
@@ -227,6 +259,7 @@ impl Button {
             let style = Style {
                 color: theme.muted,
                 muted: theme.muted,
+                line: theme.divider,
                 fill: 1.0,
                 scale,
                 zoom: 1.0,
@@ -244,13 +277,13 @@ impl Button {
             let pill = Rect {
                 x: area.x,
                 y: area.y + area.height.saturating_sub(CURSOR_HEIGHT) / 2,
-                width: 3,
+                width: theme::STROKE_MARK,
                 height: CURSOR_HEIGHT,
             };
             // It fades in from the color under it.
             let under = background.unwrap_or(theme.surface);
             let color = mix(under, theme.accent_text, cursor);
-            fill_rounded(canvas, pill, 1, color, scale);
+            fill_rounded(canvas, pill, theme::RADIUS_MARK, color, scale);
         }
 
         let length = self.line.value(now).round() as u32;
@@ -263,7 +296,13 @@ impl Button {
                 width: length.max(2),
                 height: MARK_HEIGHT,
             };
-            fill_rounded(canvas, line, 1, faded(color, self.presence), scale);
+            fill_rounded(
+                canvas,
+                line,
+                theme::RADIUS_MARK,
+                faded(color, self.presence),
+                scale,
+            );
         }
         if self.state.focused {
             // An accent ring would vanish on an accent fill.

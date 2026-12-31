@@ -24,7 +24,6 @@ use swash::{
 
 const SANS: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
 const MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
-const WEIGHT: f32 = 400.0;
 /// Shaped strings kept before starting over, so changing text cannot pile up.
 const LINES: usize = 256;
 
@@ -124,7 +123,8 @@ impl Text {
     }
 
     /// Width and line height in logical pixels.
-    pub fn measure(&mut self, text: &str, size: u32) -> (u32, u32) {
+    pub fn measure(&mut self, text: &str, style: theme::Type) -> (u32, u32) {
+        let size = style.size;
         let (ascent, descent) = line_box(size as f32);
         (
             self.shape(text, size).width.ceil() as u32,
@@ -134,20 +134,20 @@ impl Text {
 
     /// `text` cut with an ellipsis so it is at most `max` logical pixels wide.
     pub fn truncate(&mut self, text: &str, max: u32) -> String {
-        self.truncate_at(text, max, theme::TEXT)
+        self.truncate_at(text, max, theme::BODY)
     }
 
-    pub fn truncate_at(&mut self, text: &str, max: u32, size: u32) -> String {
+    pub fn truncate_at(&mut self, text: &str, max: u32, style: theme::Type) -> String {
         // Far more than fits, so a huge title is not shaped whole.
         let chars: Vec<char> = text.chars().take(200).collect();
-        if chars.len() == text.chars().count() && self.measure(text, size).0 <= max {
+        if chars.len() == text.chars().count() && self.measure(text, style).0 <= max {
             return text.to_string();
         }
         let cut = |n: usize| chars[..n].iter().chain(&['…']).collect::<String>();
         let (mut low, mut high) = (0, chars.len());
         while low < high {
             let mid = (low + high).div_ceil(2);
-            if self.measure(&cut(mid), size).0 <= max {
+            if self.measure(&cut(mid), style).0 <= max {
                 low = mid;
             } else {
                 high = mid - 1;
@@ -163,12 +163,13 @@ impl Text {
         &mut self,
         canvas: &mut PixmapMut,
         text: &str,
-        size: u32,
+        style: theme::Type,
         scale: u32,
         color: u32,
         x: u32,
         y: u32,
     ) {
+        let size = style.size;
         self.shape(text, size);
         let Self {
             fonts,
@@ -242,9 +243,9 @@ fn rasterize(
         .builder(font.as_swash())
         .size(ppem)
         // Variable system fonts may default to another weight.
-        .variations([("wght", WEIGHT)])
+        .variations([("wght", theme::WEIGHT)])
         .build();
-    let mut darkening = compute_darkening(&DarkeningParams::DEFAULT, ppem, WEIGHT, 1);
+    let mut darkening = compute_darkening(&DarkeningParams::DEFAULT, ppem, theme::WEIGHT, 1);
     let strength = if light { 0.0 } else { 0.5 };
     darkening.sx *= strength;
     darkening.sy *= strength;
@@ -264,10 +265,10 @@ mod tests {
     #[test]
     fn text_marks_the_canvas_within_its_width() {
         let mut text = Text::default();
-        let (width, height) = text.measure("Coral", 14);
+        let (width, height) = text.measure("Coral", theme::BODY);
         let mut data = vec![0; 100 * 30 * 4];
         let mut canvas = PixmapMut::from_bytes(&mut data, 100, 30).unwrap();
-        text.draw(&mut canvas, "Coral", 14, 1, 0xffff_ffff, 0, 0);
+        text.draw(&mut canvas, "Coral", theme::BODY, 1, 0xffff_ffff, 0, 0);
 
         let marked: Vec<_> = data
             .as_chunks::<4>()

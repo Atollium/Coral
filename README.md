@@ -47,13 +47,13 @@ playing may stay on the old output.
 ## Network
 
 The icon right of the speaker shows the connection, in red when it has no
-internet. Rest on it to see the name and the current speeds, right-click it to turn Wi-Fi on or off,
-and click it for the networks in range: saved ones first, then the strongest,
-five at a time with the rest a scroll away. Click one to connect; a new secured
-one asks for its password. The three dots, a right-click or the Menu key show a
-network's details, where you can disconnect or forget it. Hidden and enterprise
-networks cannot be joined yet. It needs NetworkManager, and is hidden without
-it.
+internet, with the missing signal dimmed behind it. Rest on it to see the name
+and the current speeds, right-click it to turn Wi-Fi on or off, and click it for
+the networks in range: saved ones first, then the strongest, five at a time with
+the rest a scroll away. Click an open one to connect; a new secured one asks for
+its password. A connected or saved one opens its details and speeds, where you
+can connect, disconnect or forget it. Hidden and enterprise networks cannot be
+joined yet. It needs NetworkManager, and is hidden without it.
 
 ## Launcher
 

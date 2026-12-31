@@ -98,6 +98,7 @@ impl Footer {
         let style = Style {
             color: theme.text,
             muted: theme.muted,
+            line: theme.divider,
             fill: 0.0,
             scale,
             zoom: 1.0,

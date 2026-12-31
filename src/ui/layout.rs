@@ -8,8 +8,6 @@ use super::{button, icon::Icon, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
 const LINE_GAP: u32 = 0;
-const TEXT: u32 = theme::TEXT;
-const CAPTION: u32 = theme::CAPTION;
 /// The box a window preview is fitted into.
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
@@ -28,8 +26,22 @@ pub enum Element {
     Image(Option<PathBuf>, u32),
     /// A window preview. Empty until the first frame arrives.
     Thumbnail(Option<Rc<Pixmap>>),
+    /// A short upright line between the parts of a row.
+    Rule,
     Row(Vec<Element>),
     Column(Vec<Element>),
+}
+
+/// Text whose lines sit side by side, with a rule between them.
+pub fn parted(text: &str) -> Element {
+    let mut parts = Vec::new();
+    for (i, part) in text.split('\n').enumerate() {
+        if i > 0 {
+            parts.push(Element::Rule);
+        }
+        parts.push(label(part));
+    }
+    Element::Row(parts)
 }
 
 pub fn icon(name: Icon) -> Element {
@@ -49,6 +61,8 @@ pub struct Style {
     pub color: u32,
     /// Secondary text.
     pub muted: u32,
+    /// Dividing lines.
+    pub line: u32,
     /// Active controls use the Fill icon weight. 0 is Regular, 1 is Fill, and
     /// in between the two cross-fade.
     pub fill: f32,
@@ -84,7 +98,7 @@ impl Element {
             Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
             Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
             Element::Image(_, size) => (*size, *size),
-            Element::Caption(caption) => text.measure(caption, CAPTION),
+            Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
             Element::Stack(children) => {
                 children
                     .iter()
@@ -96,7 +110,8 @@ impl Element {
                     })
             }
             Element::Thumbnail(_) => THUMBNAIL,
-            Element::Label(label) => text.measure(label, TEXT),
+            Element::Rule => (theme::DIVIDER, theme::ICON_XS),
+            Element::Label(label) => text.measure(label, theme::BODY),
             Element::Row(children) => {
                 children
                     .iter()
@@ -161,6 +176,10 @@ impl Element {
                 let (x, y) = (x * style.scale, y * style.scale);
                 stamp(canvas, image, x, y, style.zoom, style.opacity);
             }
+            Element::Rule => {
+                let color = super::faded(style.line, style.opacity);
+                super::divider(canvas, x, y, height, true, color, style.scale);
+            }
             Element::Thumbnail(image) => {
                 let Some(image) = image else {
                     return;
@@ -185,7 +204,7 @@ impl Element {
                 assets.text.draw(
                     canvas,
                     text,
-                    TEXT,
+                    theme::BODY,
                     scale,
                     super::faded(style.color, style.opacity),
                     x * scale,
@@ -197,7 +216,7 @@ impl Element {
                 assets.text.draw(
                     canvas,
                     text,
-                    CAPTION,
+                    theme::CAPTION_MUTED,
                     scale,
                     super::faded(style.muted, style.opacity),
                     x * scale,

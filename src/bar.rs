@@ -31,8 +31,8 @@ use crate::{
 /// Space at the right end of the bar.
 const MARGIN: u32 = theme::SPACE_S;
 const CLOCK_GAP: u32 = theme::SPACE_S;
-const CLOCK_TEXT: u32 = theme::CAPTION;
-const DATE_TEXT: u32 = theme::CAPTION;
+const CLOCK_TEXT: theme::Type = theme::CAPTION;
+const DATE_TEXT: theme::Type = theme::CAPTION_MUTED;
 
 /// One bar on one monitor.
 pub struct Bar {
@@ -254,11 +254,17 @@ impl Coral {
             let right = clock_x + time_width.max(date_width);
             let top = theme::BAR_HEIGHT.saturating_sub(time_height + date_height) / 2;
             for (line, size, color, width, y) in [
-                (time, CLOCK_TEXT, self.theme.text, time_width, top),
+                (
+                    time,
+                    CLOCK_TEXT,
+                    CLOCK_TEXT.color(&self.theme),
+                    time_width,
+                    top,
+                ),
                 (
                     date,
                     DATE_TEXT,
-                    self.theme.muted,
+                    DATE_TEXT.color(&self.theme),
                     date_width,
                     top + time_height,
                 ),

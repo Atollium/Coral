@@ -20,13 +20,13 @@ use crate::{
         motion::{self, Tween},
         state::{Input, Rect},
         text_input::Edit,
-        theme::Theme,
+        theme::{self, Theme},
         Assets,
     },
     widgets::launcher::{Launcher, Outcome},
 };
 
-const MARGIN: u32 = 8;
+const MARGIN: u32 = theme::SCREEN_GAP;
 /// How far the panel slides as it appears. No more than `MARGIN`.
 const SLIDE: f32 = 8.0;
 const BTN_RIGHT: u32 = 0x111;

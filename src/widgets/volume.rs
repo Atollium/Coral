@@ -57,7 +57,7 @@ fn wording(percent: u32, muted: bool) -> String {
     if muted {
         "Muted".into()
     } else {
-        format!("Volume: {percent}%")
+        format!("Volume\n{percent}%")
     }
 }
 
@@ -193,7 +193,7 @@ impl Coral {
                     // Changing the level also unmutes, fading in to it.
                     volume.control.set_muted(target, false, new);
                 } else if level.percent() != new.percent() {
-                    volume.control.set_volume(target, *level, new);
+                    volume.control.set_volume(target, new);
                 }
                 *level = new;
             }

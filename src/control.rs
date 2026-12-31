@@ -392,10 +392,9 @@ impl Coral {
             }
             (Action::Nothing, _) => {}
             (Action::Station(ssid), _) => self.choose_station(qh, &ssid, button),
-            (Action::WiredRow, BTN_RIGHT) => self.show_network_page(qh, Page::Wired),
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
             (Action::ToggleWifi, _) => self.toggle_wifi(),
-            (Action::WiredRow, _) => {}
+            (Action::WiredRow, _) => self.show_network_page(qh, Page::Wired),
             (Action::Connect(ssid), _) => self.connect_network(ssid),
             (Action::Submit, _) => self.submit_password(),
             (Action::Forget(ssid), _) => self.forget_network(qh, ssid),

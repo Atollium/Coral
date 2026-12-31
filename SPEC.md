@@ -97,13 +97,13 @@ The reduced motion option turns all of these off. No frames are requested when n
 
 Uses NetworkManager over the system D-Bus. It is finished when everything below works.
 
-- **Icon:** right of volume. Wi-Fi strength, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
+- **Icon:** right of volume. Wi-Fi strength over a dim full-strength icon, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
 - **Tooltip:** the connection's name, what is wrong with it, and the download and upload speed, sampled once a second only while it is open.
 - **Click:** a popup with a Wi-Fi toggle and the networks in range: the current one first and marked, then saved ones, then the strongest. Five show at a time; scroll for more.
-- **Connecting:** a click connects to a saved or open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
-- **Details:** three dots on the current and saved networks show signal, security and addresses, with Connect or Disconnect, and Forget (asks first). Right-click or the Menu key opens them too.
+- **Connecting:** a click connects to an open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
+- **Details:** connected and saved networks have a chevron, and a click shows signal, security, addresses and speeds, with Connect or Disconnect, and Forget in red (asks first).
 - **Right-click:** turns Wi-Fi on or off.
-- **Keyboard:** arrows move, Enter connects, Escape goes back, then closes.
+- **Keyboard:** arrows move, Enter chooses, Escape goes back, then closes.
 - **Not in version 1:** VPN, static addresses, hidden and enterprise networks.
 
 ## Interactions
@@ -126,10 +126,12 @@ Uses NetworkManager over the system D-Bus. It is finished when everything below 
 |---|---|
 | Spacing | 2, 4, 8 |
 | Radius | 4 controls, 8 panels |
-| Control height | 24, 32, 40 |
+| Control height | 24, 32, 40; list rows are 40, 4 apart |
+| Panel padding | 4 on every side |
+| Stroke | 1 lines, 2 focus, 3 marks |
 | Shadows | none |
 | Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
-| Text size | 12, 13 |
+| Text styles | 13 and 12, each as `text` or `muted`, one weight |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
 | Motion | 80 ms hover, 120 ms popups |
 

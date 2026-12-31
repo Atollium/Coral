@@ -1,11 +1,14 @@
-use std::time::{Duration, Instant};
+use std::{
+    cmp::Ordering,
+    time::{Duration, Instant},
+};
 
 use smithay_client_toolkit::{
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
         client::QueueHandle,
     },
-    seat::pointer::{BTN_LEFT, BTN_RIGHT},
+    seat::pointer::BTN_LEFT,
     shell::wlr_layer::Anchor,
 };
 
@@ -18,12 +21,12 @@ use crate::{
         button::Button,
         icon::Icon,
         layout::{icon, label, Element},
-        popup::{Key, Popup, GAP, PADDING},
+        popup::{Key, Popup, PADDING},
         state::{Fade, Input, Rect},
         text_input::{Edit, TextInput},
         theme,
     },
-    widgets::volume::mixer::{BODY, INSET, MARGIN, ROW, SPLIT, TITLE, WIDTH},
+    widgets::volume::mixer::{BODY, INSET, MARGIN, SPLIT, WIDTH},
 };
 
 const STRONG_SIGNAL: u8 = 67;
@@ -34,8 +37,9 @@ const LISTED: usize = 5;
 const NOTCH: f64 = 15.0;
 const INNER: u32 = WIDTH - 2 * MARGIN;
 /// The surface keeps this size: the switch, a wired row and the networks.
-const HEIGHT: u32 = 2 * PADDING + theme::CONTROL + SPLIT + (ROW + GAP) * (LISTED as u32 + 1);
-const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - TITLE - theme::SPACE_S;
+const HEIGHT: u32 =
+    2 * PADDING + theme::CONTROL + SPLIT + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 1);
+const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
 const DETAIL: u32 = INNER - 2 * INSET;
 const SAMPLE: Duration = Duration::from_secs(1);
 const WIDEST_RATES: &str = "↓ 999.9 MB/s  ↑ 999.9 MB/s";
@@ -51,11 +55,25 @@ pub enum Page {
     Password(Vec<u8>, Security),
 }
 
+impl Page {
+    /// How many steps from the list it is.
+    fn depth(&self) -> u8 {
+        match self {
+            Page::Networks => 0,
+            Page::Forget(_) => 2,
+            _ => 1,
+        }
+    }
+}
+
 pub struct Widget {
     control: Control,
     pub status: Status,
     page: Page,
-    sample: Option<(Instant, u64, u64)>,
+    /// The page the popup's content was last built for.
+    shown: Page,
+    /// The interface, when it was read, and its byte counts.
+    sample: Option<(String, Instant, u64, u64)>,
     rates: Option<(u64, u64)>,
     watching: bool,
     /// The first network in view.
@@ -69,6 +87,7 @@ impl Widget {
             control,
             status: Status::default(),
             page: Page::Networks,
+            shown: Page::Networks,
             sample: None,
             rates: None,
             watching: false,
@@ -111,24 +130,29 @@ impl Widget {
         self.scroll = self.scroll.min(self.furthest());
     }
 
-    fn measure(&mut self) {
+    fn measure(&mut self, interface: &str) {
         let now = Instant::now();
-        let counted = self
-            .status
-            .link
-            .as_ref()
-            .and_then(|link| network::traffic(&link.interface));
-        let Some((received, sent)) = counted else {
+        let Some((received, sent)) = network::traffic(interface) else {
             self.sample = None;
             self.rates = None;
             return;
         };
-        self.rates = self.sample.map(|(then, old_received, old_sent)| {
+        let before = self.sample.as_ref().filter(|sample| sample.0 == interface);
+        self.rates = before.map(|&(_, then, old_received, old_sent)| {
             let seconds = now.duration_since(then).as_secs_f64().max(0.001);
             let rate = |new: u64, old: u64| (new.saturating_sub(old) as f64 / seconds) as u64;
             (rate(received, old_received), rate(sent, old_sent))
         });
-        self.sample = Some((now, received, sent));
+        self.sample = Some((interface.into(), now, received, sent));
+    }
+
+    /// Download and upload speed, once two samples of `interface` exist.
+    fn speeds(&self, interface: &str) -> (String, String) {
+        let sampled = self.sample.as_ref().filter(|sample| sample.0 == interface);
+        sampled.and(self.rates).map_or_else(
+            || ("…".into(), "…".into()),
+            |(received, sent)| (rate(received), rate(sent)),
+        )
     }
 }
 
@@ -252,7 +276,7 @@ impl Sheet {
 
     fn push(&mut self, content: Element, height: u32, action: Action) -> &mut Button {
         if self.spaced {
-            self.bottom += GAP;
+            self.bottom += theme::ROW_GAP;
         }
         self.spaced = true;
         let area = Rect {
@@ -281,27 +305,15 @@ impl Sheet {
         let mut lines = vec![label(&name)];
         lines.extend(detail.map(|detail| Element::Caption(detail.into())));
         let content = Element::Row(vec![Element::Leading(symbol), Element::Stack(lines)]);
-        let row = self.push(content, ROW, action);
+        let row = self.push(content, theme::ROW, action);
         row.inset = 0;
         row
     }
 
-    fn more(&mut self, page: Page) {
-        let Some(row) = self.items.last().map(Button::area) else {
-            return;
-        };
-        let area = Rect {
-            // As far in from the row's end as the switch and the lock.
-            x: WIDTH - MARGIN - theme::SPACE_S - TITLE,
-            y: row.y + (row.height - TITLE) / 2,
-            width: TITLE,
-            height: TITLE,
-        };
-        let mut dots = Button::sized(area, Element::SmallIcon(Icon::More));
-        dots.state.subtle = true;
-        dots.state.raised = true;
-        self.items.push(dots);
-        self.actions.push(Action::Show(page));
+    /// A button that does something to the network.
+    fn action(&mut self, symbol: Icon, text: &str, action: Action) -> &mut Button {
+        let content = Element::Row(vec![Element::SmallIcon(symbol), label(text)]);
+        self.push(content, theme::ROW, action)
     }
 }
 
@@ -365,6 +377,12 @@ impl Coral {
         let y = (theme::BAR_HEIGHT - button::TILE) / 2;
         let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol)));
         button.content = icon(symbol);
+        // What is missing to full strength shows dimly behind it.
+        let weak = matches!(
+            connection,
+            Network::Connected { signal: Some(signal), .. } if *signal < STRONG_SIGNAL
+        );
+        button.ghost = weak.then_some(Icon::WifiHigh);
         button.danger.set(troubled(connection), Instant::now());
     }
 
@@ -420,10 +438,19 @@ impl Coral {
         {
             return;
         }
+        let before = self.network.as_ref().map(|widget| widget.shown.depth());
         let Some((mut content, actions)) = self.network_panel() else {
             self.close_popup(qh);
             return;
         };
+        let after = self.network.as_ref().map(|widget| widget.shown.depth());
+        // Deeper pages come from the right, and going back from the left.
+        let side = match after.cmp(&before) {
+            Ordering::Greater => 1.0,
+            Ordering::Less => -1.0,
+            Ordering::Equal => 0.0,
+        };
+        let now = Instant::now();
         let Some(open) = &mut self.popup else {
             return;
         };
@@ -438,8 +465,12 @@ impl Coral {
             }
             let old = &mut open.content.items[at];
             item.state.carry(&old.state);
+            // Rows that moved glide to their new place.
+            if side == 0.0 {
+                item.glide_from(old.shown_y(now), now);
+            }
             if let (Some(switch), Some(mut kept)) = (item.switch, old.switch) {
-                kept.set(switch == Fade::at(true), Instant::now());
+                kept.set(switch == Fade::at(true), now);
                 item.switch = Some(kept);
             }
         }
@@ -453,12 +484,15 @@ impl Coral {
             // A new page starts at its top, or in its field.
             content.set_focus(same.or(content.field.is_none().then_some(0)));
         }
+        content.turn_from(&open.content, side, now);
         if let Some((x, y)) = open.content.pointer {
             content.handle(Input::At(x, y));
         }
         open.content = content;
         open.actions = actions;
         self.draw_popup(qh);
+        // Details of a connected network show its speeds.
+        self.watch_traffic(qh);
     }
 
     pub fn network_panel(&mut self) -> Option<(Popup, Vec<Action>)> {
@@ -466,6 +500,7 @@ impl Coral {
         let widget = self.network.as_mut()?;
         widget.settle();
         let (status, page) = (widget.status.clone(), widget.page.clone());
+        widget.shown = page.clone();
         let scroll = widget.scroll;
         if status.connection == Network::Unavailable {
             return None;
@@ -532,7 +567,7 @@ impl Coral {
             let name = self.assets.text.truncate(name, NAME);
             let row = sheet.entry(Icon::Wired, name, Some(reach(internet)), Action::WiredRow);
             current(row);
-            sheet.more(Page::Wired);
+            row.trailing = Some(Icon::Next);
         }
         let Some(wifi) = &status.wifi else {
             if sheet.items.is_empty() {
@@ -567,7 +602,7 @@ impl Coral {
             row.trailing = Some(Icon::Lock);
             row.state.disabled = !usable(station);
         } else if station.current || station.saved {
-            sheet.more(Page::Station(station.ssid.clone()));
+            row.trailing = Some(Icon::Next);
         }
     }
 
@@ -605,6 +640,11 @@ impl Coral {
                 facts.push(("Router", router.clone()));
             }
         }
+        if let (Some(link), Some(widget)) = (link, &self.network) {
+            let (received, sent) = widget.speeds(&link.interface);
+            facts.push(("Download", received));
+            facts.push(("Upload", sent));
+        }
         for (key, value) in facts {
             self.notice(sheet, &format!("{key}: {value}"), theme::CONTROL_S);
         }
@@ -615,20 +655,18 @@ impl Coral {
         if let Some(failed) = failure(status, &station.ssid) {
             self.notice(sheet, failed, theme::CONTROL_S);
         }
+        sheet.divide();
         if station.current {
-            sheet.push(label("Disconnect"), theme::CONTROL, Action::Disconnect);
+            sheet.action(Icon::Disconnect, "Disconnect", Action::Disconnect);
         } else if joinable(station) {
             let busy = joining(status, &station.ssid);
             let text = if busy { "Connecting…" } else { "Connect" };
             let action = Action::Connect(station.ssid.clone());
-            sheet
-                .push(label(text), theme::CONTROL, action)
-                .state
-                .disabled = busy;
+            sheet.action(Icon::Connect, text, action).state.disabled = busy;
         }
         if station.saved {
             let action = Action::Show(Page::Forget(station.ssid.clone()));
-            sheet.push(label("Forget"), theme::CONTROL, action);
+            sheet.action(Icon::Forget, "Forget", action).danger = Fade::at(true);
         }
     }
 
@@ -638,13 +676,13 @@ impl Coral {
         let warning = "Its saved settings will be removed.";
         self.notice(sheet, warning, theme::CONTROL);
         let action = Action::Forget(ssid.to_vec());
-        sheet.push(label("Forget network"), theme::CONTROL, action);
+        sheet.action(Icon::Forget, "Forget network", action).danger = Fade::at(true);
     }
 
     fn password_page(&mut self, sheet: &mut Sheet, status: &Status, ssid: &[u8], enough: bool) {
         let name = String::from_utf8_lossy(ssid);
         self.heading(sheet, &name, Page::Networks);
-        sheet.bottom += GAP;
+        sheet.bottom += theme::ROW_GAP;
         let mut field = TextInput::new(MARGIN, 0, INNER, "Password", Some(Icon::Lock));
         field.masked = true;
         sheet.field = Some((field, sheet.bottom));
@@ -654,7 +692,7 @@ impl Coral {
         }
         let busy = joining(status, ssid);
         let text = if busy { "Connecting…" } else { "Connect" };
-        let button = sheet.push(label(text), theme::CONTROL, Action::Submit);
+        let button = sheet.action(Icon::Connect, text, Action::Submit);
         button.state.disabled = busy || !enough;
     }
 
@@ -693,27 +731,27 @@ impl Coral {
         true
     }
 
-    /// A left click on a network connects or asks for its password. A right
-    /// click shows its details.
+    /// A connected or saved network shows its details. An open one connects,
+    /// and a secured one asks for its password.
     pub fn choose_station(&mut self, qh: &QueueHandle<Self>, ssid: &[u8], button: u32) {
         let Some(widget) = &self.network else {
             return;
         };
-        let Some(station) = widget.station(ssid) else {
+        let station = widget.station(ssid);
+        let Some(station) = station.filter(|_| button == BTN_LEFT) else {
             return;
         };
-        let known = station.current || station.saved;
-        let page = match button {
-            BTN_RIGHT if known => Page::Station(ssid.to_vec()),
-            BTN_LEFT if station.current || joining(&widget.status, ssid) => return,
-            BTN_LEFT if joinable(station) => {
+        let page = if station.current || station.saved {
+            Page::Station(ssid.to_vec())
+        } else if joinable(station) {
+            if !joining(&widget.status, ssid) {
                 widget.control.connect(ssid.to_vec(), None);
-                return;
             }
-            BTN_LEFT if station.security != Security::Enterprise => {
-                Page::Password(ssid.to_vec(), station.security)
-            }
-            _ => return,
+            return;
+        } else if station.security != Security::Enterprise {
+            Page::Password(ssid.to_vec(), station.security)
+        } else {
+            return;
         };
         self.show_network_page(qh, page);
     }
@@ -837,19 +875,34 @@ impl Coral {
     pub fn network_tip(&self) -> Option<(String, String)> {
         let widget = self.network.as_ref()?;
         let name = text(&widget.status.connection);
-        let widest = format!("{name}   {WIDEST_RATES}");
-        if widget.status.link.is_none() {
+        let widest = format!("{name}\n{WIDEST_RATES}");
+        let Some(link) = &widget.status.link else {
             return Some((name, widest));
-        }
-        let (received, sent) = widget.rates.map_or_else(
-            || ("…".into(), "…".into()),
-            |(received, sent)| (rate(received), rate(sent)),
-        );
-        Some((format!("{name}   ↓ {received}  ↑ {sent}"), widest))
+        };
+        let (received, sent) = widget.speeds(&link.interface);
+        Some((format!("{name}\n↓ {received}  ↑ {sent}"), widest))
+    }
+
+    /// The interface whose speeds are on screen.
+    fn watched(&self) -> Option<String> {
+        let open = self.popup.as_ref()?;
+        let widget = self.network.as_ref()?;
+        let status = &widget.status;
+        let link = match (&open.kind, &widget.page) {
+            (Kind::Tooltip(Tool::Network), _) | (Kind::Network, Page::Wired) => {
+                status.link.as_ref()
+            }
+            (Kind::Network, Page::Station(ssid)) if widget.station(ssid)?.current => {
+                status.wifi.as_ref()?.link.as_ref()
+            }
+            _ => None,
+        };
+        Some(link?.interface.clone())
     }
 
     pub fn watch_traffic(&mut self, qh: &QueueHandle<Self>) {
-        let Some(widget) = &mut self.network else {
+        let watched = self.watched();
+        let (Some(interface), Some(widget)) = (watched, &mut self.network) else {
             return;
         };
         if widget.watching {
@@ -858,7 +911,7 @@ impl Coral {
         widget.watching = true;
         widget.sample = None;
         widget.rates = None;
-        widget.measure();
+        widget.measure(&interface);
         let qh = qh.clone();
         let timer = Timer::from_duration(SAMPLE);
         let added = self.handle.insert_source(timer, move |_, _, coral| {
@@ -876,24 +929,25 @@ impl Coral {
     }
 
     fn show_traffic(&mut self, qh: &QueueHandle<Self>) -> bool {
-        let tip = Kind::Tooltip(Tool::Network);
-        let open = self.popup.as_ref().is_some_and(|open| open.kind == tip);
+        let watched = self.watched();
         let Some(widget) = &mut self.network else {
             return false;
         };
-        if !open {
+        let Some(interface) = watched else {
             widget.watching = false;
             widget.rates = None;
             return false;
-        }
-        widget.measure();
-        let Some((text, _)) = self.network_tip() else {
-            return true;
         };
-        if let Some(open) = &mut self.popup {
-            open.content.set_text(&text, &mut self.assets);
+        widget.measure(&interface);
+        if let Some((text, _)) = self.network_tip() {
+            match &mut self.popup {
+                Some(open) if open.kind == Kind::Tooltip(Tool::Network) => {
+                    open.content.set_text(&text, &mut self.assets);
+                    self.draw_popup(qh);
+                }
+                _ => self.refresh_network_panel(qh),
+            }
         }
-        self.draw_popup(qh);
         true
     }
 

@@ -130,17 +130,18 @@ pub fn divider(
     fill_rounded(canvas, area, 0, color, scale);
 }
 
-/// A 2 px line just inside the edge of `area`.
+/// A `STROKE_FOCUS` line just inside the edge of `area`.
 fn ring(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale: u32) {
+    let half = theme::STROKE_FOCUS / 2;
     let inner = Rect {
-        x: area.x + 1,
-        y: area.y + 1,
-        width: area.width - 2,
-        height: area.height - 2,
+        x: area.x + half,
+        y: area.y + half,
+        width: area.width - 2 * half,
+        height: area.height - 2 * half,
     };
-    if let Some(path) = rounded(inner, radius - 1, scale) {
+    if let Some(path) = rounded(inner, radius - half, scale) {
         let stroke = Stroke {
-            width: (2 * scale) as f32,
+            width: (theme::STROKE_FOCUS * scale) as f32,
             ..Stroke::default()
         };
         canvas.stroke_path(&path, &paint(color), &stroke, Transform::identity(), None);

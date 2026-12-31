@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::{faded, motion, theme::Theme};
+use super::{motion, theme::Theme};
 
 /// How long hover takes to fade in or out.
 const FADE: Duration = motion::QUICK;
@@ -90,8 +90,6 @@ pub struct State {
     pub row: bool,
     /// Sits on a panel and not on the bar, so fades start from its color.
     pub on_surface: bool,
-    /// Sits on a row that is highlighted too, so hover goes a step further.
-    pub raised: bool,
     /// Has the keyboard. Drawn as a ring on top of any state.
     pub focused: bool,
     pub disabled: bool,
@@ -190,13 +188,6 @@ impl State {
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);
         // Fades run between solid colors, starting from what is behind.
-        // Its fill fades in over the row, whatever color the row has by then.
-        if self.raised {
-            let (hovered, pressed) = self.pointer_levels(now);
-            let shown = hovered.max(pressed);
-            let fill = mix(theme.row_pressed, theme.pressed, pressed);
-            return ((shown > 0.0).then(|| faded(fill, shown)), theme.text);
-        }
         let base = if self.on_surface {
             theme.surface
         } else {

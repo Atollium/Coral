@@ -206,7 +206,7 @@ impl Launcher {
                 .clone();
             let mut lines = vec![label(&text.truncate(&app.name, NAME))];
             if !app.description.is_empty() {
-                let description = text.truncate_at(&app.description, NAME, theme::CAPTION);
+                let description = text.truncate_at(&app.description, NAME, theme::CAPTION_MUTED);
                 lines.push(Element::Caption(description));
             }
             let row = Element::Row(vec![
@@ -482,15 +482,15 @@ impl Launcher {
             } else {
                 "No apps found"
             };
-            let width = assets.text.measure(empty, theme::TEXT).0;
+            let width = assets.text.measure(empty, theme::BODY_MUTED).0;
             let (left, room) = self.panel.list_span();
             let x = left + room.saturating_sub(width) / 2;
             assets.text.draw(
                 canvas,
                 empty,
-                theme::TEXT,
+                theme::BODY_MUTED,
                 scale,
-                theme.muted,
+                theme::BODY_MUTED.color(theme),
                 x * scale,
                 (search_panel::TOP + theme::CONTROL_S) * scale,
             );
