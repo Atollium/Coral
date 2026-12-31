@@ -1,6 +1,3 @@
-//! Live window previews, from `ext-image-copy-capture`. Nothing is captured
-//! unless a preview is on screen.
-
 use std::{rc::Rc, time::Duration};
 
 use resvg::tiny_skia::Pixmap;
@@ -38,11 +35,8 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_h
 
 use crate::{app::Coral, ui::layout::THUMBNAIL};
 
-/// The least time between two frames of one window.
 const INTERVAL: Duration = Duration::from_millis(100);
 
-/// The capture protocols list windows on their own, so the two lists are
-/// matched by app id and title.
 struct Listed {
     handle: Toplevel,
     app_id: String,
@@ -72,7 +66,6 @@ impl Drop for Capture {
 
 #[derive(Default)]
 pub struct Captures {
-    /// Missing if the compositor lacks any of the protocols.
     managers: Option<(Sources, Copier)>,
     listed: Vec<Listed>,
     active: Vec<Capture>,
@@ -97,8 +90,6 @@ impl Captures {
         self.managers.is_some()
     }
 
-    /// Captures a window until `clear`. `nth` picks among windows that share
-    /// an app id and title.
     pub fn start(
         &mut self,
         window: Window,
@@ -143,7 +134,6 @@ impl Captures {
     }
 }
 
-/// Averages a frame down to preview size. Pixels stay in the canvas order, BGRA.
 fn shrink(data: &[u8], width: u32, height: u32, format: wl_shm::Format) -> Option<Pixmap> {
     use wl_shm::Format::{Abgr8888, Xbgr8888, Xrgb8888};
     let fit = (2.0 * THUMBNAIL.0 as f32 / width as f32)
@@ -157,7 +147,6 @@ fn shrink(data: &[u8], width: u32, height: u32, format: wl_shm::Format) -> Optio
     for (i, pixel) in out.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i as u32 % w, i as u32 / w);
         let mut sum = [0u32; 4];
-        // Four samples across each block are enough at this size.
         for sy in 0..4 {
             for sx in 0..4 {
                 let px = (((x * 4 + sx) * width) / (w * 4)).min(width - 1);
@@ -180,7 +169,6 @@ fn shrink(data: &[u8], width: u32, height: u32, format: wl_shm::Format) -> Optio
 }
 
 impl Coral {
-    /// Asks for the next frame of a capture.
     fn capture_frame(&mut self, id: u64, qh: &QueueHandle<Self>) {
         let Some(capture) = self.captures.get(id) else {
             return;
@@ -225,7 +213,6 @@ impl Coral {
         if let Some(image) = image {
             self.set_preview(qh, &window, Rc::new(image));
         }
-        // The compositor answers once the window changes.
         self.capture_later(id, qh);
     }
 
@@ -336,7 +323,6 @@ impl Dispatch<Frame, u64> for Coral {
                 if let Some(frame) = coral.captures.get(id).and_then(|c| c.frame.take()) {
                     frame.destroy();
                 }
-                // The window changed size. Other failures are not retried.
                 if reason == WEnum::Value(frame::FailureReason::BufferConstraints) {
                     coral.capture_later(id, qh);
                 }

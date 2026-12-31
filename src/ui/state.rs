@@ -1,13 +1,9 @@
-//! The six interaction states, shared by every interactive component.
-
 use std::time::{Duration, Instant};
 
 use super::{motion, theme::Theme};
 
-/// How long hover takes to fade in or out.
 const FADE: Duration = motion::QUICK;
 
-/// A position and size in logical pixels.
 #[derive(Clone, Copy, Default)]
 pub struct Rect {
     pub x: u32,
@@ -23,10 +19,8 @@ impl Rect {
     }
 }
 
-/// What the left button or the pointer did.
 #[derive(Clone, Copy)]
 pub enum Input {
-    /// The pointer is at (x, y).
     At(f64, f64),
     Gone,
     Press,
@@ -35,16 +29,13 @@ pub enum Input {
 
 #[derive(Default)]
 pub struct Response {
-    /// The look changed.
     pub redraw: bool,
     pub clicked: bool,
 }
 
-/// An on/off value that takes `FADE` to get from one end to the other.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Fade {
     on: bool,
-    /// Level (0 to 1) and time at the last change.
     since: Option<(f32, Instant)>,
 }
 
@@ -82,20 +73,15 @@ impl Fade {
 pub struct State {
     active: Fade,
     hovered: Fade,
-    /// Held down with the pointer still on it.
     pressed: Fade,
     held: bool,
-    /// Active is a quiet highlight and not an accent fill.
     pub subtle: bool,
     pub row: bool,
-    /// Sits on a panel and not on the bar, so fades start from its color.
     pub on_surface: bool,
-    /// Has the keyboard. Drawn as a ring on top of any state.
     pub focused: bool,
     pub disabled: bool,
 }
 
-/// Blends two 0xAARRGGBB colors, `t` from 0 to 1.
 pub fn mix(from: u32, to: u32, t: f32) -> u32 {
     let (from, to) = (from.to_be_bytes(), to.to_be_bytes());
     u32::from_be_bytes(std::array::from_fn(|i| {
@@ -113,7 +99,6 @@ impl State {
             Input::At(x, y) => hovered = area.contains(x, y),
             Input::Gone => hovered = false,
             Input::Press => self.held = hovered,
-            // Releasing outside cancels the click.
             Input::Release => {
                 clicked = self.held && hovered && !self.disabled;
                 self.held = false;
@@ -127,7 +112,6 @@ impl State {
         }
     }
 
-    /// Carries fades over to a rebuilt component, so they do not restart.
     pub fn carry(&mut self, old: &State) {
         let mut active = old.active;
         active.set(self.active.on, Instant::now());
@@ -141,7 +125,6 @@ impl State {
         self.hovered.on
     }
 
-    /// Held down with the pointer on it.
     pub fn pressed(&self) -> bool {
         self.pressed.on
     }
@@ -150,12 +133,10 @@ impl State {
         self.active.on
     }
 
-    /// How far the look has moved to active, 0 to 1.
     pub fn active_level(&self, now: Instant) -> f32 {
         self.active.level(now)
     }
 
-    /// How far the look has moved to hovered and to pressed, 0 to 1.
     pub fn pointer_levels(&self, now: Instant) -> (f32, f32) {
         (self.hovered.level(now), self.pressed.level(now))
     }
@@ -164,7 +145,6 @@ impl State {
         self.active.set(active, Instant::now());
     }
 
-    /// Disabled has one look.
     fn look(&self) -> (bool, bool, bool) {
         if self.disabled {
             return (false, false, false);
@@ -172,7 +152,6 @@ impl State {
         (self.active.on, self.hovered.on, self.pressed.on)
     }
 
-    /// Whether another frame is needed to finish a fade.
     pub fn animating(&self, now: Instant) -> bool {
         !self.disabled
             && [self.active, self.hovered, self.pressed]
@@ -180,14 +159,12 @@ impl State {
                 .any(|fade| fade.animating(now))
     }
 
-    /// Background (None means the surface shows through) and foreground.
     pub fn colors(&self, theme: &Theme, now: Instant) -> (Option<u32>, u32) {
         if self.disabled {
             return (None, theme.muted);
         }
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);
-        // Fades run between solid colors, starting from what is behind.
         let base = if self.on_surface {
             theme.surface
         } else {

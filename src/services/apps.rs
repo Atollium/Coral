@@ -1,5 +1,3 @@
-//! Installed apps: names, icons and how to start them, by a window's app id.
-
 use std::{
     collections::{hash_map::Entry, HashMap},
     env, fs,
@@ -10,7 +8,6 @@ use std::{
     time::SystemTime,
 };
 
-/// The usual places for apps and icons, most important first.
 fn data_dirs() -> Vec<PathBuf> {
     let var = |name: &str| env::var(name).ok().filter(|v| !v.is_empty());
     let home = var("XDG_DATA_HOME")
@@ -20,7 +17,6 @@ fn data_dirs() -> Vec<PathBuf> {
     home.into_iter().chain(env::split_paths(&system)).collect()
 }
 
-/// The icon theme chosen for GTK apps, if any.
 fn theme() -> Option<String> {
     let config = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -32,7 +28,6 @@ fn theme() -> Option<String> {
     })
 }
 
-/// A value from the main section of a desktop entry.
 fn field<'a>(entry: &'a str, name: &str) -> Option<&'a str> {
     entry
         .lines()
@@ -75,8 +70,6 @@ fn localized<'a>(entry: &'a str, name: &str, locales: &[String]) -> Option<&'a s
         .or_else(|| field(entry, name))
 }
 
-/// The desktop entry of an app. Window ids do not always match file names, so
-/// this also tries `StartupWMClass` and the last part of dotted names.
 fn entry(dirs: &[PathBuf], app: &str) -> Option<String> {
     let apps = || dirs.iter().map(|dir| dir.join("applications"));
     for name in [app.to_string(), app.to_lowercase()] {
@@ -101,10 +94,7 @@ fn entry(dirs: &[PathBuf], app: &str) -> Option<String> {
         })
 }
 
-// shortcut: looks in the common folder layouts and does not read index.theme,
-// so icons a theme inherits from a third theme are missed.
 fn themed(dirs: &[PathBuf], theme: Option<&str>, name: &str) -> Option<PathBuf> {
-    // Sizes that scale down cleanly to 24 or 48 come first.
     const SIZES: [u32; 10] = [48, 64, 72, 96, 128, 256, 32, 24, 22, 16];
     let themes = theme.into_iter().chain(["hicolor"]);
     for theme in themes {
@@ -131,7 +121,6 @@ fn themed(dirs: &[PathBuf], theme: Option<&str>, name: &str) -> Option<PathBuf> 
 }
 
 fn find(dirs: &[PathBuf], theme: Option<&str>, app: &str) -> Option<PathBuf> {
-    // The app id comes from another program. Keep it from naming other folders.
     if app.is_empty() || app.contains('/') {
         return None;
     }
@@ -151,7 +140,6 @@ pub struct App {
     pub description: String,
     pub id: String,
     pub terms: String,
-    /// The `Categories` of the desktop entry, separated by `;`.
     pub categories: String,
     icon: String,
     entry: String,
@@ -173,7 +161,6 @@ fn listed(entry: &str, desktops: &str) -> bool {
         && names("NotShowIn") != Some(true)
 }
 
-/// How many folders deep apps are looked for.
 const DEPTH: u8 = 3;
 
 fn scan(dir: &Path, prefix: &str, depth: u8, found: &mut HashMap<String, String>) {
@@ -238,8 +225,6 @@ fn collect(dirs: &[PathBuf], desktops: &str) -> Vec<App> {
     apps
 }
 
-/// Where each applications folder leads and when it last changed. The path
-/// matters on NixOS, where store files all carry the same time.
 type Stamp = Vec<(PathBuf, Option<SystemTime>)>;
 
 fn stamp(dir: &Path, depth: u8, found: &mut Stamp) {
@@ -255,7 +240,6 @@ fn stamp(dir: &Path, depth: u8, found: &mut Stamp) {
     }
 }
 
-/// Every listed app, read again only after an applications folder changed.
 #[derive(Default)]
 pub struct Catalog {
     stamp: Stamp,
@@ -321,18 +305,14 @@ fn describe(entry: &str, fallback: &str, icon: Option<PathBuf>) -> Info {
     }
 }
 
-/// What the desktop entry says about an app.
 pub struct Info {
     pub name: String,
-    /// The SVG or PNG icon, if one is installed.
     pub icon: Option<PathBuf>,
-    /// The command that starts it. Empty if it cannot be started.
     exec: Vec<String>,
     terminal: bool,
     dir: Option<PathBuf>,
 }
 
-/// Splits an `Exec` value into arguments, without the file and URL codes.
 fn command(exec: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut arg = String::new();
@@ -342,7 +322,6 @@ fn command(exec: &str) -> Vec<String> {
         match c {
             '"' => (quoted, started) = (!quoted, true),
             '\\' if quoted => arg.extend(chars.next()),
-            // `%%` is a percent sign. Other codes name files we do not have.
             '%' => arg.extend(chars.next().filter(|&c| c == '%')),
             c if c.is_whitespace() && !quoted => {
                 if started || !arg.is_empty() {
@@ -373,22 +352,17 @@ impl Info {
         !self.exec.is_empty()
     }
 
-    /// Starts the app, detached from Coral.
     pub fn launch(&self) {
         if !self.can_launch() {
             return;
         }
-        // The shell exits at once, so the app is not our child to wait for.
-        // Arguments are passed as they are, never read as shell code.
         let mut shell = Command::new("sh");
         shell.args(["-c", r#""$@" >/dev/null 2>&1 &"#, "sh"]);
         if self.terminal {
-            // shortcut: `$TERMINAL` or foot; use the config file once it exists.
             shell.arg(env::var("TERMINAL").unwrap_or_else(|_| "foot".into()));
             shell.arg("-e");
         }
         shell.args(&self.exec).stdin(Stdio::null());
-        // Its own group, so Ctrl+C on Coral does not reach the app.
         shell.process_group(0);
         if let Some(dir) = &self.dir {
             shell.current_dir(dir);

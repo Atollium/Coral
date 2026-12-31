@@ -1,5 +1,3 @@
-//! Volume: scroll the speaker to change the output, click it for every app.
-
 pub mod mixer;
 
 use std::time::Instant;
@@ -18,9 +16,7 @@ const STEP: u32 = 5;
 
 pub struct Volume {
     control: Control,
-    /// Without an output the button is hidden.
     pub sound: Sound,
-    /// Scrolling that does not add up to a step yet.
     scrolled: f64,
 }
 
@@ -55,14 +51,11 @@ fn wording(percent: u32, muted: bool) -> String {
     }
 }
 
-/// Everything `text` can turn into while its tooltip is open.
 pub fn texts() -> impl Iterator<Item = String> {
     let levels = (0..=100).map(|percent| wording(percent, false));
     levels.chain([wording(0, true)])
 }
 
-/// The volume after `steps`, up being positive. Scrolling never amplifies past
-/// 100%, and never lowers a volume that is already past it.
 fn stepped(percent: u32, steps: i32) -> u32 {
     let change = steps.unsigned_abs() * STEP;
     if steps > 0 {
@@ -73,7 +66,6 @@ fn stepped(percent: u32, steps: i32) -> u32 {
 }
 
 impl Coral {
-    /// Adds, updates or removes each bar's button to match the output.
     pub fn show_volume(&mut self, index: usize) {
         let output = self.volume.as_ref().and_then(|v| v.sound.output);
         let mic_muted = self
@@ -95,7 +87,6 @@ impl Coral {
         }
     }
 
-    /// The server reports a new state.
     pub fn volume_changed(&mut self, qh: &QueueHandle<Self>, sound: Sound) {
         let Some(volume) = &mut self.volume else {
             return;
@@ -103,7 +94,6 @@ impl Coral {
         if volume.sound == sound {
             return;
         }
-        // The bar also marks a muted microphone.
         let muted = |sound: &Sound| sound.input.is_some_and(|input| input.muted);
         let bar_changed =
             volume.sound.output != sound.output || muted(&volume.sound) != muted(&sound);
@@ -114,17 +104,14 @@ impl Coral {
         self.refresh_volume_popup(qh);
     }
 
-    /// The bar's button follows the output.
     fn show_output(&mut self, qh: &QueueHandle<Self>) {
         for index in 0..self.bars.len() {
             self.show_volume(index);
-            // The taskbar gives way when the button appears.
             self.update_taskbar(index);
             self.draw(qh, index);
         }
     }
 
-    /// Brings an open tooltip or mixer up to date.
     fn refresh_volume_popup(&mut self, qh: &QueueHandle<Self>) {
         let (Some(volume), Some(open)) = (&self.volume, &mut self.popup) else {
             return;
@@ -145,7 +132,6 @@ impl Coral {
         self.draw_popup(qh);
     }
 
-    /// Does what the mixer asked, showing it before the server confirms.
     pub fn apply_volume(&mut self, qh: &QueueHandle<Self>, change: Change) {
         let Some(volume) = &mut self.volume else {
             return;
@@ -184,7 +170,6 @@ impl Coral {
         match change {
             Change::Volume(_, new) => {
                 if level.muted && !new.muted {
-                    // Changing the level also unmutes, fading in to it.
                     volume.control.set_muted(target, false, new);
                 } else if level.percent() != new.percent() {
                     volume.control.set_volume(target, new);
@@ -206,7 +191,6 @@ impl Coral {
         }
     }
 
-    /// Whole steps from scrolling `notches`, positive downward.
     pub fn volume_steps(&mut self, notches: f64) -> i32 {
         let Some(volume) = &mut self.volume else {
             return 0;

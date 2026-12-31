@@ -37,9 +37,7 @@ pub struct Status {
     pub connection: Network,
     pub wifi: Option<Wifi>,
     pub link: Option<Link>,
-    /// The network being connected to.
     pub joining: Option<Vec<u8>>,
-    /// The last one that could not be, until the list is closed.
     pub failed: Option<(Vec<u8>, Failure)>,
 }
 
@@ -59,9 +57,7 @@ pub struct Link {
 #[derive(Clone, PartialEq)]
 pub struct Wifi {
     pub enabled: bool,
-    /// Held off by a hardware switch.
     pub blocked: bool,
-    /// Of the Wi-Fi device, which may not be the primary one.
     pub link: Option<Link>,
     pub stations: Vec<Station>,
 }
@@ -121,15 +117,12 @@ enum Message {
     Wifi(bool),
     Disconnect,
     Forget(Vec<u8>),
-    /// A device's new state, and why.
     Device(OwnedObjectPath, u32, u32),
 }
 
-/// A connection that was asked for and has not finished.
 struct Joining {
     ssid: Vec<u8>,
     device: OwnedObjectPath,
-    /// The profile made for it, removed again if it does not work.
     added: Option<OwnedObjectPath>,
 }
 
@@ -216,7 +209,6 @@ fn device_state(message: &zbus::Message) -> Option<Message> {
     ))
 }
 
-/// Gives up on a connection, with any profile made for it.
 fn abandon(connection: &Connection, joining: &mut Option<Joining>) {
     if let Some(profile) = joining.take().and_then(|joining| joining.added) {
         if let Err(error) = delete(connection, &profile) {
@@ -555,7 +547,6 @@ fn scan(connection: &Connection) -> zbus::Result<()> {
     Ok(())
 }
 
-/// A password makes a new profile, and NetworkManager fills in the rest.
 fn connect(connection: &Connection, ssid: &[u8], password: Option<&str>) -> zbus::Result<Joining> {
     let device = device(connection)?;
     let saved = saved(connection)?;
@@ -618,7 +609,6 @@ fn delete(connection: &Connection, profile: &OwnedObjectPath) -> zbus::Result<()
     Ok(())
 }
 
-/// Removes every profile of a network.
 fn forget(connection: &Connection, ssid: &[u8]) -> zbus::Result<()> {
     while let Some(profile) = saved(connection)?.remove(ssid) {
         delete(connection, &profile)?;

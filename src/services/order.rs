@@ -1,24 +1,18 @@
-//! The order of apps on the taskbar, and which are pinned. Pins are kept in
-//! a state file, apart from any config.
-
 use std::{env, fs, io, path::PathBuf};
 
 use super::windows::App;
 
-/// One button's worth of an app.
 #[derive(Debug, PartialEq)]
 pub struct Entry {
     pub id: String,
     pub pinned: bool,
     pub focused: bool,
-    /// Zero for a pinned app that is closed.
     pub windows: usize,
 }
 
 #[derive(Default)]
 pub struct Order {
     pinned: Vec<String>,
-    /// Open apps that are not pinned, in the order shown.
     running: Vec<String>,
 }
 
@@ -30,7 +24,6 @@ fn file() -> Option<PathBuf> {
     Some(state.join("coral/pinned"))
 }
 
-/// Moves `app` to `index` within `list`, if it is there.
 fn shift(list: &mut Vec<String>, app: &str, index: usize) {
     if let Some(at) = list.iter().position(|a| a == app) {
         let app = list.remove(at);
@@ -50,7 +43,6 @@ impl Order {
         order
     }
 
-    /// Writes a new file and renames it over the old, so pins are never half saved.
     fn write(&self) -> io::Result<()> {
         let Some(path) = file() else {
             return Ok(());
@@ -83,17 +75,14 @@ impl Order {
 
     pub fn unpin(&mut self, app: &str) {
         self.pinned.retain(|a| a != app);
-        // It stays near where it was.
         self.running.insert(0, app.into());
     }
 
-    /// Moves an app within its group, pinned or not.
     pub fn reorder(&mut self, app: &str, index: usize) {
         shift(&mut self.pinned, app, index);
         shift(&mut self.running, app, index);
     }
 
-    /// Pinned apps first, then the other open ones.
     pub fn entries(&mut self, apps: &[App]) -> Vec<Entry> {
         self.running.retain(|a| apps.iter().any(|app| &app.id == a));
         for app in apps {

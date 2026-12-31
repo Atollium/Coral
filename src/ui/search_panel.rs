@@ -13,16 +13,12 @@ use super::{
 };
 
 const RADIUS: u32 = theme::RADIUS_PANEL;
-/// Width of the list and the space around it.
 const WIDTH: u32 = 367;
 pub const PADDING: u32 = theme::PANEL_PADDING;
 const FIELD: u32 = theme::CONTROL_L;
-/// The line under the search field, which has space around it.
 const LINE: u32 = FIELD + 2 * PADDING;
-/// Where the column and the list start, below that line.
 pub const TOP: u32 = LINE + theme::DIVIDER + PADDING;
 const ROWS: usize = 9;
-/// The line above the footer, and the footer with space around it.
 const FOOT: u32 = theme::DIVIDER + footer::HEIGHT + 2 * PADDING;
 
 pub struct SearchPanel {
@@ -33,9 +29,7 @@ pub struct SearchPanel {
 }
 
 impl SearchPanel {
-    /// `side` is the width of a column left of the list.
     pub fn new(placeholder: &'static str, side: u32) -> Self {
-        // A column beside the list has a divider, with the same space each side.
         let column = side + 2 * PADDING + theme::DIVIDER;
         let full = column + WIDTH;
         let width = full - 2 * PADDING;
@@ -51,13 +45,11 @@ impl SearchPanel {
         }
     }
 
-    /// The left edge and width of the list.
     pub fn list_span(&self) -> (u32, u32) {
         let width = WIDTH - 2 * PADDING;
         (self.size.0 - PADDING - width, width)
     }
 
-    /// The left edge, top and width of the row kept for a footer.
     pub fn footer_span(&self) -> (u32, u32, u32) {
         let (width, height) = self.size;
         (

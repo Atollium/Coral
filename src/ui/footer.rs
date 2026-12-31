@@ -1,5 +1,3 @@
-//! The foot of a panel: a name at the left and icon buttons at the right.
-
 use std::time::Instant;
 
 use resvg::tiny_skia::PixmapMut;
@@ -18,13 +16,11 @@ pub const HEIGHT: u32 = SIDE;
 
 pub struct Footer {
     name: Element,
-    /// Where the name starts.
     at: (u32, u32),
     buttons: Vec<Button>,
 }
 
 impl Footer {
-    /// `x`, `y` and `width` are those of the row. The last icon is rightmost.
     pub fn new(x: u32, y: u32, width: u32, (mark, name): (Icon, &str), icons: &[Icon]) -> Self {
         let count = icons.len() as u32;
         let buttons = icons
@@ -55,21 +51,18 @@ impl Footer {
         self.buttons[index].area()
     }
 
-    /// Draws the keyboard ring on one button, or none.
     pub fn focus(&mut self, index: Option<usize>) {
         for (i, button) in self.buttons.iter_mut().enumerate() {
             button.state.focused = index == Some(i);
         }
     }
 
-    /// Marks the button whose menu is open, or none.
     pub fn open(&mut self, index: Option<usize>) {
         for (i, button) in self.buttons.iter_mut().enumerate() {
             button.state.set_active(index == Some(i));
         }
     }
 
-    /// Whether to redraw, and the button that was clicked.
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
         let mut redraw = false;
         let mut chosen = None;

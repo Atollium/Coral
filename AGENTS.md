@@ -21,6 +21,11 @@ for the layout. This file is about how the maintainer works.
   run or checked.
 - Commit only as described below.
 
+## Code
+
+- **No comments, ever.** No `//`, `///`, `//!` or `/* */` in Rust, and no `#`
+  comments in TOML or Nix. Make names and structure say it instead.
+
 ## Interface
 
 - Keep it dense and consistent: little rounding and padding, sizes and spacing

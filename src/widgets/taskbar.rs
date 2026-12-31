@@ -1,6 +1,3 @@
-//! A centered icon for each pinned or open app, in the style of Windows 11.
-//! This holds the buttons; `control` decides what they do.
-
 use std::time::Instant;
 
 use resvg::tiny_skia::PixmapMut;
@@ -17,9 +14,7 @@ use crate::{
     },
 };
 
-/// The narrowest a button gets before apps overflow. The icon still fits.
 const MIN_TILE: u32 = 28;
-/// How far a held button moves before it is a drag.
 const DRAG_START: f64 = 8.0;
 
 struct Item {
@@ -28,26 +23,21 @@ struct Item {
     button: Button,
     x: Tween,
     presence: Tween,
-    /// Closed, and only still here to fade out.
     leaving: bool,
     pinned: bool,
 }
 
 struct Drag {
     app: String,
-    /// Where the pointer is, from the left edge of the button.
     grab: f64,
     from: f64,
-    /// Where the button is drawn.
     x: f64,
     moving: bool,
 }
 
 #[derive(Default)]
 pub struct Taskbar {
-    /// In the order shown, then the ones leaving.
     items: Vec<Item>,
-    /// Opens the apps that do not fit.
     more: Option<Button>,
     hidden: Vec<String>,
     drag: Option<Drag>,
@@ -57,30 +47,23 @@ pub struct Taskbar {
 pub struct Response {
     pub redraw: bool,
     pub clicked: Option<String>,
-    /// The overflow button was clicked.
     pub more: bool,
-    /// An app was dragged to this place within its group.
     pub reorder: Option<(String, usize)>,
-    /// A drag ended.
     pub dropped: bool,
 }
 
-/// How many of `count` apps get a button, and how wide the buttons are.
 fn fit(count: usize, room: u32) -> (usize, u32) {
     if count == 0 {
         return (0, TILE);
     }
     let slots = ((room + SPACING) / (MIN_TILE + SPACING)) as usize;
     if count > slots {
-        // One place goes to the overflow button.
         return (slots.saturating_sub(1), MIN_TILE);
     }
     let width = ((room + SPACING) / count as u32).saturating_sub(SPACING);
     (count, width.clamp(MIN_TILE, TILE))
 }
 
-/// Where the first of `count` buttons goes: centered on the whole bar, but
-/// kept between `min` and `max`.
 fn start(count: usize, width: u32, bar_width: u32, min: u32, max: u32) -> u32 {
     let total = (count as u32 * (width + SPACING)).saturating_sub(SPACING);
     (bar_width.saturating_sub(total) / 2)
@@ -89,9 +72,6 @@ fn start(count: usize, width: u32, bar_width: u32, min: u32, max: u32) -> u32 {
 }
 
 impl Taskbar {
-    /// Matches the buttons to the apps. Buttons that stay keep their state
-    /// and slide to their new places, between `min_x` and `max_x`. Returns
-    /// whether anything changed.
     pub fn update(
         &mut self,
         entries: &[Entry],
@@ -100,7 +80,7 @@ impl Taskbar {
         y: u32,
     ) -> bool {
         if bar_width == 0 {
-            return false; // Not configured yet.
+            return false;
         }
         let now = Instant::now();
         let room = max_x.saturating_sub(min_x);
@@ -158,7 +138,6 @@ impl Taskbar {
 
         let hidden: Vec<String> = entries[shown..].iter().map(|e| e.id.clone()).collect();
         for mut item in old {
-            // Apps that overflowed have not closed, so they just go.
             if hidden.contains(&item.app) {
                 changed = true;
                 continue;
@@ -187,7 +166,6 @@ impl Taskbar {
         changed
     }
 
-    /// Moves buttons to where they are at `now`.
     pub fn tick(&mut self, now: Instant) {
         self.items
             .retain(|item| !item.leaving || item.presence.animating(now));
@@ -209,14 +187,12 @@ impl Taskbar {
         self.drag.as_ref().is_some_and(|drag| drag.moving)
     }
 
-    /// The app whose button is at (x, y).
     pub fn app_at(&self, x: f64, y: f64) -> Option<&str> {
         self.open()
             .find(|item| item.button.area().contains(x, y))
             .map(|item| item.app.as_str())
     }
 
-    /// Where a popup for this app points: its button, or the overflow button.
     pub fn anchor(&self, app: &str) -> Option<Rect> {
         let button = self.open().find(|item| item.app == app);
         button
@@ -239,7 +215,6 @@ impl Taskbar {
         &self.hidden
     }
 
-    /// Buttons the keyboard can reach, counting the overflow button.
     pub fn count(&self) -> usize {
         self.open().count() + usize::from(self.more.is_some())
     }
@@ -248,12 +223,10 @@ impl Taskbar {
         self.open().position(|item| item.app == app)
     }
 
-    /// The app at a keyboard position. None is the overflow button.
     pub fn app(&self, index: usize) -> Option<&str> {
         self.open().nth(index).map(|item| item.app.as_str())
     }
 
-    /// Draws the focus ring on one button, or none.
     pub fn focus(&mut self, index: Option<usize>) {
         let mut position = 0;
         for item in &mut self.items {
@@ -265,8 +238,6 @@ impl Taskbar {
         }
     }
 
-    /// The pointer moved while a button is held. Returns the new place in the
-    /// group of a dragged app.
     fn drag_to(&mut self, pointer: f64) -> Option<(String, usize)> {
         let drag = self.drag.as_mut()?;
         if !drag.moving && (pointer - drag.from).abs() < DRAG_START {
@@ -276,12 +247,10 @@ impl Taskbar {
         let open = self.items.iter().filter(|item| !item.leaving);
         let dragged = open.clone().find(|item| item.app == drag.app)?;
         let group = open.filter(|item| item.pinned == dragged.pinned);
-        // It cannot leave its group: pinned apps stay first.
         let ends = group.clone().map(|item| item.x.target() as f64);
         let low = ends.clone().fold(f64::MAX, f64::min);
         let high = ends.fold(f64::MIN, f64::max);
         drag.x = (pointer - drag.grab).clamp(low, high);
-        // The nearest slot, so neighbors make way once it is halfway onto them.
         let slot = (dragged.button.area().width + SPACING) as f64;
         let index = ((drag.x - low) / slot).round() as usize;
         Some((drag.app.clone(), index))
@@ -298,7 +267,6 @@ impl Taskbar {
                 if let Some(drag) = self.drag.take().filter(|drag| drag.moving) {
                     let now = Instant::now();
                     for item in &mut self.items {
-                        // A drag is not a click.
                         item.button.handle(Input::Gone);
                         if item.app == drag.app {
                             let target = item.x.target();
@@ -312,7 +280,6 @@ impl Taskbar {
             }
             _ => {}
         }
-        // Nothing else reacts while an app is dragged over it.
         let input = match input {
             Input::At(..) if self.dragging() => return response,
             other => other,
@@ -332,7 +299,6 @@ impl Taskbar {
         response
     }
 
-    /// The left button went down at (x, y), which may start a drag.
     pub fn grab(&mut self, x: f64, y: f64) {
         let drag = self
             .open()
@@ -361,7 +327,6 @@ impl Taskbar {
         scale: u32,
         now: Instant,
     ) {
-        // A dragged button is on top.
         let dragged = |item: &&Item| {
             self.drag
                 .as_ref()
@@ -386,7 +351,6 @@ mod tests {
         assert_eq!(start(1, TILE, 1000, 48, 900), 480);
         assert_eq!(start(2, TILE, 1000, 48, 900), 458);
         assert_eq!(start(30, TILE, 1000, 48, 900), 48);
-        // A wide clock pushes the buttons left.
         assert_eq!(start(10, TILE, 1000, 48, 600), 164);
         assert_eq!(fit(2, 500), (2, TILE));
         assert_eq!(fit(12, 424), (12, 31));

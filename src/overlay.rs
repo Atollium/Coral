@@ -27,7 +27,6 @@ use crate::{
 };
 
 const MARGIN: u32 = theme::SCREEN_GAP;
-/// How far the panel slides as it appears. No more than `MARGIN`.
 const SLIDE: f32 = 8.0;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_LEFT: u32 = 0x110;
@@ -37,9 +36,7 @@ struct Shade {
 }
 
 pub struct Overlay {
-    /// Covers the screen to catch clicks outside. It is drawn only when sized.
     layer: LayerSurface,
-    /// The launcher itself, so a redraw touches no more than the panel.
     panel: wl_surface::WlSurface,
     place: WlSubsurface,
     shades: Vec<Shade>,
@@ -71,7 +68,6 @@ impl Overlay {
         self.launcher.over_text()
     }
 
-    /// The selected part of the search text.
     pub fn selection(&self) -> Option<String> {
         self.launcher.selection().map(str::to_string)
     }
@@ -86,7 +82,6 @@ impl Overlay {
         (MARGIN, y)
     }
 
-    /// Stops taking input, so only the fading panel is left.
     fn retire(&mut self, compositor: &CompositorState) {
         self.shades.clear();
         self.layer
@@ -130,7 +125,6 @@ impl Overlay {
         };
         canvas.fill(0);
         let appear = self.appear.value(now);
-        // It comes out of the bar.
         let rest = if top { SLIDE } else { 0.0 };
         let slide = SLIDE * (1.0 - appear) * if top { -1.0 } else { 1.0 };
         let down = ((rest + slide) * scale as f32) as i32;
@@ -198,9 +192,7 @@ impl Coral {
             .subcompositor
             .create_subsurface(layer.wl_surface().clone(), qh);
         place.set_desync();
-        // No input, so the pointer is read from the surface under it.
         self.ignore_pointer(&panel);
-        // Reopened while the last one was still fading.
         self.closing_overlay = None;
         let bar = &mut self.bars[index];
         bar.launcher.state.set_active(true);
@@ -254,7 +246,6 @@ impl Coral {
         if main {
             overlay.size = size;
             let (x, y) = overlay.origin(top);
-            // Room above the panel for it to slide down from a top bar.
             let slack = if top { SLIDE as u32 } else { 0 };
             overlay
                 .place

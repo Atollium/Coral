@@ -1,6 +1,3 @@
-//! All text: shaped by cosmic-text, rasterized by swash, darkened and blended
-//! by Clearstem. Geist first; other scripts and emoji come from system fonts.
-
 use std::{collections::HashMap, sync::Arc};
 
 use super::theme;
@@ -24,10 +21,8 @@ use swash::{
 
 const SANS: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
 const MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
-/// Shaped strings kept before starting over, so changing text cannot pile up.
 const LINES: usize = 256;
 
-/// The bundled fonts go in first, so they win over installed copies.
 fn fonts() -> FontSystem {
     let mut db = fontdb::Database::new();
     for font in [SANS, MONO] {
@@ -36,7 +31,6 @@ fn fonts() -> FontSystem {
     db.load_system_fonts();
     db.set_sans_serif_family("Geist");
     db.set_monospace_family("Geist Mono");
-    // Only picks between the Chinese, Japanese and Korean forms of a character.
     let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
@@ -62,10 +56,7 @@ pub struct Text {
     fonts: FontSystem,
     context: ScaleContext,
     lut: CoverageLut,
-    /// Shaped text by size in logical pixels, then string, so that looking
-    /// one up copies nothing.
     lines: HashMap<u32, HashMap<String, Line>>,
-    /// Glyph images by font, glyph, size and subpixel position.
     glyphs: HashMap<(CacheKey, bool), Option<Image>>,
 }
 
@@ -81,8 +72,6 @@ impl Default for Text {
     }
 }
 
-/// Ascent and descent of Geist, which set the line box even when another font
-/// draws some of the glyphs.
 fn line_box(size: f32) -> (f32, f32) {
     let font = FontRef::from_index(SANS, 0).expect("bundled font is valid");
     let metrics = font.metrics(&[]).scale(size);
@@ -90,7 +79,6 @@ fn line_box(size: f32) -> (f32, f32) {
 }
 
 impl Text {
-    /// Applies kerning, ligatures, text direction and font fallback.
     fn shape(&mut self, text: &str, size: u32) -> &Line {
         let cached = |lines: &HashMap<u32, HashMap<String, Line>>| {
             lines.get(&size).is_some_and(|sized| sized.contains_key(text))
@@ -113,7 +101,6 @@ impl Text {
         buffer.set_wrap(Wrap::None);
         buffer.set_size(None, None);
         buffer.set_text(
-            // Labels are one line.
             &text.replace(['\n', '\r'], " "),
             &Attrs::new().family(Family::SansSerif),
             Shaping::Advanced,
@@ -132,7 +119,6 @@ impl Text {
         )
     }
 
-    /// Width and line height in logical pixels.
     pub fn measure(&mut self, text: &str, style: theme::Type) -> (u32, u32) {
         let size = style.size;
         let (ascent, descent) = line_box(size as f32);
@@ -142,13 +128,11 @@ impl Text {
         )
     }
 
-    /// `text` cut with an ellipsis so it is at most `max` logical pixels wide.
     pub fn truncate(&mut self, text: &str, max: u32) -> String {
         self.truncate_at(text, max, theme::BODY)
     }
 
     pub fn truncate_at(&mut self, text: &str, max: u32, style: theme::Type) -> String {
-        // Far more than fits, so a huge title is not shaped whole.
         let chars: Vec<char> = text.chars().take(200).collect();
         if chars.len() == text.chars().count() && self.measure(text, style).0 <= max {
             return text.to_string();
@@ -166,8 +150,6 @@ impl Text {
         cut(low)
     }
 
-    /// Draws with the top left corner at (x, y), in physical pixels, over
-    /// whatever is already on the canvas. `size` is in logical pixels.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -215,11 +197,9 @@ impl Text {
                         continue;
                     }
                     let i = (row * image.placement.width + column) as usize;
-                    // The canvas is BGRA, as Wayland wants it.
                     let pixel = &mut pixels[(py * width + px) as usize];
                     let under = [pixel[2], pixel[1], pixel[0]];
                     let [r, g, b] = match image.content {
-                        // Emoji keep their own colors.
                         Content::Color => {
                             let source = &image.data[i * 4..i * 4 + 4];
                             let alpha = source[3] as u32;
@@ -252,7 +232,6 @@ fn rasterize(
     let mut scaler = context
         .builder(font.as_swash())
         .size(ppem)
-        // Variable system fonts may default to another weight.
         .variations([("wght", theme::WEIGHT)])
         .build();
     let mut darkening = compute_darkening(&DarkeningParams::DEFAULT, ppem, theme::WEIGHT, 1);

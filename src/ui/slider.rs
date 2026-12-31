@@ -1,5 +1,3 @@
-//! A horizontal value from 0 to 1, dragged or stepped, with its readout.
-
 use std::time::Instant;
 
 use resvg::tiny_skia::{FillRule, PixmapMut, Transform};
@@ -14,24 +12,17 @@ use super::{
 
 const TRACK: f32 = 4.0;
 const HANDLE: f32 = 4.0;
-/// Handle height at rest, and what hovering and holding each add.
 const HEIGHT: f32 = 12.0;
 const GROW: f32 = 3.0;
-/// Clear space between the handle and the track on each side.
 const GAP: f32 = 3.0;
-/// Room for "100%", and the space before it.
 const READOUT: u32 = 36;
 const BEFORE_READOUT: u32 = theme::SPACE_S + theme::SPACE_XS;
-/// How far the track starts inside the slider, to make room for the handle.
 pub const EDGE: u32 = 2;
 
 pub struct Slider {
-    /// Active is the accent fill. Inactive, as when muted, is gray.
     pub state: State,
     value: f32,
-    /// The value on screen, which glides to `value`, except mid-drag.
     shown: Tween,
-    /// The text at the right end.
     pub readout: String,
     area: Rect,
     dragging: bool,
@@ -62,7 +53,6 @@ impl Slider {
         self.shown.go(self.value, motion::QUICK, Instant::now());
     }
 
-    /// The whole slider, readout included.
     pub fn place(&mut self, area: Rect) {
         self.area = area;
     }
@@ -71,7 +61,6 @@ impl Slider {
         self.dragging
     }
 
-    /// The part that takes the pointer, without the readout.
     fn track(&self) -> Rect {
         Rect {
             width: self.area.width.saturating_sub(READOUT + BEFORE_READOUT),
@@ -79,7 +68,6 @@ impl Slider {
         }
     }
 
-    /// Returns whether the look changed. A drag goes on outside the slider.
     pub fn handle(&mut self, input: Input) -> bool {
         let before = self.value;
         match input {
@@ -94,8 +82,6 @@ impl Slider {
             let start = f64::from(track.x + EDGE);
             let length = f64::from(track.width.saturating_sub(2 * EDGE).max(1));
             self.value = ((self.pointer - start) / length).clamp(0.0, 1.0) as f32;
-            // A click glides there. A drag stays under the pointer, after
-            // finishing whatever is left of that glide.
             let now = Instant::now();
             if matches!(input, Input::Press) {
                 self.shown.go(self.value, motion::SLOW, now);
@@ -135,7 +121,6 @@ impl Slider {
         let middle = track.y as f32 + track.height as f32 / 2.0;
         let start = (track.x + EDGE) as f32;
         let end = start + track.width.saturating_sub(2 * EDGE) as f32;
-        // Not rounded to whole pixels, so that it glides.
         let at = start + (end - start) * self.shown.value(now);
         let mut pill = |from: f32, to: f32, height: f32, color: u32| {
             let s = scale as f32;

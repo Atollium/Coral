@@ -1,22 +1,15 @@
-//! Timing for everything that moves.
-
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
-/// Hover, press, focus and the indicator line.
 pub const QUICK: Duration = Duration::from_millis(80);
-/// Apps opening and closing, and popups.
 pub const SLOW: Duration = Duration::from_millis(120);
 
-/// How long the pointer rests on something before its tooltip or previews
-/// open. Not an animation, so reducing motion keeps it.
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(400);
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
-/// Turns all animations off.
 pub fn reduce() {
     REDUCED.store(true, Ordering::Relaxed);
 }
@@ -25,14 +18,11 @@ pub fn reduced() -> bool {
     REDUCED.load(Ordering::Relaxed)
 }
 
-/// A number that eases to its target.
 #[derive(Clone, Copy, Default)]
 pub struct Tween {
     from: f32,
     to: f32,
-    /// Start and length of the current motion.
     run: Option<(Instant, Duration)>,
-    /// Overshoots a little before settling.
     spring: bool,
 }
 
@@ -45,14 +35,12 @@ impl Tween {
         }
     }
 
-    /// From 0 to 1, for something that has just opened.
     pub fn appear(now: Instant) -> Self {
         let mut tween = Self::new(0.0);
         tween.go(1.0, SLOW, now);
         tween
     }
 
-    /// Back to 0, for something that is closing.
     pub fn vanish(&mut self, now: Instant) {
         self.go(0.0, SLOW, now);
     }
@@ -94,7 +82,6 @@ impl Tween {
         self.from + (self.to - self.from) * eased
     }
 
-    /// How much of the current motion is left, if any.
     pub fn remaining(&self, now: Instant) -> Option<Duration> {
         let (since, length) = self.run?;
         length

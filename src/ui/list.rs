@@ -24,15 +24,11 @@ pub struct List {
     len: usize,
     selected: usize,
     offset: usize,
-    /// The arrows are in use, so the selection shows its line.
     keyed: bool,
-    /// A search shows what Enter opens.
     searching: bool,
     scrolled: f64,
     pointer: Option<(f64, f64)>,
-    /// Where the view is, in pixels from the top of the whole list.
     glide: Tween,
-    /// The first row built. Rows are placed relative to it.
     first: usize,
     rows: Vec<Button>,
 }
@@ -81,7 +77,6 @@ impl List {
     }
 
     pub fn step(&mut self, by: isize) {
-        // The first press down only shows where the selection is.
         let hidden = !self.keyed && !self.searching;
         self.keyed = true;
         if hidden && by > 0 {
@@ -118,7 +113,6 @@ impl List {
         moved
     }
 
-    /// Builds the rows in view, and while scrolling those passing through.
     pub fn fill(
         &mut self,
         text: &mut Text,
@@ -126,7 +120,6 @@ impl List {
     ) {
         let now = Instant::now();
         let target = (self.offset as u32 * STEP) as f32;
-        // A long jump, as when wrapping around, is not animated.
         if (target - self.glide.value(now)).abs() > self.area.height as f32 {
             self.glide = Tween::new(target);
         }
@@ -143,7 +136,6 @@ impl List {
             .collect();
         self.first = first;
         for index in first..end {
-            // Kept rows keep their fades.
             let kept = old.iter_mut().find(|(i, _)| *i == index);
             let mut button = kept.and_then(|(_, b)| b.take()).unwrap_or_else(|| {
                 let area = Rect {
@@ -174,7 +166,6 @@ impl List {
         }
     }
 
-    /// The pointer in the rows' own coordinates.
     fn local(&self, pointer: Option<(f64, f64)>) -> Input {
         match pointer {
             Some((x, y)) if self.area.contains(x, y) => {
@@ -216,7 +207,6 @@ impl List {
     }
 
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
-        // Moving the pointer takes over from the keyboard.
         let mut taken = false;
         match input {
             Input::At(x, y) => {
@@ -256,7 +246,6 @@ impl List {
         scale: u32,
         now: Instant,
     ) {
-        // Drawn apart, so rows are cut off at the edges of the list.
         let (width, height) = (self.area.width * scale, self.area.height * scale);
         let all = (self.rows.len() as u32 * STEP * scale).max(1);
         let (Some(mut rows), Some(mut view)) =
@@ -264,7 +253,6 @@ impl List {
         else {
             return;
         };
-        // Text is blended with what is under it, so the layer cannot be clear.
         rows.fill(super::skia(theme.surface));
         for row in &self.rows {
             row.paint(&mut rows.as_mut(), theme, assets, scale, now);

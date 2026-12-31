@@ -1,5 +1,3 @@
-//! What goes inside a component: icons, arranged in rows and columns.
-
 use std::{path::PathBuf, rc::Rc};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
@@ -8,36 +6,28 @@ use super::{button, icon::Icon, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
 const LINE_GAP: u32 = 0;
-/// The box a window preview is fitted into.
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
 #[derive(Clone, PartialEq)]
 pub enum Element {
     Icon(Icon),
     Leading(Icon),
-    /// An icon beside text.
     SmallIcon(Icon),
-    /// A small mark that only informs.
     Badge(Icon),
     Label(String),
     Caption(String),
     Stack(Vec<Element>),
-    /// An icon file in its own colors, such as an app's, and its size.
     Image(Option<PathBuf>, u32),
-    /// A window preview. Empty until the first frame arrives.
     Thumbnail(Option<Rc<Pixmap>>),
-    /// A short upright line between the parts of a row.
     Rule,
     Row(Vec<Element>),
     Column(Vec<Element>),
 }
 
-/// Text whose lines sit side by side, with a rule between them.
 pub fn parted(text: &str) -> Element {
     lines(text, label)
 }
 
-/// As `parted`, in the small secondary text.
 pub fn parted_caption(text: &str) -> Element {
     lines(text, |part| Element::Caption(part.into()))
 }
@@ -65,29 +55,21 @@ pub fn image(path: Option<PathBuf>) -> Element {
     Element::Image(path, theme::ICON_APP)
 }
 
-/// The text without its digits.
 fn words(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars().filter(|c| !c.is_ascii_digit())
 }
 
-/// What every element is painted with.
 #[derive(Clone, Copy)]
 pub struct Style {
     pub color: u32,
-    /// Secondary text.
     pub muted: u32,
-    /// Dividing lines.
     pub line: u32,
-    /// Active controls use the Fill icon weight. 0 is Regular, 1 is Fill, and
-    /// in between the two cross-fade.
     pub fill: f32,
     pub scale: u32,
-    /// Size of icons around their center. 1 is normal.
     pub zoom: f32,
     pub opacity: f32,
 }
 
-/// Draws at (x, y) in physical pixels, zoomed around its own center.
 fn stamp(canvas: &mut PixmapMut, image: PixmapRef, x: u32, y: u32, zoom: f32, opacity: f32) {
     let (w, h) = (image.width() as f32, image.height() as f32);
     let (cx, cy) = (x as f32 + w / 2.0, y as f32 + h / 2.0);
@@ -105,7 +87,6 @@ fn stamp(canvas: &mut PixmapMut, image: PixmapRef, x: u32, y: u32, zoom: f32, op
 }
 
 impl Element {
-    /// Width and height in logical pixels.
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
             Element::Icon(_) => (theme::ICON, theme::ICON),
@@ -150,7 +131,6 @@ impl Element {
         }
     }
 
-    /// Where the children of a row or a stack go.
     fn places(&self, text: &mut Text, x: u32, y: u32) -> Vec<(u32, u32)> {
         let height = self.size(text).1;
         let (mut left, mut top) = (x, y);
@@ -176,8 +156,6 @@ impl Element {
         }
     }
 
-    /// Paints the change from `old`, `t` from 0 to 1. What stays glides to its
-    /// new place, and what differs cross-fades.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_change(
         &self,
@@ -217,7 +195,6 @@ impl Element {
                     }
                 }
             }
-            // Only the numbers differ, as in a transfer's progress.
             (Element::Label(a), Element::Label(b))
             | (Element::Caption(a), Element::Caption(b))
                 if words(a).eq(words(b)) =>
@@ -232,8 +209,6 @@ impl Element {
         }
     }
 
-    /// Paints with the top left corner at (x, y). Children are centered
-    /// across the direction of their row or column.
     pub fn paint(
         &self,
         canvas: &mut PixmapMut,
@@ -265,7 +240,6 @@ impl Element {
                 let image = path
                     .as_deref()
                     .and_then(|path| assets.icons.file(path, size));
-                // A generic window stands in for a missing or broken icon.
                 let image = match image {
                     Some(image) => image,
                     None => assets.icons.get(Icon::App, false, size, style.color),

@@ -1,5 +1,3 @@
-//! What goes in each kind of popup, and keeping it up to date.
-
 use std::{rc::Rc, time::Instant};
 
 use resvg::tiny_skia::Pixmap;
@@ -22,31 +20,24 @@ use crate::{
 
 const CARD_WIDTH: u32 = 216;
 const CARD_HEIGHT: u32 = 156;
-/// Room for an app's or window's name beside its icon.
 const NAME: u32 = 128;
 const TIP: u32 = 400;
 const CLOSE: u32 = theme::CONTROL_S;
 
 #[derive(Clone, PartialEq)]
 pub enum Kind {
-    /// The right-click menu of an app.
     Menu(String),
-    /// The windows of an app, shown on hover.
     Previews(String),
     Overflow,
-    /// The volume of the output and of each app.
     Mixer,
-    /// The name of an icon-only button.
     Tooltip(Tool),
     Network,
     Bluetooth,
 }
 
-/// The buttons on the bar that show only an icon and are not apps.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tool {
     Launcher,
-    /// Opens the apps that do not fit.
     More,
     Network,
     Bluetooth,
@@ -67,7 +58,6 @@ impl Tool {
     }
 }
 
-/// What choosing an item does.
 #[derive(Clone, Default, PartialEq)]
 pub enum Action {
     #[default]
@@ -78,7 +68,6 @@ pub enum Action {
     DisconnectDevice(String),
     ForgetDevice(String),
     ShowDevices(crate::widgets::bluetooth::Page),
-    /// The shown code matches.
     ConfirmPairing,
     CancelPairing,
     SubmitPin,
@@ -88,26 +77,21 @@ pub enum Action {
     SendFile(String, Option<std::path::PathBuf>),
     StopTransfer,
     ToggleWifi,
-    /// A network's row. What a click does depends on its state.
     Station(Vec<u8>),
     WiredRow,
     Connect(Vec<u8>),
-    /// Sends the typed password.
     Submit,
     Disconnect,
     Forget(Vec<u8>),
     Show(crate::widgets::network::Page),
     Launch(String),
-    /// Pins the app, or unpins it.
     Pin(String, bool),
     CloseAll(String),
     Focus(Window),
     Close(Window),
-    /// An app from the overflow popup.
     Activate(String),
 }
 
-/// The line keeps the focused window visible in the light theme too.
 fn mark_focused(card: &mut Button, focused: bool) {
     card.state.set_active(focused);
     let mark = if focused { Mark::Focused } else { Mark::None };
@@ -118,12 +102,10 @@ pub(super) struct Built {
     pub content: Popup,
     pub actions: Vec<Action>,
     pub windows: Vec<windows::Info>,
-    /// Only read, so it never takes the pointer.
     pub passive: bool,
 }
 
 impl Coral {
-    /// Icon and name, cut to fit.
     fn title(&mut self, icon: Element, name: &str) -> Element {
         let name = self.assets.text.truncate(name, NAME);
         Element::Row(vec![icon, label(&name)])
@@ -137,14 +119,12 @@ impl Coral {
         let width = bar.width;
         let windows = self.windows.of(app);
 
-        // A closed pinned app shows only its name.
         if windows.is_empty() {
             return Some(self.tooltip(&name, []));
         }
 
         let count = windows.len() as u32;
         let wide = count * (CARD_WIDTH + GAP) - GAP + 2 * PADDING;
-        // Without capture, or with too many windows for the screen, rows of titles.
         let cards = self.captures.available() && wide + 16 <= width;
         let mut items = Vec::new();
         let mut actions = Vec::new();
@@ -239,9 +219,6 @@ impl Coral {
         })
     }
 
-    /// Every tooltip is as wide as its text. One whose text changes while it
-    /// is open lists what it can turn into, which makes its surface wide
-    /// enough for the panel to glide between them.
     fn tooltip(&mut self, name: &str, can_become: impl IntoIterator<Item = String>) -> Built {
         self.tooltip_within(name, NAME, can_become)
     }
@@ -266,7 +243,6 @@ impl Coral {
             height,
         };
         let mut tip = Button::sized(area, parted(&name));
-        // It starts where the panel does.
         tip.left = true;
         let mut content = Popup::placed(vec![tip], (width, height));
         content.set_text(&name, &mut self.assets);
@@ -356,7 +332,6 @@ impl Coral {
             return;
         }
         for (i, window) in open.windows.iter().enumerate() {
-            // Windows that look alike are told apart by their order.
             let nth = open.windows[..i]
                 .iter()
                 .filter(|w| w.app_id == window.app_id && w.title == window.title)
@@ -371,7 +346,6 @@ impl Coral {
         }
     }
 
-    /// A new frame of a window arrived.
     pub fn set_preview(&mut self, qh: &QueueHandle<Self>, window: &Window, image: Rc<Pixmap>) {
         let Some(open) = &mut self.popup else {
             return;
@@ -388,7 +362,6 @@ impl Coral {
         }
     }
 
-    /// Keeps a preview popup up to date with its app's windows.
     pub fn refresh_popup(&mut self, qh: &QueueHandle<Self>) {
         let Some(open) = &self.popup else {
             return;
@@ -411,7 +384,6 @@ impl Coral {
             return;
         };
         if !same {
-            // Windows opened or closed, so the size changes too.
             if now.is_empty() || grabbed {
                 self.close_popup(qh);
             } else {
@@ -420,7 +392,6 @@ impl Coral {
             }
             return;
         }
-        // Titles or focus changed. Update in place and keep the pictures.
         let file = self.bars[index]
             .taskbar
             .info(&app)

@@ -1,6 +1,3 @@
-//! `coral ...` commands, sent to the running shell over a socket. Bind
-//! them to keys in the compositor.
-
 use std::{
     env,
     io::{self, Read, Write},
@@ -17,9 +14,7 @@ use crate::app::Coral;
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    /// Give the taskbar the keyboard.
     Focus,
-    /// Act as a click on the button at this place, counting from 1.
     Activate(usize),
     Launcher,
 }
@@ -38,7 +33,6 @@ pub fn parse(line: &str) -> Option<Command> {
     }
 }
 
-/// One socket for each Wayland session.
 fn socket() -> Option<PathBuf> {
     let runtime = env::var_os("XDG_RUNTIME_DIR")?;
     let display = env::var_os("WAYLAND_DISPLAY")?;
@@ -56,7 +50,6 @@ pub fn listen(handle: &LoopHandle<'static, Coral>) -> io::Result<()> {
     if UnixStream::connect(&path).is_ok() {
         return Err(io::Error::other("another Coral already takes them"));
     }
-    // Left behind by a Coral that was killed.
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(path)?;
     listener.set_nonblocking(true)?;
@@ -65,7 +58,6 @@ pub fn listen(handle: &LoopHandle<'static, Coral>) -> io::Result<()> {
         .insert_source(source, |_, listener, coral: &mut Coral| {
             while let Ok((stream, _)) = listener.accept() {
                 let mut line = String::new();
-                // A slow or endless sender must not stall the shell.
                 let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
                 let _ = stream.take(64).read_to_string(&mut line);
                 if let Some(command) = parse(&line) {

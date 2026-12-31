@@ -26,10 +26,8 @@ use crate::{
 use menu::{Choice, Menu};
 
 const NAME: u32 = 280;
-/// Wide enough to leave clear room after the longest tab name.
 const TABS: u32 = 144;
 
-/// The tabs, with the desktop categories each one shows.
 const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
     (Icon::Pin, "Pinned", &[]),
     (Icon::Launcher, "All apps", &[]),
@@ -44,7 +42,6 @@ const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
     (Icon::Gear, "System", &["System", "Settings"]),
     (Icon::Wrench, "Utilities", &["Utility", "Office"]),
 ];
-/// The footer's buttons.
 const SETTINGS: usize = 0;
 const POWER: usize = 1;
 const BUTTONS: [Icon; 2] = [Icon::Gear, Icon::Power];
@@ -78,15 +75,12 @@ pub enum Outcome {
 pub struct Launcher {
     panel: SearchPanel,
     menu: Option<Menu>,
-    /// A closed menu that is still fading out.
     closing_menu: Option<Menu>,
     apps: Rc<[App]>,
     tabs: Tabs,
     tab: usize,
     footer: Footer,
-    /// The footer button that has the keyboard.
     focus: Option<usize>,
-    /// The query and tab the matches are for.
     query: Option<(String, usize)>,
     matches: Vec<usize>,
     icons: HashMap<usize, Option<PathBuf>>,
@@ -133,7 +127,6 @@ impl Launcher {
                 search_panel::TOP,
                 TABS,
                 &[
-                    // The lists of apps, then the categories.
                     &tabs()[..=ALL],
                     &tabs()[ALL + 1..],
                 ],
@@ -150,7 +143,6 @@ impl Launcher {
         launcher
     }
 
-    /// The pointer is over the search field and no menu covers it.
     pub fn over_text(&self) -> bool {
         self.menu.is_none() && self.panel.input.hovered()
     }
@@ -176,7 +168,6 @@ impl Launcher {
 
     pub fn refresh(&mut self, order: &Order, assets: &mut Assets) {
         let query = self.panel.input.value().trim().to_lowercase();
-        // A search looks through every app, whichever tab was open.
         if !query.is_empty() {
             self.tab = ALL;
         }
@@ -240,7 +231,6 @@ impl Launcher {
             order.pin(app.pin_id());
         }
         order.save();
-        // The Pinned tab changes what it lists.
         if self.tab == PINNED {
             self.query = None;
         } else {
@@ -260,7 +250,6 @@ impl Launcher {
         self.show_menu(menu);
     }
 
-    /// Shows a menu above the power button, its right edges lined up.
     fn open_power_menu(&mut self, mut menu: Menu) {
         let button = self.footer.area(POWER);
         let (width, height) = menu.popup.size();
@@ -275,7 +264,6 @@ impl Launcher {
         self.closing_menu = None;
     }
 
-    /// Returns whether a menu was open.
     fn close_menu(&mut self) -> bool {
         let Some(mut menu) = self.menu.take() else {
             return false;
@@ -286,10 +274,8 @@ impl Launcher {
         true
     }
 
-    /// A footer button was clicked, or activated with the keyboard.
     fn press_button(&mut self, button: usize, keyed: bool, assets: &mut Assets) {
         match button {
-            // There is no settings window yet.
             SETTINGS => {}
             _ => {
                 let mut menu = Menu::power(session::actions(), assets);
@@ -306,7 +292,6 @@ impl Launcher {
         self.footer.focus(button);
     }
 
-    /// Tab goes through the tabs, then the footer's buttons.
     fn cycle(&mut self, back: bool) {
         let tabs = CATEGORIES.len();
         let count = tabs + BUTTONS.len();
@@ -430,7 +415,6 @@ impl Launcher {
                 }
             }
             Edit::Cancel => return Outcome::Close,
-            // Anything else goes back to the search and the list.
             _ => self.focus_button(None),
         }
         let list = &mut self.panel.list;

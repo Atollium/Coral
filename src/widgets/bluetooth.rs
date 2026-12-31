@@ -1,5 +1,3 @@
-//! The Bluetooth button and its popup.
-
 use std::{
     cmp::Ordering,
     path::{Path, PathBuf},
@@ -26,9 +24,7 @@ use crate::{
     },
 };
 
-/// Connected devices named in the tooltip.
 const NAMED: usize = 3;
-/// The longest name in the tooltip.
 const SHORT: u32 = 128;
 
 #[derive(Clone, Default, PartialEq)]
@@ -36,18 +32,13 @@ pub enum Page {
     #[default]
     Devices,
     Details(String),
-    /// Asks before forgetting it.
     Forget(String),
-    /// Types a new name for it.
     Rename(String),
-    /// Picks a file in this folder to send to it.
     Browse(String, PathBuf),
-    /// Waits for a code to be confirmed or typed.
     Pairing(String),
 }
 
 impl Page {
-    /// How many steps from the list it is.
     fn depth(&self) -> u8 {
         match self {
             Page::Devices => 0,
@@ -61,10 +52,8 @@ pub struct Widget {
     control: Control,
     pub status: Status,
     page: Page,
-    /// The page the popup's content was last built for.
     shown: Page,
     scroll: Scroll,
-    /// How many rows the scrolled list has.
     rows: usize,
 }
 
@@ -92,7 +81,6 @@ impl Widget {
         Some(busy.1)
     }
 
-    /// Shows a pending code, and leaves pages whose subject is gone.
     fn settle(&mut self) {
         if let Some(prompt) = &self.status.prompt {
             self.page = Page::Pairing(prompt.device.clone());
@@ -114,13 +102,11 @@ impl Widget {
         }
     }
 
-    /// The prompt has been dealt with, so its page closes without waiting.
     fn answered(&mut self) {
         self.status.prompt = None;
         self.page = Page::Devices;
     }
 
-    /// How the file for or from this device is doing.
     fn transfer(&self, path: &str) -> Option<String> {
         let transfer = self.status.transfer.as_ref()?;
         if transfer.device != path {
@@ -140,7 +126,6 @@ impl Widget {
         })
     }
 
-    /// The line under a device's name.
     fn summary(&self, device: &Device) -> Option<String> {
         if let Some(doing) = self.doing(&device.path) {
             return Some(progress(doing).into());
@@ -213,7 +198,6 @@ fn describe(kind: bluetooth::Kind) -> &'static str {
     }
 }
 
-/// Whether what is typed can be a PIN.
 fn valid(pin: &str, digits: bool) -> bool {
     if digits {
         (1..=6).contains(&pin.len()) && pin.bytes().all(|byte| byte.is_ascii_digit())
@@ -226,7 +210,6 @@ fn scrolls(page: &Page) -> bool {
     matches!(page, Page::Devices | Page::Browse(..))
 }
 
-/// Where going back from a folder leads.
 fn above(device: &str, folder: &Path) -> Page {
     match folder.parent().filter(|_| folder != obex::home()) {
         Some(parent) => Page::Browse(device.into(), parent.into()),
@@ -234,7 +217,6 @@ fn above(device: &str, folder: &Path) -> Page {
     }
 }
 
-/// Whether the item is part of the list of devices.
 fn listed(action: &Action) -> bool {
     matches!(
         action,
@@ -272,14 +254,11 @@ impl Coral {
             return;
         };
         let asked = status.prompt.is_some() && widget.status.prompt != status.prompt;
-        // Without a system file chooser, Coral lists the files itself.
         let browse = status.browse.clone();
         if let Some(path) = browse.filter(|_| widget.status.browse != status.browse) {
             widget.page = Page::Browse(path, obex::home());
             widget.scroll = Scroll::default();
         }
-        // Signal strengths change all the time while searching, and the bar
-        // shows none of them.
         let mark = |status: &Status| {
             let powered = status.adapter.map(|adapter| adapter.powered);
             (powered, status.devices.iter().any(|device| device.connected))
@@ -333,7 +312,6 @@ impl Coral {
             return;
         };
         let after = self.bluetooth.as_ref().map(|widget| widget.shown.depth());
-        // Deeper pages come from the right, and going back from the left.
         let side = match after.cmp(&before) {
             Ordering::Greater => 1.0,
             Ordering::Less => -1.0,
@@ -365,7 +343,6 @@ impl Coral {
                     sheet.notice(text, "Could not switch Bluetooth", theme::CONTROL_S);
                 }
                 if let Some(name) = widget.status.adapters.get(widget.status.chosen) {
-                    // Only worth a row where there is a choice.
                     if widget.status.adapters.len() > 1 {
                         let name = text.truncate(&format!("Adapter: {name}"), NAME);
                         sheet.push(label(&name), theme::CONTROL, Action::NextAdapter);
@@ -417,8 +394,6 @@ impl Coral {
                     Some(battery) => format!("{state}\n{battery}%"),
                     None => state.into(),
                 };
-                // A failure or a transfer takes the place of the state, so
-                // the page fits.
                 let state = widget.transfer(path).unwrap_or(state);
                 let mut facts = vec![
                     widget.failure(path).map_or(state, String::from),
@@ -554,7 +529,6 @@ impl Coral {
 
     pub fn show_bluetooth_page(&mut self, qh: &QueueHandle<Self>, page: Page) {
         if let Some(widget) = &mut self.bluetooth {
-            // Each folder starts at its top.
             if matches!(page, Page::Browse(..)) || matches!(widget.page, Page::Browse(..)) {
                 widget.scroll = Scroll::default();
             }
@@ -619,7 +593,6 @@ impl Coral {
         }
     }
 
-    /// Enter in the text field, which is a name or a PIN.
     pub fn submit_bluetooth(&mut self, qh: &QueueHandle<Self>) {
         match self.bluetooth.as_ref().map(|widget| &widget.page) {
             Some(Page::Rename(_)) => self.submit_name(qh),
@@ -688,7 +661,6 @@ impl Coral {
         }
     }
 
-    /// Scrolls before the keyboard would step out of view.
     pub fn scroll_devices_for_key(&mut self, qh: &QueueHandle<Self>, key: Key) {
         let (Some(open), Some(widget)) = (&self.popup, &mut self.bluetooth) else {
             return;
@@ -699,7 +671,6 @@ impl Coral {
         let Some(focus) = open.content.focus() else {
             return;
         };
-        // The top row is a switch or the way back, never part of the list.
         let first = open
             .actions
             .iter()

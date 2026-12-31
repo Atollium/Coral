@@ -39,13 +39,11 @@ pub enum Page {
     Networks,
     Wired,
     Station(Vec<u8>),
-    /// Asks before forgetting it.
     Forget(Vec<u8>),
     Password(Vec<u8>, Security),
 }
 
 impl Page {
-    /// How many steps from the list it is.
     fn depth(&self) -> u8 {
         match self {
             Page::Networks => 0,
@@ -59,9 +57,7 @@ pub struct Widget {
     control: Control,
     pub status: Status,
     page: Page,
-    /// The page the popup's content was last built for.
     shown: Page,
-    /// The interface, when it was read, and its byte counts.
     sample: Option<(String, Instant, u64, u64)>,
     rates: Option<(u64, u64)>,
     watching: bool,
@@ -91,7 +87,6 @@ impl Widget {
         self.stations().iter().find(|station| station.ssid == ssid)
     }
 
-    /// Leaves a page whose subject is gone.
     fn settle(&mut self) {
         let wired = matches!(
             self.status.connection,
@@ -102,7 +97,6 @@ impl Widget {
             Page::Wired => wired,
             Page::Station(ssid) => self.station(ssid).is_some(),
             Page::Forget(ssid) => self.station(ssid).is_some_and(|station| station.saved),
-            // A scan can miss it for a moment, and what is typed stays.
             Page::Password(..) => self.status.wifi.as_ref().is_some_and(|wifi| wifi.enabled),
         };
         if !keep {
@@ -128,7 +122,6 @@ impl Widget {
         self.sample = Some((interface.into(), now, received, sent));
     }
 
-    /// Download and upload speed, once two samples of `interface` exist.
     fn speeds(&self, interface: &str) -> (String, String) {
         let sampled = self.sample.as_ref().filter(|sample| sample.0 == interface);
         sampled.and(self.rates).map_or_else(
@@ -190,7 +183,6 @@ fn summary(station: &Station, status: &Status) -> Option<&'static str> {
     } else if let Some(failed) = failure(status, &station.ssid) {
         Some(failed)
     } else if station.current {
-        // The internet check is about the primary connection.
         Some(match status.connection {
             Network::Connected {
                 signal: Some(_),
@@ -208,12 +200,10 @@ fn summary(station: &Station, status: &Status) -> Option<&'static str> {
     }
 }
 
-/// Enterprise networks can only be used once saved elsewhere.
 fn usable(station: &Station) -> bool {
     station.current || station.saved || station.security != Security::Enterprise
 }
 
-/// The shortest password worth sending.
 fn shortest(security: Security) -> usize {
     match security {
         Security::Wpa | Security::Wpa2 => 8,
@@ -281,7 +271,6 @@ impl Coral {
         let y = (theme::BAR_HEIGHT - button::TILE) / 2;
         let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol)));
         button.content = icon(symbol);
-        // What is missing to full strength shows dimly behind it.
         let weak = matches!(
             connection,
             Network::Connected { signal: Some(signal), .. } if *signal < STRONG_SIGNAL
@@ -297,7 +286,6 @@ impl Coral {
         let renamed = text(&widget.status.connection) != text(&status.connection);
         let marked = widget.status.connection != status.connection;
         widget.status = status;
-        // The password worked.
         if let Page::Password(ssid, _) = &widget.page {
             let settled = widget.status.joining.is_none() && widget.status.failed.is_none();
             if settled && widget.station(ssid).is_some_and(|station| station.current) {
@@ -348,14 +336,12 @@ impl Coral {
             return;
         };
         let after = self.network.as_ref().map(|widget| widget.shown.depth());
-        // Deeper pages come from the right, and going back from the left.
         let side = match after.cmp(&before) {
             Ordering::Greater => 1.0,
             Ordering::Less => -1.0,
             Ordering::Equal => 0.0,
         };
         self.replace_panel(qh, content, actions, side);
-        // Details of a connected network show its speeds.
         self.watch_traffic(qh);
     }
 
@@ -570,8 +556,6 @@ impl Coral {
         true
     }
 
-    /// A connected or saved network shows its details. An open one connects,
-    /// and a secured one asks for its password.
     pub fn choose_station(&mut self, qh: &QueueHandle<Self>, ssid: &[u8], button: u32) {
         let Some(widget) = &self.network else {
             return;
@@ -621,7 +605,6 @@ impl Coral {
         }
     }
 
-    /// Scrolls before the keyboard would step out of view.
     pub fn scroll_for_key(&mut self, qh: &QueueHandle<Self>, key: Key) {
         let (Some(open), Some(widget)) = (&self.popup, &mut self.network) else {
             return;
@@ -657,7 +640,6 @@ impl Coral {
         Some((format!("{name}\n↓ {received}  ↑ {sent}"), widest))
     }
 
-    /// The interface whose speeds are on screen.
     fn watched(&self) -> Option<String> {
         let open = self.popup.as_ref()?;
         let widget = self.network.as_ref()?;

@@ -1,9 +1,3 @@
-//! Evenlab color space, ported from the published formula (MIT, see licenses/Evenlab.txt).
-//! https://meetevenlab.vercel.app/details.html
-//!
-//! Hue here is the plain angle of (a, b). It leaves out the library's small hue
-//! correction, so hue numbers differ slightly from the website's picker.
-
 fn f(t: f64) -> f64 {
     if t > 216.0 / 24389.0 {
         t.cbrt()
@@ -55,8 +49,6 @@ fn encode(v: f64) -> u32 {
     (v * 255.0).round() as u32
 }
 
-/// Lightness 0 to 1, chroma, hue in degrees, to opaque 0xAARRGGBB.
-/// Colors the screen cannot show lose chroma and keep their lightness.
 pub fn lch(l: f64, c: f64, h: f64) -> u32 {
     let (sin, cos) = h.to_radians().sin_cos();
     let at = |c: f64| lab_to_linear([l, c * cos, c * sin]);
@@ -82,7 +74,6 @@ pub fn lch(l: f64, c: f64, h: f64) -> u32 {
 mod tests {
     use super::*;
 
-    /// Linear sRGB and the Evenlab value the original JavaScript formula gives.
     const REFERENCE: [([f64; 3], [f64; 3]); 6] = [
         ([1.0, 1.0, 1.0], [1.0, 0.0, 0.0]),
         ([1.0, 0.0, 0.0], [0.53237116, 0.33574494, 0.25053368]),

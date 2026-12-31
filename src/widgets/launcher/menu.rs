@@ -1,6 +1,3 @@
-//! The launcher's menus: an app's, the power options and the question before
-//! one that ends the session.
-
 use std::time::Instant;
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
@@ -17,15 +14,12 @@ use crate::{
     },
 };
 
-/// What a menu's items act on.
 pub enum Target {
-    /// Open and pin, for the app at this place in the results.
     App(usize),
     Power(Vec<Action>),
     Confirm(Action),
 }
 
-/// Where the confirmation's items are.
 const CANCEL: usize = 1;
 const CONFIRM: usize = 2;
 
@@ -34,7 +28,6 @@ pub enum Choice {
     Cancel,
     Launch(usize),
     Pin(usize),
-    /// Ask before running it.
     Ask(Action),
     Run(Action),
 }
@@ -71,7 +64,6 @@ pub struct Menu {
     pub y: u32,
     pub target: Target,
     pub appear: Tween,
-    /// The way it slides in from: 1 is below, -1 above.
     toward: f32,
 }
 
@@ -91,7 +83,6 @@ impl Menu {
         }
     }
 
-    /// Drops down from the pointer or a row.
     pub fn app(result: usize, pinned: bool, assets: &mut Assets) -> Self {
         let pin = if pinned {
             "Unpin from taskbar"
@@ -102,21 +93,17 @@ impl Menu {
         Self::new(rows, Target::App(result), -1.0, assets)
     }
 
-    /// Rises from the power button.
     pub fn power(actions: Vec<Action>, assets: &mut Assets) -> Self {
         let rows = actions.iter().copied().map(action_row).collect();
         Self::new(rows, Target::Power(actions), 1.0, assets)
     }
 
-    /// Takes the power menu's place. The answer that acts is last, where
-    /// only Suspend was, so a double-click cannot confirm.
     pub fn confirm(action: Action, keyed: bool, assets: &mut Assets) -> Self {
         let question = format!("{}?", action.name());
         let rows = vec![label(&question), label("Cancel"), action_row(action)];
         let mut menu = Self::new(rows, Target::Confirm(action), 1.0, assets);
         menu.popup.items[0].state.disabled = true;
         if keyed {
-            // Start on Cancel.
             for _ in 0..=CANCEL {
                 menu.popup.key(Key::Next);
             }

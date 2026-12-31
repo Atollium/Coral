@@ -1,5 +1,3 @@
-//! Creating and drawing the bar.
-
 use std::time::Instant;
 
 use resvg::tiny_skia::PixmapMut;
@@ -28,13 +26,11 @@ use crate::{
     widgets::{clock, taskbar::Taskbar},
 };
 
-/// Space at the right end of the bar.
 const MARGIN: u32 = theme::SPACE_S;
 const CLOCK_GAP: u32 = theme::SPACE_S;
 const CLOCK_TEXT: theme::Type = theme::CAPTION;
 const DATE_TEXT: theme::Type = theme::CAPTION_MUTED;
 
-/// One bar on one monitor.
 pub struct Bar {
     pub output: wl_output::WlOutput,
     pub layer: LayerSurface,
@@ -43,15 +39,10 @@ pub struct Bar {
     pub launcher: Button,
     pub taskbar: Taskbar,
     pub network: Option<Button>,
-    /// Missing without an adapter.
     pub bluetooth: Option<Button>,
-    /// Missing without a sound output.
     pub volume: Option<Button>,
-    /// Missing where windows cannot be minimized.
     pub minimize: Option<Button>,
-    /// Where the pointer is, while it is over this bar.
     pub pointer: Option<(f64, f64)>,
-    /// A frame callback is on its way, so do not ask for a second one.
     pub frame_pending: bool,
 }
 
@@ -67,7 +58,6 @@ impl Bar {
         }
     }
 
-    /// The tool whose button is at (x, y).
     pub fn tool_at(&self, x: f64, y: f64) -> Option<Tool> {
         [
             Tool::Launcher,
@@ -93,7 +83,6 @@ impl Coral {
             Some(&output),
         );
         layer.set_anchor(self.edge | Anchor::LEFT | Anchor::RIGHT);
-        // Width 0 lets the compositor stretch the bar across the screen.
         layer.set_size(0, theme::BAR_HEIGHT);
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
@@ -111,7 +100,6 @@ impl Coral {
             network: None,
             bluetooth: None,
             volume: None,
-            // Placed once the width is known.
             minimize: self
                 .can_minimize
                 .then(|| Button::tile(0, button_y, icon(Icon::Desktop))),
@@ -122,7 +110,6 @@ impl Coral {
         self.update_taskbar(self.bars.len() - 1);
     }
 
-    /// Left edge of the clock. Minimize all sits to its right.
     fn clock_x(&mut self, index: usize) -> u32 {
         let (time, date) = self.time.split_once('\n').unwrap_or((&self.time, ""));
         let width = self
@@ -141,12 +128,10 @@ impl Coral {
         right.saturating_sub(width)
     }
 
-    /// Places the widgets left of the clock and returns where they start.
     fn widgets_x(&mut self, index: usize) -> u32 {
         let mut left = self.clock_x(index);
         let mut gap = CLOCK_GAP;
         let bar = &mut self.bars[index];
-        // From the right.
         for button in [&mut bar.bluetooth, &mut bar.network].into_iter().flatten() {
             left = left.saturating_sub(gap + button.area().width);
             button.set_x(left);
@@ -159,7 +144,6 @@ impl Coral {
         left
     }
 
-    /// Redraws the clock now and at every new minute.
     pub fn tick_clock(&mut self, qh: &QueueHandle<Self>) {
         self.time = clock::text();
         for index in 0..self.bars.len() {
@@ -168,7 +152,6 @@ impl Coral {
         }
     }
 
-    /// Returns whether the bar needs redrawing.
     pub fn update_taskbar(&mut self, index: usize) -> bool {
         let apps = self.windows.apps();
         let entries = self.order.entries(&apps);
@@ -201,13 +184,12 @@ impl Coral {
     pub fn draw(&mut self, qh: &QueueHandle<Self>, index: usize) {
         let bar = &mut self.bars[index];
         if bar.width == 0 {
-            return; // Not configured yet.
+            return;
         }
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         let clock_x = self.clock_x(index);
         let top_edge = self.edge == Anchor::TOP;
-        // Active while its mixer is open.
         let mixing = self
             .popup
             .as_ref()
@@ -242,7 +224,6 @@ impl Coral {
         pixels[start..start + line].fill(self.theme.border.to_le_bytes());
         let now = Instant::now();
         bar.taskbar.tick(now);
-        // Buttons may have moved under a resting pointer.
         if let Some((x, y)) = bar.pointer.filter(|_| !bar.taskbar.dragging()) {
             bar.taskbar.handle(Input::At(x, y));
         }
@@ -292,7 +273,6 @@ impl Coral {
         }
 
         let surface = bar.layer.wl_surface();
-        // Frames are only requested while something moves.
         if !bar.frame_pending
             && (bar.launcher.animating(now)
                 || bar.taskbar.animating(now)

@@ -1,5 +1,3 @@
-//! The design system. Widgets get every color and size from here.
-
 pub mod button;
 mod color;
 pub mod footer;
@@ -22,27 +20,22 @@ use resvg::tiny_skia::{FillRule, Paint, Path, PathBuilder, PixmapMut, Stroke, Tr
 
 use state::Rect;
 
-/// What components draw with, cached between redraws.
 #[derive(Default)]
 pub struct Assets {
     pub icons: icon::Icons,
     pub text: text::Text,
 }
 
-/// A 0xAARRGGBB color for tiny-skia. Red and blue are swapped because
-/// tiny-skia writes RGBA and the Wayland buffer is BGRA.
 fn skia(color: u32) -> resvg::tiny_skia::Color {
     let [b, g, r, a] = color.to_le_bytes();
     resvg::tiny_skia::Color::from_rgba8(b, g, r, a)
 }
 
-/// `color` with its alpha multiplied by `opacity`.
 fn faded(color: u32, opacity: f32) -> u32 {
     let [b, g, r, a] = color.to_le_bytes();
     u32::from_le_bytes([b, g, r, (a as f32 * opacity.clamp(0.0, 1.0)) as u8])
 }
 
-/// A rounded rectangle given in logical pixels, as a path in physical ones.
 fn rounded(area: Rect, radius: u32, scale: u32) -> Option<Path> {
     let px = |v: u32| (v * scale) as f32;
     outline(
@@ -107,7 +100,6 @@ pub fn fill_rounded(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32,
     }
 }
 
-/// A line between groups, across or down.
 pub fn divider(
     canvas: &mut PixmapMut,
     x: u32,
@@ -131,7 +123,6 @@ pub fn divider(
     fill_rounded(canvas, area, 0, color, scale);
 }
 
-/// A `STROKE_FOCUS` line just inside the edge of `area`.
 fn ring(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale: u32) {
     let half = theme::STROKE_FOCUS / 2;
     let inner = Rect {

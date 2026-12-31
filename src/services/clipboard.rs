@@ -1,5 +1,3 @@
-//! Copy and paste for Coral's own text fields.
-
 use std::io::{Read, Write};
 
 use smithay_client_toolkit::{
@@ -26,13 +24,11 @@ use smithay_client_toolkit::{
 use crate::app::Coral;
 
 const MIMES: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
-/// Far more than a field holds.
 const MOST: usize = 4096;
 
 pub struct Clipboard {
     manager: Option<DataDeviceManagerState>,
     device: Option<DataDevice>,
-    /// What Coral has copied, kept while it owns the selection.
     source: Option<(CopyPasteSource, String)>,
 }
 
@@ -49,7 +45,6 @@ impl Clipboard {
         self.device = self.manager.as_ref().map(|m| m.get_data_device(qh, seat));
     }
 
-    /// The compositor only accepts this with the serial of a key press.
     pub fn copy(&mut self, text: String, serial: u32, qh: &QueueHandle<Coral>) {
         let (Some(manager), Some(device)) = (&self.manager, &self.device) else {
             return;
@@ -61,7 +56,6 @@ impl Clipboard {
 }
 
 impl Coral {
-    /// Reads the clipboard into the text field once its owner sends it.
     pub fn paste(&mut self) {
         let Some(offer) = self
             .clipboard
@@ -83,7 +77,6 @@ impl Coral {
         let mut bytes = Vec::new();
         let added = self.handle.insert_source(pipe, move |_, file, coral| {
             let mut chunk = [0; 1024];
-            // SAFETY: the file is only read, never closed or replaced.
             match unsafe { file.get_mut() }.read(&mut chunk) {
                 Ok(read) if read > 0 && bytes.len() < MOST => {
                     bytes.extend_from_slice(&chunk[..read]);
@@ -116,7 +109,6 @@ impl DataSourceHandler for Coral {
             .as_ref()
             .filter(|(ours, _)| ours.inner() == source)
         {
-            // A field holds little enough to fit in the pipe at once.
             let _ = pipe.write_all(text.as_bytes());
         }
     }
@@ -145,7 +137,6 @@ impl DataSourceHandler for Coral {
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
 }
 
-// Coral takes no drag and drop, and reads the selection only when pasting.
 impl DataDeviceHandler for Coral {
     fn enter(
         &mut self,

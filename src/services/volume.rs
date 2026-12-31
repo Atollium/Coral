@@ -1,8 +1,3 @@
-//! The default output's volume, from PulseAudio or PipeWire.
-//!
-//! One thread waits for the server's events and another sends changes, so the
-//! event loop never blocks on the server and nothing polls.
-
 use std::{
     ffi::CString,
     io::BufReader,
@@ -15,13 +10,9 @@ use std::{
 use pulseaudio::protocol::{self, Command};
 use smithay_client_toolkit::reexports::calloop::channel;
 
-/// Muting and unmuting fade in steps this far apart, 50 ms in all, so that
-/// they do not click. Other volume changes are sent once: hardware can tick at
-/// every step.
 const RAMP_GAP: Duration = Duration::from_millis(10);
 const RAMP_STEPS: u32 = 6;
 
-/// The volume of an output or of one app.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Level {
     channels: protocol::ChannelVolume,
@@ -29,15 +20,12 @@ pub struct Level {
 }
 
 impl Level {
-    /// The loudest channel, where 100 is full volume without amplification.
     pub fn percent(&self) -> u32 {
         let loudest = self.channels.channels().iter().map(|v| v.as_u32()).max();
         let full = u64::from(protocol::Volume::NORM.as_u32());
         ((u64::from(loudest.unwrap_or(0)) * 100 + full / 2) / full) as u32
     }
 
-    /// The same output with its loudest channel at `percent`, keeping the
-    /// balance between channels.
     pub fn at(&self, percent: u32) -> Self {
         let full = u64::from(protocol::Volume::NORM.as_u32());
         let target = u64::from(percent) * full / 100;
@@ -54,51 +42,40 @@ impl Level {
     }
 }
 
-/// An app that is playing, or ready to.
 #[derive(Clone, PartialEq)]
 pub struct App {
-    /// The server's number for its stream.
     pub stream: u32,
     pub name: String,
-    /// Names its icon may be found under, best first.
     pub ids: Vec<String>,
     pub level: Level,
 }
 
-/// An output or input device.
 #[derive(Clone, PartialEq)]
 pub struct Device {
     pub name: CString,
     pub label: String,
-    /// The default one.
     pub current: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Sound {
-    /// None without a sound server or an output.
     pub output: Option<Level>,
-    /// None without a microphone.
     pub input: Option<Level>,
     pub outputs: Vec<Device>,
     pub inputs: Vec<Device>,
     pub apps: Vec<App>,
 }
 
-/// What a volume or mute change applies to.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Target {
     Output,
     Input,
-    /// An app's stream.
     App(u32),
 }
 
 enum Change {
     Volume(Target, protocol::ChannelVolume),
-    /// Whether to mute, and the volume to fade from or to.
     Mute(Target, bool, protocol::ChannelVolume),
-    /// The new default output or input.
     Default(Target, CString),
 }
 
@@ -137,17 +114,14 @@ impl Change {
     }
 }
 
-/// Sends changes to the server.
 pub struct Control(mpsc::Sender<Change>);
 
 impl Control {
-    // Sending fails only once the server is gone.
     pub fn set_volume(&self, target: Target, to: Level) {
         let change = Change::Volume(target, to.channels);
         let _ = self.0.send(change);
     }
 
-    /// `level` is the volume to have once muted or unmuted.
     pub fn set_muted(&self, target: Target, mute: bool, level: Level) {
         let _ = self.0.send(Change::Mute(target, mute, level.channels));
     }
@@ -157,12 +131,8 @@ impl Control {
     }
 }
 
-/// Reports the sound state now and after every change.
-// shortcut: no reconnecting, so after the sound server restarts the widget
-// stays hidden until Coral restarts.
 pub fn start(updates: channel::Sender<Sound>) -> Control {
     let (sender, changes) = mpsc::channel();
-    // Held while changing, so that the steps of a ramp are never reported.
     let changing = Arc::new(Mutex::new(()));
     let reading = changing.clone();
     thread::spawn(move || {
@@ -231,7 +201,6 @@ impl Connection {
     fn change(&mut self, change: Change) -> Result<(), Failure> {
         self.send(&change.command())?;
         match protocol::read_ack_message(&mut self.socket) {
-            // A refused change leaves the server as it was.
             Ok(_) | Err(protocol::ProtocolError::ServerError(_)) => Ok(()),
             Err(error) => Err(error.into()),
         }
@@ -252,7 +221,6 @@ impl Connection {
         Ok(())
     }
 
-    /// None when the server has no such thing, such as no default device.
     fn request<T: protocol::CommandReply>(
         &mut self,
         command: Command,
@@ -292,7 +260,6 @@ impl Connection {
         let sources: Vec<protocol::SourceInfo> = self
             .request(Command::GetSourceInfoList)?
             .unwrap_or_default();
-        // A monitor only records what an output plays, so it is no microphone.
         if let Some(source) = source.filter(|s| s.monitor_of_sink_index.is_none()) {
             sound.input = Some(Level {
                 channels: source.cvolume,
@@ -317,7 +284,6 @@ impl Connection {
         let mut apps: Vec<App> = streams
             .into_iter()
             .filter(|s| s.has_volume && s.volume_writable)
-            // Loopbacks and filter chains route audio and are not apps.
             .filter(|s| s.props.get_bytes(c"node.link-group").is_none())
             .map(|stream| {
                 let text = |prop| {
@@ -365,7 +331,6 @@ fn device(name: CString, description: Option<CString>, current: &CString) -> Dev
 }
 
 fn listen(updates: &channel::Sender<Sound>, changing: &Mutex<()>) -> Result<(), Failure> {
-    // Events and replies get a connection each, so they never mix.
     let mut events = Connection::open()?;
     let mut queries = Connection::open()?;
     let mask = protocol::SubscriptionMask::SINK
@@ -382,7 +347,6 @@ fn listen(updates: &channel::Sender<Sound>, changing: &Mutex<()>) -> Result<(), 
                 return Ok(());
             }
         }
-        // One query answers all the events that are already here.
         loop {
             protocol::read_command_message(&mut events.socket, events.version)?;
             if events.socket.buffer().is_empty() {
@@ -395,8 +359,6 @@ fn listen(updates: &channel::Sender<Sound>, changing: &Mutex<()>) -> Result<(), 
 fn write(changes: mpsc::Receiver<Change>, changing: &Mutex<()>) -> Result<(), Failure> {
     let mut server = None;
     while let Ok(first) = changes.recv() {
-        // Dragging sends faster than the server answers, so volume changes
-        // in a row become one.
         let mut batch = vec![first];
         for change in changes.try_iter() {
             match (batch.last_mut(), &change) {
@@ -406,7 +368,6 @@ fn write(changes: mpsc::Receiver<Change>, changing: &Mutex<()>) -> Result<(), Fa
                 _ => batch.push(change),
             }
         }
-        // Connect on the first change, not before.
         let server = match &mut server {
             Some(server) => server,
             None => server.insert(Connection::open()?),
@@ -414,13 +375,11 @@ fn write(changes: mpsc::Receiver<Change>, changing: &Mutex<()>) -> Result<(), Fa
         let _held = changing.lock().unwrap_or_else(PoisonError::into_inner);
         for change in batch {
             match change {
-                // Fades out, mutes, then puts the volume back unheard.
                 Change::Mute(target, true, level) => {
                     server.ramp(target, level, silent(level))?;
                     server.change(Change::Mute(target, true, level))?;
                     server.change(Change::Volume(target, level))?;
                 }
-                // Unmutes at silence, then fades in.
                 Change::Mute(target, false, level) => {
                     let silence = silent(level);
                     server.change(Change::Volume(target, silence))?;
@@ -434,7 +393,6 @@ fn write(changes: mpsc::Receiver<Change>, changing: &Mutex<()>) -> Result<(), Fa
     Ok(())
 }
 
-/// Zero on as many channels as `volume` has.
 fn silent(volume: protocol::ChannelVolume) -> protocol::ChannelVolume {
     let mut silent = protocol::ChannelVolume::empty();
     for _ in volume.channels() {
@@ -443,7 +401,6 @@ fn silent(volume: protocol::ChannelVolume) -> protocol::ChannelVolume {
     silent
 }
 
-/// The volumes to send, in order, to get from `from` to `to`.
 fn ramp(
     from: protocol::ChannelVolume,
     to: protocol::ChannelVolume,

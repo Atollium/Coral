@@ -1,5 +1,3 @@
-//! Shared state and Wayland event handlers.
-
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
@@ -53,7 +51,6 @@ pub struct Coral {
     pub theme: theme::Theme,
     pub seats: SeatState,
     pub pointer: Option<ThemedPointer>,
-    /// The pointer shape last asked for.
     pub cursor: CursorIcon,
     pub seat: Option<wl_seat::WlSeat>,
     pub keyboard_device: Option<wl_keyboard::WlKeyboard>,
@@ -66,15 +63,12 @@ pub struct Coral {
     pub handle: LoopHandle<'static, Coral>,
     pub qh: QueueHandle<Coral>,
     pub popup: Option<OpenPopup>,
-    /// A closed popup that is still fading out.
     pub closing_popup: Option<OpenPopup>,
     pub overlay: Option<Overlay>,
-    /// A closed launcher that is still fading out.
     pub closing_overlay: Option<Overlay>,
     pub ime: crate::ime::Ime,
     pub windows: Windows,
     pub can_minimize: bool,
-    /// What the clocks show.
     pub time: String,
     pub volume: Option<crate::widgets::volume::Volume>,
     pub network: Option<crate::widgets::network::Widget>,
@@ -112,7 +106,6 @@ impl LayerShellHandler for Coral {
             return;
         };
         self.bars[index].width = configure.new_size.0;
-        // The taskbar is centered, so it moves with the width.
         self.update_taskbar(index);
         self.draw(qh, index);
     }

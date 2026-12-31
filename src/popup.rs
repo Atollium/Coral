@@ -1,5 +1,3 @@
-//! The popup surface: opening, drawing and closing.
-
 mod content;
 mod panel;
 
@@ -50,31 +48,22 @@ use crate::{
 
 pub use content::{Action, Kind, Tool};
 
-/// Space between the bar and the popup.
 const OFFSET: i32 = theme::SCREEN_GAP as i32;
 
-/// A popup on screen.
 pub struct OpenPopup {
     pub surface: popup::Popup,
-    /// The bar it belongs to.
     pub parent: wl_surface::WlSurface,
     pub content: Popup,
-    /// One for each item of `content`.
     pub actions: Vec<Action>,
     pub kind: Kind,
-    /// Drawn in place of `content`.
     pub mixer: Option<Mixer>,
-    /// It takes the keyboard and closes on a click elsewhere.
     pub grabbed: bool,
-    /// The windows a preview popup was built from.
     windows: Vec<windows::Info>,
-    /// The button it points at.
     area: Rect,
     appear: Tween,
     scale: i32,
     configured: bool,
     frame_pending: bool,
-    /// While closing: the surface still on screen until its stand-in is.
     stale: Option<popup::Popup>,
 }
 
@@ -85,7 +74,6 @@ impl OpenPopup {
         pool: &mut SlotPool,
         theme: &Theme,
         assets: &mut Assets,
-        // The way it slides in from: 1 is below, -1 above.
         toward: f32,
     ) {
         if !self.configured {
@@ -96,7 +84,6 @@ impl OpenPopup {
         let (buffer, canvas) = pool
             .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
             .expect("failed to create buffer");
-        // Buffers are reused, and the corners stay transparent.
         canvas.fill(0);
         let now = Instant::now();
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
@@ -141,8 +128,6 @@ impl OpenPopup {
 }
 
 impl Coral {
-    /// A popup surface above (or below) the button at `area`. It still needs
-    /// a commit.
     fn popup_surface(
         &self,
         qh: &QueueHandle<Self>,
@@ -179,15 +164,12 @@ impl Coral {
         Some(surface)
     }
 
-    /// Lets the pointer pass through to whatever is underneath.
     pub fn ignore_pointer(&self, surface: &wl_surface::WlSurface) {
         if let Ok(nothing) = Region::new(&self.compositor) {
             surface.set_input_region(Some(nothing.wl_region()));
         }
     }
 
-    /// Opens a popup, replacing any other. With the serial of a press, it
-    /// also takes the keyboard and closes on a click elsewhere.
     pub fn open_popup(
         &mut self,
         qh: &QueueHandle<Self>,
@@ -196,7 +178,6 @@ impl Coral {
         serial: Option<u32>,
     ) {
         self.close_launcher(qh);
-        // The new one takes its place at once.
         self.take_popup(qh);
         self.closing_popup = None;
         let Some(built) = self.build(index, &kind) else {
@@ -263,12 +244,10 @@ impl Coral {
         if kind_is_tip {
             self.watch_traffic(qh);
         }
-        // The bar holds the keyboard only while it is needed.
         self.update_keyboard(index);
         self.draw(qh, index);
     }
 
-    /// Stops using the popup and hands it back, still on screen.
     fn take_popup(&mut self, qh: &QueueHandle<Self>) -> Option<OpenPopup> {
         let open = self.popup.take()?;
         self.captures.clear();
@@ -285,17 +264,14 @@ impl Coral {
         Some(open)
     }
 
-    /// Closes the popup, which fades out.
     pub fn close_popup(&mut self, qh: &QueueHandle<Self>) {
         let Some(mut open) = self.take_popup(qh) else {
             return;
         };
         if motion::reduced() || !open.configured {
-            return; // Dropping it destroys the surface.
+            return;
         }
         if open.grabbed {
-            // A grab ends only with its surface, and after a click elsewhere
-            // the compositor has already hidden it. Fade a stand-in instead.
             let Some(index) = self.bar_index(&open.parent) else {
                 return;
             };
@@ -318,7 +294,6 @@ impl Coral {
         }
     }
 
-    /// It comes out of the bar.
     fn popup_toward(&self) -> f32 {
         if self.edge == Anchor::TOP {
             -1.0
@@ -330,7 +305,6 @@ impl Coral {
     pub fn draw_popup(&mut self, qh: &QueueHandle<Self>) {
         let toward = self.popup_toward();
         if let Some(open) = &mut self.popup {
-            // Only the visible panel takes the pointer.
             if let Some(panel) = open.content.visible {
                 if let Ok(region) = Region::new(&self.compositor) {
                     region.add(
@@ -377,7 +351,6 @@ impl Coral {
         }
     }
 
-    /// Returns whether the frame was for a popup.
     pub fn popup_frame(&mut self, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface) -> bool {
         if let Some(open) = &mut self.popup {
             if open.surface.wl_surface() == surface {
@@ -400,7 +373,6 @@ impl Coral {
         false
     }
 
-    /// Drops the popups of a bar that is going away.
     pub fn forget_popups(&mut self, bar: &wl_surface::WlSurface) {
         if self.popup.as_ref().is_some_and(|p| &p.parent == bar) {
             self.popup = None;
@@ -435,7 +407,6 @@ impl PopupHandler for Coral {
             .filter(|open| &open.surface == surface)
         {
             open.configured = true;
-            // The fade starts once there is something to show it on.
             open.appear.vanish(Instant::now());
             self.draw_closing_popup(qh);
             if let Some(open) = &mut self.closing_popup {
@@ -462,10 +433,8 @@ impl PopupHandler for Coral {
     }
 }
 
-// Not `delegate_xdg_shell!`, which also expects Coral to have windows.
 delegate_dispatch!(Coral: [XdgWmBase: GlobalData] => XdgShell);
 
-/// `XdgShell` also binds the decoration manager, which sends no events.
 impl Dispatch<ZxdgDecorationManagerV1, GlobalData> for Coral {
     fn event(
         _: &mut Self,

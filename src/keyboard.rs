@@ -1,5 +1,3 @@
-//! Keyboard input: the compositor's keymap, read with kbvm.
-
 use std::{fs::File, os::unix::fs::FileExt, time::Duration};
 
 use kbvm::{
@@ -38,9 +36,7 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
-    /// Only known while one of Coral's surfaces has the keyboard.
     pub fn shift(&self) -> bool {
-        // Shift is the first of the fixed modifiers.
         (self.components.mods.0 & 1) != 0
     }
 
@@ -53,7 +49,6 @@ impl Keyboard {
         if file.read_exact_at(&mut bytes, 0).is_err() {
             return;
         }
-        // The compositor ends the text with a zero byte.
         let text = bytes.split(|&b| b == 0).next().unwrap_or_default();
         let mut diagnostics = Vec::<Diagnostic>::new();
         self.table = Context::default()
@@ -62,7 +57,6 @@ impl Keyboard {
             .map(|keymap| keymap.to_builder().build_lookup_table());
     }
 
-    /// What an evdev key code asks for, if anything.
     fn key(&self, code: u32) -> Option<Key> {
         let table = self.table.as_ref()?;
         table
@@ -279,7 +273,6 @@ impl Dispatch<WlKeyboard, ()> for Coral {
                     )
                 });
             }
-            // Modifiers held elsewhere are unknown.
             wl_keyboard::Event::Leave { .. } => {
                 coral.stop_repeat();
                 coral.keyboard.components = Components::default();

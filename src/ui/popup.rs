@@ -1,5 +1,3 @@
-//! A panel of buttons, used with the pointer or the keyboard.
-
 use std::{ops::Range, time::Instant};
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
@@ -20,10 +18,8 @@ pub const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::PANEL_PADDING;
 pub const GAP: u32 = theme::MENU_GAP;
 const RADIUS: u32 = theme::RADIUS_PANEL;
-/// How far a popup slides while it appears.
 pub const SLIDE: f32 = 8.0;
 
-/// What a key asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
     Next,
@@ -38,32 +34,21 @@ pub enum Key {
 #[derive(Default)]
 pub struct Response {
     pub redraw: bool,
-    /// The item that was clicked or activated.
     pub chosen: Option<usize>,
-    /// Escape was pressed.
     pub close: bool,
 }
 
-/// The change from what a popup showed before.
 #[derive(Clone, Copy)]
 struct Turn {
-    /// 0 to 1.
     at: Tween,
-    /// Where the new content comes from: 1 is the right, -1 the left, and 0
-    /// only changes the height.
     side: f32,
-    /// The panel's height before.
     height: u32,
 }
 
-/// The rows of a scrolling list, which move together and are cut off at its
-/// edges.
 pub struct Listing {
-    /// Which of the items they are.
     pub items: Range<usize>,
     pub top: u32,
     pub bottom: u32,
-    /// The first row of the whole list that is in view.
     pub first: usize,
 }
 
@@ -71,22 +56,17 @@ pub struct Popup {
     pub items: Vec<Button>,
     size: (u32, u32),
     focus: Option<usize>,
-    /// The width of a panel that follows its text, centered in `size`.
     panel: Option<Tween>,
     pub visible: Option<Rect>,
-    /// A text field among the buttons.
     pub field: Option<TextInput>,
-    /// The top of a dividing line.
     pub dividers: Vec<u32>,
     pub list: Option<Listing>,
-    /// Rows on their way out of the list. They take no input.
     pub leaving: Vec<Button>,
     pub pointer: Option<(f64, f64)>,
     turn: Option<Turn>,
 }
 
 impl Popup {
-    /// A column of rows, as in a menu.
     pub fn new(contents: Vec<Element>, assets: &mut Assets) -> Self {
         let items: Vec<_> = contents
             .into_iter()
@@ -103,7 +83,6 @@ impl Popup {
         Self::placed(items, (WIDTH, height + 2 * PADDING))
     }
 
-    /// Buttons that are already in place. Later ones lie on top.
     pub fn placed(mut items: Vec<Button>, size: (u32, u32)) -> Self {
         for item in &mut items {
             item.state.on_surface = true;
@@ -123,13 +102,10 @@ impl Popup {
         }
     }
 
-    /// Width and height in logical pixels.
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
 
-    /// Sets the text of a one-item panel, which glides to its new width. It
-    /// can be no wider than `size`.
     pub fn set_text(&mut self, text: &str, assets: &mut Assets) {
         let width = parted(text).size(&mut assets.text).0 + 2 * theme::SPACE_S;
         let width = width.min(self.size.0) as f32;
@@ -149,12 +125,10 @@ impl Popup {
             Input::Gone => self.pointer = None,
             Input::Press | Input::Release => {}
         }
-        // Using the pointer hides the keyboard ring.
         if matches!(input, Input::Press) {
             response.redraw |= self.focus.is_some();
             self.set_focus(None);
         }
-        // Only the topmost item under the pointer takes the press.
         let top = self.items.iter().rposition(|item| item.state.hovered());
         for (i, item) in self.items.iter_mut().enumerate() {
             if matches!(input, Input::Press) && Some(i) != top {
@@ -179,7 +153,6 @@ impl Popup {
                 let back = matches!(key, Key::Previous | Key::Left);
                 let from = self.focus.unwrap_or(if back { 0 } else { count - 1 });
                 let step = if back { count - 1 } else { 1 };
-                // Disabled items are passed over.
                 let next = (1..=count)
                     .map(|n| (from + n * step) % count)
                     .find(|&i| !self.items[i].state.disabled);
@@ -193,7 +166,6 @@ impl Popup {
         response
     }
 
-    /// The height of the visible panel as drawn now.
     fn drawn_height(&self, now: Instant) -> Option<u32> {
         let end = self.visible?.height;
         Some(self.turn.map_or(end, |turn| {
@@ -202,12 +174,10 @@ impl Popup {
         }))
     }
 
-    /// Starts from how `old` looks. `side` is that of `Turn`.
     pub fn turn_from(&mut self, old: &Popup, side: f32, now: Instant) {
         let (Some(new), Some(height)) = (self.visible, old.drawn_height(now)) else {
             return;
         };
-        // An update that keeps the size leaves a running change alone.
         if side == 0.0 && old.visible.is_some_and(|old| old.height == new.height) {
             self.turn = old.turn;
             return;
@@ -237,8 +207,6 @@ impl Popup {
             || self.field.as_ref().is_some_and(|f| f.animating(now))
     }
 
-    /// Paints onto a transparent canvas. `appear` goes from 0 to 1 as the
-    /// popup opens, and it slides from `toward` (1 down, -1 up).
     #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &self,
@@ -261,10 +229,8 @@ impl Popup {
             height,
         });
         let turn = self.turn.filter(|turn| turn.at.animating(now));
-        // How far below its final place the top edge still is.
         let mut lift = 0;
         if let (Some(_), Some(drawn)) = (turn, self.drawn_height(now)) {
-            // A panel over a bottom bar grows upward.
             if toward > 0.0 {
                 lift = panel.height as i32 - drawn as i32;
                 panel.y = panel.y.saturating_add_signed(lift);
@@ -278,12 +244,10 @@ impl Popup {
                 Some(turn) => {
                     let (w, h) = (canvas.width(), canvas.height());
                     if let Some(mut layer) = Pixmap::new(w, h) {
-                        // Opaque under the content, so text blends as usual.
                         fill_rounded(&mut layer.as_mut(), panel, RADIUS, theme.surface, scale);
                         let lift = if turn.side == 0.0 { lift } else { 0 };
                         let target = &mut layer.as_mut();
                         self.paint_parts(target, theme, assets, panel, lift, scale, now);
-                        // Nothing shows outside the panel.
                         let row = w as usize * 4;
                         let data = layer.data_mut();
                         let top = ((panel.y * scale) as usize * row).min(data.len());
@@ -304,7 +268,6 @@ impl Popup {
             }
             border(canvas, panel, RADIUS, theme.border, scale);
         } else if let Some(mut layer) = Pixmap::new(shown * scale, height * scale) {
-            // Drawn apart, so that text is cut off where the panel ends.
             for item in &self.items {
                 item.paint(&mut layer.as_mut(), theme, assets, scale, now);
             }
@@ -321,7 +284,6 @@ impl Popup {
         }
     }
 
-    /// The line, the field and the buttons.
     #[allow(clippy::too_many_arguments)]
     fn paint_parts(
         &self,
@@ -342,7 +304,6 @@ impl Popup {
         if let Some(field) = &self.field {
             field.paint(canvas, theme, assets, scale, now);
         }
-        // Only a list in the middle of scrolling needs cutting off.
         let scrolling = self
             .list
             .as_ref()
@@ -358,7 +319,6 @@ impl Popup {
         let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) else {
             return;
         };
-        // Text is blended with what is under it, so the layer cannot be clear.
         layer.fill(super::skia(theme.surface));
         for row in self.items[list.items.clone()].iter().chain(&self.leaving) {
             row.paint(&mut layer.as_mut(), theme, assets, scale, now);
@@ -377,7 +337,6 @@ impl Popup {
 pub fn fade_and_slide(canvas: &mut PixmapMut, alpha: f32, offset: f32) {
     let row = canvas.width() as usize * 4;
     let data = canvas.data_mut();
-    // Premultiplied, so every channel fades alike.
     for byte in data.iter_mut() {
         *byte = (*byte as f32 * alpha.max(0.0)) as u8;
     }

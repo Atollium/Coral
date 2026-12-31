@@ -1,6 +1,3 @@
-//! Files over Bluetooth through BlueZ's OBEX service, and choosing what to
-//! send.
-
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -27,26 +24,19 @@ const REJECTED: &str = "org.bluez.obex.Error.Rejected";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 
 pub enum Event {
-    /// There is no system file chooser to ask.
     NoChooser,
-    /// The file chooser was closed without picking.
     Dropped,
     Started(Stop),
-    /// Percent moved.
     Progress(u8),
-    /// Whether all of it arrived.
     Ended(bool),
-    /// A device wants to send a file. Dropping `answer` turns it down.
     Offer {
         address: String,
         name: String,
         answer: Sender<bool>,
     },
-    /// Receiving stopped, so it starts again when next needed.
     Deaf,
 }
 
-/// A running transfer that can be stopped.
 pub struct Stop {
     connection: Connection,
     transfer: OwnedObjectPath,
@@ -67,7 +57,6 @@ impl Stop {
     }
 }
 
-/// Sends `file`, asking for one first where there is none.
 pub fn send(
     source: String,
     address: String,
@@ -90,7 +79,6 @@ pub fn send(
     });
 }
 
-/// Asks the desktop portal for a file. An error means there is no chooser.
 fn choose() -> zbus::Result<Option<PathBuf>> {
     let connection = Connection::session()?;
     let messages = MessageIterator::from(&connection);
@@ -123,7 +111,6 @@ fn choose() -> zbus::Result<Option<PathBuf>> {
                 let uris = property::<Vec<String>>(&results, "uris").unwrap_or_default();
                 Ok(uris.first().and_then(|uri| local(uri)))
             }
-            // Closed by the user.
             1 => Ok(None),
             _ => Err(zbus::Error::Failure("the file chooser failed".into())),
         };
@@ -131,7 +118,6 @@ fn choose() -> zbus::Result<Option<PathBuf>> {
     Err(zbus::Error::Failure("the file chooser went away".into()))
 }
 
-/// The path of a `file://` address.
 fn local(uri: &str) -> Option<PathBuf> {
     let mut bytes = uri.strip_prefix("file://")?.bytes();
     let mut path = Vec::new();
@@ -146,7 +132,6 @@ fn local(uri: &str) -> Option<PathBuf> {
     Some(OsString::from_vec(path).into())
 }
 
-/// Sends one file and follows it to the end.
 fn push(source: &str, address: &str, file: &Path, report: &impl Fn(Event)) -> zbus::Result<()> {
     let connection = Connection::session()?;
     let messages = changes(&connection)?;
@@ -193,7 +178,6 @@ fn push(source: &str, address: &str, file: &Path, report: &impl Fn(Event)) -> zb
     Ok(())
 }
 
-/// Property changes of the OBEX service, from now on.
 fn changes(connection: &Connection) -> zbus::Result<MessageIterator> {
     let rule = MatchRule::builder()
         .msg_type(Type::Signal)
@@ -205,7 +189,6 @@ fn changes(connection: &Connection) -> zbus::Result<MessageIterator> {
     Ok(messages)
 }
 
-/// Reports a transfer's progress until it ends.
 fn follow(messages: MessageIterator, transfer: &str, size: u64, report: &impl Fn(Event)) {
     let mut shown = 0;
     for message in messages {
@@ -238,7 +221,6 @@ fn follow(messages: MessageIterator, transfer: &str, size: u64, report: &impl Fn
     report(Event::Ended(false));
 }
 
-/// Waits for devices that want to send a file.
 pub fn receive(report: impl Fn(Event) + Clone + Send + 'static) {
     thread::spawn(move || {
         if let Err(error) = serve(&report) {
@@ -276,7 +258,6 @@ fn serve(report: &(impl Fn(Event) + Clone + Send + 'static)) -> zbus::Result<()>
         if message.message_type() != Type::MethodCall || interface != Some(AGENT) {
             continue;
         }
-        // Only the OBEX service may ask.
         let owner: String = connection
             .call_method(
                 Some("org.freedesktop.DBus"),
@@ -302,7 +283,6 @@ fn serve(report: &(impl Fn(Event) + Clone + Send + 'static)) -> zbus::Result<()>
     Ok(())
 }
 
-/// Asks about one incoming file, and saves it to Downloads if wanted.
 fn offer(
     connection: &Connection,
     header: &Header<'_>,
@@ -332,7 +312,6 @@ fn offer(
     if answered.recv() != Ok(true) {
         return connection.reply_error(header, REJECTED, &());
     }
-    // The sender may have given up while the question was open.
     let Ok(properties) = all(connection, transfer.as_str()) else {
         report(Event::Ended(false));
         return Ok(());
@@ -371,8 +350,6 @@ fn property<T: TryFrom<OwnedValue>>(
     properties.get(name)?.try_clone().ok()?.try_into().ok()
 }
 
-/// A path in `folder` that overwrites nothing. The name comes from the other
-/// device, so only its last part is used.
 fn unused(folder: &Path, name: &str) -> PathBuf {
     let name = Path::new(Path::new(name).file_name().unwrap_or("file".as_ref()));
     let stem = name.file_stem().unwrap_or_default().to_string_lossy();
@@ -399,7 +376,6 @@ pub struct Entry {
     pub folder: bool,
 }
 
-/// What Coral's own chooser lists: folders first, hidden files left out.
 pub fn entries(folder: &Path) -> Vec<Entry> {
     let Ok(read) = fs::read_dir(folder) else {
         return Vec::new();

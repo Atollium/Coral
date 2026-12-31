@@ -1,5 +1,3 @@
-//! A button around any element.
-
 use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::PixmapMut;
@@ -17,55 +15,38 @@ use super::{
 };
 
 pub const HEIGHT: u32 = theme::CONTROL;
-/// Side of a square icon button, as on the taskbar.
 pub const TILE: u32 = theme::CONTROL_L;
 const PADDING: u32 = theme::ROW_INSET;
 const RADIUS: u32 = theme::RADIUS;
-/// Space between neighboring buttons.
 pub const SPACING: u32 = theme::SPACE_XS;
 const MARK_HEIGHT: u32 = theme::STROKE_MARK;
 const CURSOR_HEIGHT: u32 = 16;
 const GHOST: f32 = 0.35;
 
-/// The line along the bottom of a button.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mark {
     #[default]
     None,
-    /// Short and gray.
     Running,
-    /// Longer, in the accent color.
     Focused,
 }
 
 pub struct Button {
     pub state: State,
     mark: Mark,
-    /// Length of the line under the button.
     line: Tween,
-    /// Icon size, which shrinks while a tile is held.
     zoom: Tween,
-    /// 0 to 1 while an app's button appears or leaves.
     pub presence: f32,
-    /// Content starts at the left edge, as in a menu.
     pub left: bool,
     pub inset: u32,
     pub trailing: Option<Icon>,
-    /// The line at the left of a selected tab, or a row chosen with the keyboard.
     pub cursor: Fade,
-    /// Fades the content to the danger color, as for something muted.
     pub danger: Fade,
-    /// A small danger-colored icon in the bottom right corner, and whether it
-    /// shows.
     pub badge: Option<Icon>,
     pub badged: Fade,
     pub switch: Option<Fade>,
-    /// A dim icon under the content, such as the full signal behind a weak one.
     pub ghost: Option<Icon>,
-    /// How far from its place it is drawn while gliding there.
     shift: Tween,
-    /// The content being changed from, none for a button that is new, and how
-    /// far the change is.
     change: Option<(Option<Element>, Tween)>,
     area: Rect,
     pub content: Element,
@@ -108,7 +89,6 @@ impl Button {
         }
     }
 
-    /// A square button with a quiet active look.
     pub fn tile(x: u32, y: u32, content: Element) -> Self {
         let area = Rect {
             x,
@@ -137,25 +117,20 @@ impl Button {
         self.area.x = x;
     }
 
-    /// Where it is drawn now.
     pub fn shown_y(&self, now: Instant) -> f32 {
         self.area.y as f32 + self.shift.value(now)
     }
 
-    /// Glides into its place from where it was drawn before.
     pub fn glide_from(&mut self, y: f32, length: Duration, now: Instant) {
         self.shift = Tween::new(y - self.area.y as f32);
         self.shift.go(0.0, length, now);
     }
 
-    /// Glides `by` further up, out of a list that scrolled.
     pub fn scroll_out(&mut self, by: f32, now: Instant) {
         self.shift
             .go(self.shift.target() - by, motion::QUICK, now);
     }
 
-    /// Takes over from the button this one replaces, so nothing restarts or
-    /// snaps.
     pub fn carry(&mut self, old: &Button, now: Instant) {
         self.state.carry(&old.state);
         self.zoom = old.zoom;
@@ -174,17 +149,14 @@ impl Button {
         };
     }
 
-    /// Fades in the content of a button that was not there before.
     pub fn arrive(&mut self, now: Instant) {
         self.change = Some((None, Tween::appear(now)));
     }
 
-    /// Stretches the button, keeping its content centered.
     pub fn set_width(&mut self, width: u32) {
         self.area.width = width;
     }
 
-    /// Returns whether the mark changed.
     pub fn set_mark(&mut self, mark: Mark, now: Instant) -> bool {
         let changed = self.mark != mark;
         self.mark = mark;
@@ -259,7 +231,6 @@ impl Button {
         };
         let y = area.y + area.height.saturating_sub(height) / 2;
         if let Some(name) = self.ghost {
-            // Dimmed from the content's own color, so it follows its changes.
             let under = background.unwrap_or(theme.bg);
             let style = Style {
                 color: mix(under, color, GHOST),
@@ -314,7 +285,6 @@ impl Button {
                 width: side,
                 height: side,
             };
-            // Cut out of the content, so the two do not run together.
             let under = faded(background.unwrap_or(theme.bg), badged);
             fill_rounded(canvas, corner, side / 2, under, scale);
             let style = Style {
@@ -355,7 +325,6 @@ impl Button {
                 width: theme::STROKE_MARK,
                 height: CURSOR_HEIGHT,
             };
-            // It fades in from the color under it.
             let under = background.unwrap_or(theme.surface);
             let color = mix(under, theme.accent_text, cursor);
             fill_rounded(canvas, pill, theme::RADIUS_MARK, color, scale);
@@ -364,7 +333,6 @@ impl Button {
         let length = self.line.value(now).round() as u32;
         if length > 0 {
             let color = mix(theme.muted, theme.accent_text, self.state.active_level(now));
-            // Inside the bottom edge, over the background.
             let line = Rect {
                 x: area.x + area.width.saturating_sub(length) / 2,
                 y: area.y + area.height - MARK_HEIGHT,
@@ -380,7 +348,6 @@ impl Button {
             );
         }
         if self.state.focused {
-            // An accent ring would vanish on an accent fill.
             let color = if self.state.active() {
                 theme.text
             } else {

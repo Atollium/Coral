@@ -1,5 +1,3 @@
-//! Coral, a desktop shell by Atollium.
-
 mod app;
 mod bar;
 mod control;
@@ -40,7 +38,6 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_m
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // `coral <command>` talks to the Coral that is already running.
     if args
         .first()
         .is_some_and(|a| a == "taskbar" || a == "launcher")
@@ -119,9 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bars: Vec::new(),
     };
 
-    // Without this protocol the taskbar stays empty.
     let windows = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
-    // niri takes the request and ignores it.
     let niri = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.eq_ignore_ascii_case("niri"));
     coral.can_minimize = windows.is_ok() && !niri;
 
@@ -166,7 +161,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     WaylandSource::new(connection, queue).insert(handle)?;
 
-    // Sleeps until the compositor, a command or a timer wakes it.
     loop {
         event_loop.dispatch(None, &mut coral)?;
     }

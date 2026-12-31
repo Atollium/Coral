@@ -31,7 +31,6 @@ pub enum Edit {
     Delete,
     DeleteWord,
     Clear,
-    /// The cursor moves. True keeps the other end of the selection.
     Left(bool),
     Right(bool),
     Home(bool),
@@ -58,23 +57,18 @@ pub struct TextInput {
     placeholder: &'static str,
     value: String,
     cursor: usize,
-    /// The other end of the selection. At the cursor when nothing is selected.
     anchor: usize,
-    /// The first byte in view, so long text scrolls only when it has to.
     scroll: Cell<usize>,
     pointer: f64,
     dragging: bool,
     clicked: Option<Instant>,
     preedit: String,
     state: State,
-    /// Without a fill, as the header of a panel.
     pub bare: bool,
-    /// Draws dots in place of the text, as for a password.
     pub masked: bool,
 }
 
 impl TextInput {
-    /// `icon` leads the field, such as a magnifying glass for a search.
     pub fn new(x: u32, y: u32, width: u32, placeholder: &'static str, icon: Option<Icon>) -> Self {
         let mut state = State::default();
         state.subtle = true;
@@ -113,7 +107,6 @@ impl TextInput {
         self.area.y = y;
     }
 
-    /// What is drawn for a stretch of the value.
     fn shown<'a>(&self, part: &'a str) -> Cow<'a, str> {
         if self.masked {
             "•".repeat(part.chars().count()).into()
@@ -152,7 +145,6 @@ impl TextInput {
         }
     }
 
-    /// Removes the selection. Returns whether there was one.
     fn remove_selection(&mut self) -> bool {
         let (from, to) = self.range();
         self.value.replace_range(from..to, "");
@@ -199,7 +191,6 @@ impl TextInput {
                 self.anchor = 0;
                 self.cursor = self.value.len();
             }
-            // Without Shift, an arrow goes to that end of the selection.
             Edit::Left(false) if self.selection().is_some() => self.move_to(self.range().0, false),
             Edit::Right(false) if self.selection().is_some() => self.move_to(self.range().1, false),
             Edit::Left(selecting) => self.move_to(self.before(), selecting),
@@ -220,14 +211,12 @@ impl TextInput {
         self.preedit = preedit;
     }
 
-    /// Where the text starts, and the width it has.
     fn span(&self) -> (u32, u32) {
         let lead = if self.icon.is_some() { ICON + GAP } else { 0 };
         let left = self.area.x + PADDING + lead;
         (left, self.area.x + self.area.width - PADDING - CARET - left)
     }
 
-    /// The character boundary nearest to the pointer.
     fn index_at(&self, x: f64, text: &mut Text) -> usize {
         let start = self.scroll.get().min(self.value.len());
         let left = self.span().0 as f64;
@@ -260,7 +249,6 @@ impl TextInput {
             }
             Input::Press if self.state.hovered() => {
                 let now = Instant::now();
-                // A second click selects everything.
                 if self.clicked.is_some_and(|at| now - at < DOUBLE_CLICK) {
                     self.edit(Edit::SelectAll);
                 } else {
@@ -294,7 +282,6 @@ impl TextInput {
         _: Instant,
     ) {
         let area = self.area;
-        // A field keeps one fill, so the selection stands out in every state.
         if !self.bare {
             fill_rounded(canvas, area, RADIUS, theme.hover, scale);
         }
@@ -325,7 +312,6 @@ impl TextInput {
         {
             start += self.value[start..].chars().next().map_or(1, char::len_utf8);
         }
-        // Scroll back when deleting leaves room.
         while let Some(c) = self.value[..start].chars().next_back() {
             if assets
                 .text

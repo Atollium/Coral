@@ -1,5 +1,3 @@
-//! Bluetooth through BlueZ, with Coral as the pairing agent.
-
 use std::{
     collections::HashMap,
     iter,
@@ -27,29 +25,19 @@ const AGENT_PATH: &str = "/com/atollium/coral/agent";
 const REJECTED: &str = "org.bluez.Error.Rejected";
 const CANCELED: &str = "org.bluez.Error.Canceled";
 const EXISTS: &str = "org.bluez.Error.AlreadyExists";
-/// The highest passkey there is.
 const PASSKEY: u32 = 999_999;
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Status {
-    /// Missing without BlueZ or an adapter.
     pub adapter: Option<Adapter>,
-    /// The names of all adapters, and which one is shown.
     pub adapters: Vec<String>,
     pub chosen: usize,
-    /// Connected ones first, then paired ones, then those nearby.
     pub devices: Vec<Device>,
-    /// What pairing is waiting for.
     pub prompt: Option<Prompt>,
-    /// What is being done to which device.
     pub busy: Vec<(String, Doing)>,
-    /// The last thing that did not work, until the list is closed.
     pub failed: Option<(String, Failure)>,
-    /// Turning it on or off did not work.
     pub refused: bool,
-    /// The file being sent or received, or how the last one ended.
     pub transfer: Option<Transfer>,
-    /// The device to pick a file for, where the system has no file chooser.
     pub browse: Option<String>,
 }
 
@@ -63,7 +51,6 @@ pub struct Transfer {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Stage {
     Choosing,
-    /// Percent moved.
     Moving(u8),
     Done,
     Failed,
@@ -78,24 +65,19 @@ impl Transfer {
 #[derive(Clone, Copy, PartialEq)]
 pub struct Adapter {
     pub powered: bool,
-    /// Held off by rfkill, as in airplane mode.
     pub blocked: bool,
 }
 
 #[derive(Clone, PartialEq)]
 pub struct Device {
-    /// Its D-Bus path, which tells devices apart.
     pub path: String,
     pub name: String,
     pub kind: Kind,
     pub paired: bool,
     pub connected: bool,
-    /// Percent, where the device reports it.
     pub battery: Option<u8>,
     pub address: String,
-    /// It may connect without being asked about.
     pub trusted: bool,
-    /// Signal strength in dBm, known only while it is being found.
     pub signal: Option<i16>,
     pub services: Vec<&'static str>,
 }
@@ -121,7 +103,6 @@ pub enum Doing {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Failure {
-    /// The code was refused or not given in time.
     Refused,
     Pair,
     Connect,
@@ -137,24 +118,17 @@ pub struct Prompt {
 
 #[derive(Clone, PartialEq)]
 pub enum Ask {
-    /// Whether another device may pair, where there is no code.
     Allow,
-    /// Whether to take the file of this name.
     Receive(String),
-    /// Whether the device shows the same code.
     Confirm(String),
-    /// The code to type on the device.
     Show(String),
-    /// The device's PIN, which is only digits for some.
     Pin { digits: bool },
 }
 
 enum Message {
     Changed,
-    /// BlueZ started or stopped.
     Restarted,
     Lost,
-    /// Whether the list is open, so nearby devices are searched for.
     List(bool),
     Power(bool),
     Pair(String),
@@ -170,11 +144,8 @@ enum Message {
     Confirm,
     Pin(String),
     Cancel,
-    /// A call BlueZ makes on the pairing agent.
     Agent(zbus::Message),
-    /// Pairing worked, and connecting follows.
     Paired(String),
-    /// Something asked for has ended, with the name of its error.
     Done(String, Doing, Option<String>),
 }
 
@@ -221,7 +192,6 @@ impl Control {
         self.send(Message::NextAdapter);
     }
 
-    /// Without a file, the system is asked for one.
     pub fn send_file(&self, path: String, file: Option<PathBuf>) {
         self.send(Message::Send(path, file));
     }
@@ -230,7 +200,6 @@ impl Control {
         self.send(Message::StopTransfer);
     }
 
-    /// The shown code matches, or the device may pair.
     pub fn confirm(&self) {
         self.send(Message::Confirm);
     }
@@ -239,7 +208,6 @@ impl Control {
         self.send(Message::Pin(pin));
     }
 
-    /// Gives up on pairing.
     pub fn cancel(&self) {
         self.send(Message::Cancel);
     }
@@ -257,8 +225,6 @@ pub fn start(updates: channel::Sender<Status>) -> Control {
     Control(sender)
 }
 
-/// Forwards signals and calls on the agent. It never waits, so the replies to
-/// our own calls keep arriving.
 fn watch(connection: &Connection, sender: Sender<Message>) -> zbus::Result<()> {
     let changes = MatchRule::builder()
         .msg_type(Type::Signal)
@@ -312,28 +278,20 @@ struct Service {
     connection: Connection,
     sender: Sender<Message>,
     listing: bool,
-    /// The adapter we asked to search, which lasts until we ask it to stop.
     discovering: Option<String>,
-    /// The adapter we made discoverable.
     visible: Option<String>,
-    /// The adapter picked in the list.
     chosen: Option<String>,
-    /// The device that started pairing from its side.
     incoming: Option<String>,
     transfer: Option<Transfer>,
     stop: Option<obex::Stop>,
-    /// The answer that an offered file waits for.
     offer: Option<Sender<bool>>,
-    /// Whether files can be received.
     hearing: bool,
     browse: Option<String>,
     busy: Vec<(String, Doing)>,
     failed: Option<(String, Failure)>,
     refused: bool,
     prompt: Option<Prompt>,
-    /// The agent call that the prompt has yet to answer.
     call: Option<zbus::Message>,
-    /// The pairing that was given up, whose error is expected.
     cancelled: Option<String>,
 }
 
@@ -419,7 +377,6 @@ impl Service {
                     self.transfer.take_if(|transfer| !transfer.running());
                     self.failed = None;
                     self.refused = false;
-                    // A code can no longer be seen or answered.
                     self.cancel()?;
                     self.incoming = None;
                 }
@@ -436,7 +393,6 @@ impl Service {
                 }
             }
             Message::Pair(path) => {
-                // One pairing at a time, as there is one prompt.
                 if self.pairing().is_none() && !self.is_busy(&path) {
                     self.begin(path.clone(), Doing::Pairing);
                     let (connection, sender) = (self.connection.clone(), self.sender.clone());
@@ -576,7 +532,6 @@ impl Service {
         self.busy.push((path, doing));
     }
 
-    /// Calls a slow method of a device from its own thread.
     fn ask(&mut self, path: String, doing: Doing, method: &'static str) {
         if self.is_busy(&path) {
             return;
@@ -591,11 +546,9 @@ impl Service {
 
     fn cancel(&mut self) -> zbus::Result<()> {
         let Some(path) = self.pairing().map(str::to_string) else {
-            // Turns down what another device asked for.
             if self.prompt.take().is_some() {
                 self.incoming = None;
             }
-            // Dropping the answer turns an offered file down.
             self.offer = None;
             if let Some(asked) = self.call.take() {
                 self.connection
@@ -612,10 +565,8 @@ impl Service {
         call(&self.connection, &path, "CancelPairing")
     }
 
-    /// Answers BlueZ, or keeps the call until the user does.
     fn agent(&mut self, message: zbus::Message) -> zbus::Result<()> {
         let header = message.header();
-        // Only BlueZ may ask.
         let owner: String = self
             .connection
             .call_method(
@@ -653,7 +604,6 @@ impl Service {
                 let (device, pin): (OwnedObjectPath, String) = body.deserialize()?;
                 (device, Ask::Show(pin), false)
             }
-            // Pairing that needs no code, which a click here already allowed.
             Some("RequestAuthorization") => {
                 let device: OwnedObjectPath = body.deserialize()?;
                 if self.pairing() == Some(device.as_str()) {
@@ -679,7 +629,6 @@ impl Service {
             _ => return self.connection.reply(&header, &()),
         };
         if self.pairing() != Some(device.as_str()) {
-            // Another device may ask only while the list is open to answer it.
             let free = self.pairing().is_none()
                 && self
                     .prompt
@@ -767,8 +716,6 @@ impl Service {
                 },
                 None,
             ) => {
-                // Only paired devices, one question at a time, and only while
-                // the list is open to answer it.
                 if !self.listing || self.prompt.is_some() || self.pairing().is_some() {
                     return Ok(());
                 }
@@ -790,9 +737,7 @@ impl Service {
         Ok(())
     }
 
-    /// Trusts a device that paired from its side, so that it can reconnect.
     fn trust_incoming(&mut self, devices: &[Device]) {
-        // Its question is still open.
         if self.call.is_some() {
             return;
         }
@@ -819,7 +764,6 @@ impl Service {
             .deserialize()
     }
 
-    /// The shown adapter's path, and what there is to show.
     fn read(&self) -> zbus::Result<(Option<String>, Status)> {
         let objects = self.objects()?;
         let mut status = Status::default();
@@ -855,8 +799,6 @@ impl Service {
                 let paired = flag("Paired");
                 let connected = flag("Connected");
                 let busy = self.is_busy(path.as_str());
-                // Those nearby are listed only while searching, and only
-                // once they have said their name.
                 let nearby = self.listing && device.contains_key("Name");
                 if flag("Blocked") || !(paired || connected || busy || nearby) {
                     return None;
@@ -891,11 +833,8 @@ impl Service {
         Ok((Some(adapter.into()), status))
     }
 
-    /// Searches and can be found while the list is open. Searching pauses
-    /// while connecting, which it can disturb.
     fn search(&mut self, path: Option<&str>, adapter: Option<Adapter>) {
         let powered = adapter.is_some_and(|adapter| adapter.powered);
-        // Turning off ends a search by itself.
         if !powered && self.discovering.as_deref() == path {
             self.discovering = None;
         }
@@ -910,13 +849,11 @@ impl Service {
         if let Some(old) = self.discovering.take() {
             self.discover(&old, "StopDiscovery");
         }
-        // A start that fails is tried again at the next change.
         if let Some(new) = wanted.filter(|new| self.discover(new, "StartDiscovery")) {
             self.discovering = Some(new.into());
         }
     }
 
-    /// Returns whether it worked.
     fn discover(&self, path: &str, method: &str) -> bool {
         let done = self
             .connection
@@ -927,7 +864,6 @@ impl Service {
         done.is_ok()
     }
 
-    /// Lets other devices find and pair with the `wanted` adapter.
     fn show(&mut self, wanted: Option<&str>) {
         if self.visible.as_deref() == wanted {
             return;
@@ -956,7 +892,6 @@ fn property<T: TryFrom<OwnedValue>>(properties: &Properties, name: &str) -> Opti
     properties.get(name)?.try_clone().ok()?.try_into().ok()
 }
 
-/// The paths of all adapters, in order.
 fn adapters(objects: &Objects) -> Vec<String> {
     let mut paths: Vec<String> = objects
         .iter()
@@ -967,7 +902,6 @@ fn adapters(objects: &Objects) -> Vec<String> {
     paths
 }
 
-/// What a device offers, from the start of its service numbers.
 fn services(uuids: &[String]) -> Vec<&'static str> {
     const KNOWN: [(&str, &[&str]); 5] = [
         ("Audio", &["0000110a", "0000110b"]),
@@ -988,7 +922,6 @@ fn services(uuids: &[String]) -> Vec<&'static str> {
         .collect()
 }
 
-/// BlueZ names a device's icon after its class.
 fn kind(icon: &str) -> Kind {
     match icon {
         "audio-headset" | "audio-headphones" => Kind::Headphones,
@@ -1019,13 +952,11 @@ fn set<'a>(
     Ok(())
 }
 
-/// Calls a method of a device that takes and returns nothing.
 fn call(connection: &Connection, path: &str, method: &str) -> zbus::Result<()> {
     connection.call_method(Some(SERVICE), path, Some(DEVICE), method, &())?;
     Ok(())
 }
 
-/// The name of what went wrong.
 fn failure(done: zbus::Result<()>) -> Option<String> {
     match done {
         Ok(()) => None,
@@ -1034,7 +965,6 @@ fn failure(done: zbus::Result<()>) -> Option<String> {
     }
 }
 
-/// Makes Coral the agent that pairing asks.
 fn register(connection: &Connection) -> zbus::Result<()> {
     let path = ObjectPath::try_from(AGENT_PATH)?;
     let done = connection.call_method(
@@ -1049,7 +979,6 @@ fn register(connection: &Connection) -> zbus::Result<()> {
         done => done.map(|_| ()),
     };
     registered?;
-    // So that it is asked when another device starts pairing.
     connection.call_method(
         Some(SERVICE),
         "/org/bluez",
@@ -1060,7 +989,6 @@ fn register(connection: &Connection) -> zbus::Result<()> {
     Ok(())
 }
 
-/// Pairs, trusts so that it can reconnect by itself, and connects.
 fn pair(connection: &Connection, path: String, sender: &Sender<Message>) {
     let paired = register(connection).and_then(|()| call(connection, &path, "Pair"));
     if let Some(error) = failure(paired).filter(|error| error != EXISTS) {

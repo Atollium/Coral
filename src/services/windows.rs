@@ -1,5 +1,3 @@
-//! Open windows, from the compositor's wlr foreign toplevel protocol.
-
 use smithay_client_toolkit::reexports::client::{
     event_created_child, protocol::wl_seat::WlSeat, Connection, Dispatch, Proxy, QueueHandle,
 };
@@ -15,14 +13,11 @@ struct Window<H> {
     app_id: String,
     title: String,
     focused: bool,
-    /// Higher means focused more recently.
     focused_at: u64,
-    /// Every property has arrived at least once.
     ready: bool,
 }
 
 impl<H> Window<H> {
-    /// What groups windows together. Windows without an app id go by title.
     fn app(&self) -> &str {
         if self.app_id.is_empty() {
             &self.title
@@ -32,16 +27,13 @@ impl<H> Window<H> {
     }
 }
 
-/// Windows of one app share an entry.
 #[derive(Debug, PartialEq)]
 pub struct App {
     pub id: String,
     pub focused: bool,
-    /// How many windows it has open.
     pub windows: usize,
 }
 
-/// One window of an app.
 #[derive(Clone, PartialEq)]
 pub struct Info<H = Handle> {
     pub handle: H,
@@ -50,7 +42,6 @@ pub struct Info<H = Handle> {
     pub focused: bool,
 }
 
-/// What clicking an app should do, and to which window.
 #[derive(Debug, PartialEq)]
 pub enum Click<H> {
     Focus(H),
@@ -58,7 +49,6 @@ pub enum Click<H> {
 }
 
 pub struct Windows<H = Handle> {
-    /// In the order they were opened.
     list: Vec<Window<H>>,
     focus_count: u64,
 }
@@ -117,7 +107,6 @@ impl<H: Clone + PartialEq> Windows<H> {
         apps
     }
 
-    /// The app's windows, oldest first.
     pub fn of(&self, app: &str) -> Vec<Info<H>> {
         self.list
             .iter()
@@ -131,7 +120,6 @@ impl<H: Clone + PartialEq> Windows<H> {
             .collect()
     }
 
-    /// Minimizes the app's focused window, or focuses the one used last.
     pub fn click(&self, app: &str) -> Option<Click<H>> {
         let mine = || self.list.iter().filter(|w| w.ready && w.app() == app);
         if let Some(window) = mine().find(|w| w.focused) {
@@ -211,7 +199,6 @@ impl Dispatch<Handle, ()> for Coral {
                     .any(|s| u32::from_ne_bytes(*s) == handle::State::Activated as u32);
                 coral.windows.set_focused(window, focused);
             }
-            // The events above take effect together.
             handle::Event::Done => {
                 if let Some(w) = coral.windows.get(window) {
                     w.ready = true;

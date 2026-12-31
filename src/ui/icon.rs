@@ -1,5 +1,3 @@
-//! Phosphor icons, rasterized once per weight, size and color.
-
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -13,12 +11,9 @@ use resvg::{
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Launcher,
-    /// An app window, for apps without their own icon.
     App,
     Close,
-    /// The apps that do not fit on the bar.
     More,
-    /// Minimize all.
     Desktop,
     Search,
     Pin,
@@ -179,12 +174,10 @@ impl Icon {
 #[derive(Default)]
 pub struct Icons {
     cache: HashMap<(Icon, bool, u32, u32), Pixmap>,
-    /// Icon files by path and size. None means it could not be read.
     files: HashMap<(PathBuf, u32), Option<Pixmap>>,
 }
 
 impl Icons {
-    /// An SVG or PNG file, fitted into a square of `size` pixels.
     pub fn file(&mut self, path: &Path, size: u32) -> Option<PixmapRef<'_>> {
         self.files
             .entry((path.to_path_buf(), size))
@@ -193,7 +186,6 @@ impl Icons {
             .map(Pixmap::as_ref)
     }
 
-    /// `filled` picks the Fill weight, used for active controls.
     pub fn get(&mut self, icon: Icon, filled: bool, size: u32, color: u32) -> PixmapRef<'_> {
         self.cache
             .entry((icon, filled, size, color))
@@ -212,7 +204,6 @@ fn load(path: &Path, size: u32) -> Option<Pixmap> {
     };
     if path.extension().is_some_and(|e| e == "png") {
         let mut source = Pixmap::load_png(path).ok()?;
-        // A filter reads only a few pixels, so shrink by halves first.
         while source.width().max(source.height()) >= 2 * size {
             source = halve(&source)?;
         }
@@ -233,15 +224,12 @@ fn load(path: &Path, size: u32) -> Option<Pixmap> {
         let transform = fit(tree.size().width(), tree.size().height());
         resvg::render(&tree, transform, &mut pixmap.as_mut());
     }
-    // The canvas is BGRA, so swap red and blue.
     for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     Some(pixmap)
 }
 
-/// Half the size, each pixel the average of four (premultiplied, so correct
-/// at transparent edges).
 fn halve(source: &Pixmap) -> Option<Pixmap> {
     let (width, height) = (source.width(), source.height());
     let mut half = Pixmap::new(width.div_ceil(2), height.div_ceil(2))?;
@@ -279,7 +267,6 @@ fn rasterize(svg: &str, size: u32, color: u32) -> Pixmap {
         Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
-    // Keep the shape, replace the color (premultiplied).
     let tint = super::skia(color).to_color_u8();
     let channels = [tint.red(), tint.green(), tint.blue()];
     for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {

@@ -1,5 +1,3 @@
-//! A column of tabs, one of which is selected.
-
 use std::time::Instant;
 
 use resvg::tiny_skia::PixmapMut;
@@ -16,19 +14,16 @@ use super::{
 
 pub struct Tabs {
     buttons: Vec<Button>,
-    /// Where the lines between groups go.
     dividers: Vec<Rect>,
 }
 
 impl Tabs {
-    /// Each group of tabs is set apart from the one above by a line.
     pub fn new(x: u32, y: u32, width: u32, groups: &[&[(Icon, &str)]]) -> Self {
         let mut buttons = Vec::new();
         let mut dividers = Vec::new();
         let mut top = y;
         for (i, group) in groups.iter().enumerate() {
             if i > 0 {
-                // `top` is already `SPACE_XXS` below the last tab.
                 top += theme::SPACE_XXS;
                 dividers.push(Rect {
                     x,
@@ -49,7 +44,6 @@ impl Tabs {
                 let mut tab = Button::sized(area, content);
                 tab.left = true;
                 tab.state.on_surface = true;
-                // A quiet fill. The accent is only the line beside it.
                 tab.state.row = true;
                 buttons.push(tab);
                 top += button::HEIGHT + theme::SPACE_XXS;
@@ -66,7 +60,6 @@ impl Tabs {
         }
     }
 
-    /// Whether to redraw, and the tab that was clicked.
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
         let mut redraw = false;
         let mut chosen = None;

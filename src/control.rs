@@ -1,5 +1,3 @@
-//! What the pointer, the keyboard and commands do to the bar and its popups.
-
 use std::time::Duration;
 
 use smithay_client_toolkit::{
@@ -27,30 +25,19 @@ use crate::{
     widgets::network::Page,
 };
 
-/// Time to cross from a button to its popup.
 const LEAVE_DELAY: Duration = Duration::from_millis(200);
 
-/// What is remembered between input events.
 #[derive(Default)]
 pub struct Control {
     open_timer: Option<RegistrationToken>,
     close_timer: Option<RegistrationToken>,
-    /// The other button under the pointer, and the wait for its tooltip.
     tool: Option<Tool>,
     tip_timer: Option<RegistrationToken>,
-    /// The app button under the pointer.
     over: Option<String>,
-    /// The app under a held left button, and what a click will do. Decided
-    /// before the bar takes the keyboard, which can change which window is
-    /// focused on some compositors.
     pressed: Option<(String, Option<Click<Window>>)>,
-    /// The app under a held middle button.
     middle: Option<String>,
-    /// Which button is held on the popup.
     popup_button: u32,
-    /// The bar with the keyboard, and the focused position on it.
     keys: Option<(wl_surface::WlSurface, usize)>,
-    /// The bar the pointer was on last.
     last_bar: Option<wl_surface::WlSurface>,
 }
 
@@ -61,7 +48,6 @@ impl Coral {
             .position(|bar| bar.layer.wl_surface() == surface)
     }
 
-    /// Takes or gives back the keyboard, as the bar's state calls for.
     pub fn update_keyboard(&mut self, index: usize) {
         let surface = self.bars[index].layer.wl_surface();
         let popup = self
@@ -112,15 +98,12 @@ impl Coral {
         }
     }
 
-    /// After previews are rebuilt under a pointer that may no longer be on
-    /// them: entering cancels the close.
     pub fn close_unless_entered(&mut self, qh: &QueueHandle<Self>) {
         if self.control.over.is_none() && self.control.keys.is_none() {
             self.close_later(qh);
         }
     }
 
-    /// Closes previews soon, unless the pointer comes back.
     fn close_later(&mut self, qh: &QueueHandle<Self>) {
         self.cancel_close();
         if self.previewing().is_some() {
@@ -133,7 +116,6 @@ impl Coral {
         }
     }
 
-    /// The pointer is over another app button, or none.
     fn hover(&mut self, qh: &QueueHandle<Self>, index: usize, over: Option<String>) {
         if over == self.control.over {
             return;
@@ -146,7 +128,6 @@ impl Coral {
         };
         self.cancel_close();
         match self.previewing() {
-            // Previews are already up, so switch at once.
             Some(shown) if shown != app => {
                 self.open_popup(qh, index, Kind::Previews(app), None);
             }
@@ -166,7 +147,6 @@ impl Coral {
         }
     }
 
-    /// The pointer is over another icon-only button, or none.
     fn hover_tool(&mut self, qh: &QueueHandle<Self>, index: usize, tool: Option<Tool>) {
         if tool == self.control.tool {
             return;
@@ -186,7 +166,6 @@ impl Coral {
         let bar = self.bars[index].layer.wl_surface().clone();
         self.control.tip_timer = self.after(motion::TOOLTIP_DELAY, qh, move |coral, qh| {
             coral.control.tip_timer = None;
-            // A menu or the launcher is more wanted than a name.
             let free = coral.popup.is_none() && coral.overlay.is_none();
             if let Some(index) = coral.bar_index(&bar).filter(|_| free) {
                 coral.open_popup(qh, index, Kind::Tooltip(tool), None);
@@ -194,14 +173,11 @@ impl Coral {
         });
     }
 
-    /// Scrolling shows the level at once. Leaving the button closes it, as
-    /// for any tooltip.
     fn show_volume_tip(&mut self, qh: &QueueHandle<Self>, index: usize) {
         self.cancel_tip();
         self.control.tool = Some(Tool::Volume);
         let tip = Kind::Tooltip(Tool::Volume);
         let shown = self.popup.as_ref().is_some_and(|p| p.kind == tip);
-        // The mixer shows the level itself, and the launcher stays open.
         let busy = self.overlay.is_some() || self.popup.as_ref().is_some_and(|p| p.mixer.is_some());
         if !shown && !busy {
             self.open_popup(qh, index, tip, None);
@@ -214,7 +190,6 @@ impl Coral {
         }
     }
 
-    /// Lets the compositor aim its minimize animation at the app's button.
     pub fn set_targets(&self, index: usize, app: &str) {
         let bar = &self.bars[index];
         if let Some(area) = bar.taskbar.anchor(app) {
@@ -237,7 +212,6 @@ impl Coral {
         }
     }
 
-    /// What a left click on an app does. `click` was decided at the press.
     fn activate(
         &mut self,
         qh: &QueueHandle<Self>,
@@ -247,7 +221,6 @@ impl Coral {
     ) {
         let count = self.windows.of(app).len();
         if count > 1 {
-            // Keep the previews if hovering already opened them.
             if self.previewing() != Some(app) {
                 self.open_popup(qh, index, Kind::Previews(app.into()), None);
             }
@@ -270,7 +243,6 @@ impl Coral {
 
         let (x, y) = event.position;
         if let PointerEventKind::Axis { vertical, .. } = event.kind {
-            // Wheels report steps; touchpads only report distance.
             let notches = if vertical.value120 != 0 {
                 f64::from(vertical.value120) / 120.0
             } else if vertical.discrete != 0 {
@@ -386,13 +358,11 @@ impl Coral {
         }
     }
 
-    /// Acts on an item of the popup.
     fn choose(&mut self, qh: &QueueHandle<Self>, action: Action, button: u32, serial: Option<u32>) {
         let Some(index) = self.popup.as_ref().and_then(|p| self.bar_index(&p.parent)) else {
             return;
         };
         match (action, button) {
-            // Middle-click closes a window from its card.
             (Action::Focus(window), BTN_MIDDLE) => window.close(),
             (Action::Activate(app), BTN_RIGHT) => {
                 self.open_popup(qh, index, Kind::Menu(app), serial);
@@ -529,7 +499,6 @@ impl Coral {
         self.cancel_tip();
         self.leave_keys(qh);
 
-        // A press elsewhere on the bar closes the popup.
         let bar = &self.bars[index];
         let on_launcher = bar.launcher.area().contains(x, y);
         let on_more = bar.taskbar.more_area().is_some_and(|a| a.contains(x, y));
@@ -576,8 +545,6 @@ impl Coral {
                 if let Some(minimize) = &mut bar.minimize {
                     minimize.handle(Input::Press);
                 }
-                // Shift is only known to whoever has the keyboard, so take it
-                // while the button is held.
                 if self.control.pressed.is_some() {
                     bar.layer
                         .set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
@@ -587,7 +554,6 @@ impl Coral {
         }
     }
 
-    /// Motion, leaving, and the release of the left button.
     fn bar_left(&mut self, qh: &QueueHandle<Self>, index: usize, input: Input, serial: u32) {
         let bar = &mut self.bars[index];
         let tasks = bar.taskbar.handle(input);
@@ -665,7 +631,6 @@ impl Coral {
         if minimize.clicked {
             self.windows.minimize_all();
         }
-        // Redraw only when the look changes.
         if tasks.redraw
             || launcher.redraw
             || network.redraw
@@ -678,7 +643,6 @@ impl Coral {
         }
     }
 
-    /// Ends keyboard control of the taskbar.
     pub fn leave_keys(&mut self, qh: &QueueHandle<Self>) {
         let Some((surface, _)) = self.control.keys.take() else {
             return;
@@ -698,9 +662,7 @@ impl Coral {
         self.draw(qh, index);
     }
 
-    /// `serial` is of the key press, which lets a popup take a grab.
     pub fn key(&mut self, qh: &QueueHandle<Self>, key: Key, serial: u32) {
-        // A popup that has the keyboard gets the keys first.
         if let Some(open) = &mut self.popup {
             if let Some(mixer) = open
                 .mixer
@@ -798,7 +760,6 @@ impl Coral {
             Command::Activate(number) => {
                 let entries = self.order.entries(&self.windows.apps());
                 if let Some(entry) = entries.get(number - 1) {
-                    // Picking among windows is then done with the keyboard.
                     let position = self.bars[index].taskbar.index_of(&entry.id);
                     if let Some(position) = position.filter(|_| entry.windows > 1) {
                         self.focus_key(&qh, index, position);
