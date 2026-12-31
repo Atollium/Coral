@@ -27,10 +27,12 @@ use crate::{
 };
 
 const WIDTH: u32 = 320;
-/// Around the panel's contents.
+/// At the sides of the panel's contents.
 const MARGIN: u32 = theme::SPACE_S;
 /// A name above its slider, beside the mute button.
-const ROW: u32 = 48;
+const ROW: u32 = 56;
+/// Clear space above and below a row's contents.
+const AIR: u32 = theme::SPACE_XS;
 /// One device in the menu.
 const CHOICE: u32 = theme::CONTROL;
 /// Between the devices and the apps.
@@ -44,7 +46,7 @@ const APPS: usize = 7;
 /// The surface keeps this size, so rows can come and go without moving it.
 pub const SIZE: (u32, u32) = (
     WIDTH,
-    2 * MARGIN + SPLIT + ROW * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
+    2 * PADDING + SPLIT + ROW * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
 );
 
 struct Row {
@@ -393,8 +395,8 @@ impl Mixer {
         let blocks = self.blocks(now);
         let shown = |presence: f32, full: u32| (presence * full as f32).round() as u32;
         let total: u32 = blocks.iter().map(|&(_, p, full)| shown(p, full)).sum();
-        let height = (total + 2 * MARGIN).min(SIZE.1);
-        let mut y = MARGIN + if self.top { 0 } else { SIZE.1 - height };
+        let height = (total + 2 * PADDING).min(SIZE.1);
+        let mut y = PADDING + if self.top { 0 } else { SIZE.1 - height };
         blocks
             .into_iter()
             .map(|(block, presence, full)| {
@@ -408,7 +410,7 @@ impl Mixer {
     /// The visible part of the surface, which takes the pointer.
     pub fn panel(&self, now: Instant) -> Rect {
         let total: u32 = self.placed(now).iter().map(|b| b.2).sum();
-        let height = (total + 2 * MARGIN).min(SIZE.1);
+        let height = (total + 2 * PADDING).min(SIZE.1);
         Rect {
             x: 0,
             y: if self.top { 0 } else { SIZE.1 - height },
@@ -432,7 +434,7 @@ impl Mixer {
                 if let Some(more) = &mut row.more {
                     more.place(Rect {
                         x: WIDTH - MARGIN - TITLE,
-                        y: y + theme::SPACE_XXS,
+                        y: y + AIR + theme::SPACE_XXS,
                         width: width(if row.pickable { TITLE } else { 0 }),
                         height: TITLE,
                     });
@@ -441,9 +443,9 @@ impl Mixer {
                 row.slider.place(Rect {
                     // The track then lines up with the name.
                     x,
-                    y: y + TITLE + theme::SPACE_XXS,
+                    y: y + AIR + TITLE + theme::SPACE_XXS,
                     width: width(WIDTH - MARGIN - INSET - x),
-                    height: ROW - TITLE - theme::SPACE_XS,
+                    height: ROW - 2 * AIR - TITLE - theme::SPACE_XS,
                 });
             }
             Block::Divider | Block::Note => {}
@@ -824,7 +826,7 @@ fn draw_row(
     }
     let name = assets.text.truncate(&row.name, room);
     let height = assets.text.measure(&name, theme::TEXT).1;
-    let top = y + theme::SPACE_XXS + TITLE.saturating_sub(height) / 2;
+    let top = y + AIR + theme::SPACE_XXS + TITLE.saturating_sub(height) / 2;
     let (x, top) = ((BODY + INSET) * scale, top * scale);
     assets
         .text
