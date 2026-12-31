@@ -29,8 +29,9 @@ const ROW: u32 = theme::ROW;
 const CHOICE: u32 = theme::CONTROL;
 pub const TITLE: u32 = theme::CONTROL_S;
 const SMALL: u32 = theme::CONTROL_S;
+const PICK: u32 = theme::CONTROL;
 const ENTRY: u32 = TITLE + theme::SPACE_XS + SMALL;
-const HEAD: u32 = theme::SPACE_XS + button::HEIGHT;
+const HEAD: u32 = theme::SPACE_XS + button::HEIGHT + theme::SPACE_XS;
 const FRAME: u32 = HEAD + theme::SPACE_S + theme::SPACE_S;
 const END: u32 = WIDTH - theme::DIVIDER_INSET;
 const ICON_X: u32 = theme::DIVIDER_INSET - (SMALL - theme::ICON) / 2;
@@ -39,7 +40,10 @@ const DEVICES: usize = 6;
 const APPS: usize = 7;
 pub const SIZE: (u32, u32) = (
     WIDTH,
-    FRAME + (APPS as u32 + 2) * (ENTRY + theme::SPACE_S) + CHOICE * DEVICES as u32,
+    FRAME
+        + (APPS as u32 + 2) * (ENTRY + theme::SPACE_S)
+        + 2 * (PICK - TITLE)
+        + CHOICE * DEVICES as u32,
 );
 
 struct Row {
@@ -102,6 +106,14 @@ impl Row {
 
     fn app(&self) -> bool {
         matches!(self.target, Target::App(_))
+    }
+
+    fn title(&self) -> u32 {
+        if self.app() {
+            TITLE
+        } else {
+            PICK
+        }
     }
 
     fn leaving(&self) -> bool {
@@ -401,7 +413,8 @@ impl Mixer {
             }
             let presence = row.presence.value(now);
             shown += presence;
-            blocks.push((Block::Row(i), presence, ENTRY + self.gap(i)));
+            let height = ENTRY - TITLE + row.title() + self.gap(i);
+            blocks.push((Block::Row(i), presence, height));
         }
         if tab == 1 && shown < 1.0 {
             blocks.push((Block::Note, 1.0 - shown, ROW));
@@ -454,15 +467,16 @@ impl Mixer {
         let width = |w: u32| if ready { w } else { 0 };
         let y = y + self.gap(i);
         let row = &mut self.rows[i];
+        let title = row.title();
         if let Some(pick) = &mut row.pick {
             pick.place(Rect {
                 x: MARGIN,
                 y,
                 width: width(WIDTH - 2 * MARGIN),
-                height: TITLE,
+                height: title,
             });
         }
-        let y = y + TITLE + theme::SPACE_XS;
+        let y = y + title + theme::SPACE_XS;
         row.mute.place(Rect {
             x: ICON_X,
             y,
@@ -897,7 +911,7 @@ fn draw_row(
         return;
     }
     let height = assets.text.measure(&name, theme::BODY).1;
-    let top = y + TITLE.saturating_sub(height) / 2;
+    let top = y + row.title().saturating_sub(height) / 2;
     let (x, top) = (theme::DIVIDER_INSET * scale, top * scale);
     let color = theme::BODY.color(theme);
     assets

@@ -89,7 +89,7 @@ impl Tabs {
                     x: 0,
                     y: 0,
                     width,
-                    height: theme::SPACE_XS + button::HEIGHT,
+                    height: button::HEIGHT + 2 * theme::SPACE_XS,
                 },
                 names: names.to_vec(),
                 shown: (0..names.len()).map(|i| Fade::at(i == 0)).collect(),
@@ -209,16 +209,20 @@ impl Tabs {
                 continue;
             }
             let area = tab.area();
+            let shape = Rect {
+                height: area.height + theme::SPACE_XS,
+                ..area
+            };
             let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) else {
                 continue;
             };
             let target = &mut layer.as_mut();
             let same = Transform::identity();
-            if let Some(path) = outline_of(area, scale, true) {
+            if let Some(path) = outline_of(shape, scale, true) {
                 let fill = paint(theme.surface);
                 target.fill_path(&path, &fill, FillRule::Winding, same, None);
             }
-            if let Some(path) = outline_of(area, scale, false) {
+            if let Some(path) = outline_of(shape, scale, false) {
                 let stroke = Stroke {
                     width: scale as f32,
                     ..Stroke::default()
