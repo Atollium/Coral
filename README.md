@@ -39,7 +39,7 @@ while the microphone is muted. Scroll over it to
 change the volume in steps of 5%, up to 100%, right-click it to mute, and rest
 on it to see the level.
 Click it for the mixer: the output, the microphone and each app that is
-playing, up to seven. The three dots beside a device choose another one, and
+playing, up to seven, on two tabs. The name of a device opens a list to choose another one, and
 clicking an icon mutes. Up, Down and Tab move through it, Left and Right change the
 volume, Enter mutes or chooses and Escape closes. It needs PipeWire or
 PulseAudio, and is hidden without one. On plain PulseAudio, apps already

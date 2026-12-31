@@ -16,9 +16,10 @@ use crate::{
         layout::{icon, image, label, Element},
         motion::{self, Tween},
         popup::{fade_and_slide, Key, Popup, GAP, PADDING, SLIDE},
-        sheet::{BODY, INSET, MARGIN, SPLIT, WIDTH},
+        sheet::{INSET, MARGIN, SPLIT, WIDTH},
         slider::{self, Slider},
         state::{Input, Rect},
+        tabs::Tabs,
         theme::{self, Theme},
         Assets,
     },
@@ -27,13 +28,18 @@ use crate::{
 const ROW: u32 = theme::ROW;
 const CHOICE: u32 = theme::CONTROL;
 pub const TITLE: u32 = theme::CONTROL_S;
-const END: u32 = MORE - theme::SPACE_S - theme::SPACE_XS;
-const MORE: u32 = WIDTH - theme::DIVIDER_INSET - TITLE;
+const SMALL: u32 = theme::CONTROL_S;
+const ENTRY: u32 = TITLE + theme::SPACE_XS + SMALL;
+const HEAD: u32 = theme::SPACE_XS + button::HEIGHT;
+const FRAME: u32 = HEAD + theme::SPACE_S + theme::SPACE_S;
+const END: u32 = WIDTH - theme::DIVIDER_INSET;
+const ICON_X: u32 = theme::DIVIDER_INSET - (SMALL - theme::ICON) / 2;
+const NAMED: u32 = WIDTH - 2 * MARGIN - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
 const DEVICES: usize = 6;
 const APPS: usize = 7;
 pub const SIZE: (u32, u32) = (
     WIDTH,
-    2 * PADDING + SPLIT + (ROW + theme::ROW_GAP) * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
+    FRAME + (APPS as u32 + 2) * (ENTRY + theme::SPACE_S) + CHOICE * DEVICES as u32,
 );
 
 struct Row {
@@ -41,7 +47,7 @@ struct Row {
     name: String,
     level: Level,
     picture: Option<Element>,
-    more: Option<Button>,
+    pick: Option<Button>,
     pickable: bool,
     mute: Button,
     slider: Slider,
@@ -53,18 +59,20 @@ impl Row {
         let mut mute = Button::sized(Rect::default(), icon(Icon::App));
         mute.state.subtle = true;
         mute.state.on_surface = true;
-        let more = (!matches!(target, Target::App(_))).then(|| {
-            let mut more = Button::sized(Rect::default(), Element::SmallIcon(Icon::More));
-            more.state.subtle = true;
-            more.state.on_surface = true;
-            more
+        let pick = (!matches!(target, Target::App(_))).then(|| {
+            let mut pick = Button::sized(Rect::default(), label(""));
+            pick.state.row = true;
+            pick.state.set_active(true);
+            pick.left = true;
+            pick.state.on_surface = true;
+            pick
         });
         let mut row = Self {
             target,
             name,
             level,
             picture,
-            more,
+            pick,
             pickable: false,
             mute,
             slider: Slider::new(level.percent().min(100) as f32 / 100.0),
@@ -91,6 +99,10 @@ impl Row {
             (Target::App(_), None) if !level.muted => icon(Icon::App),
             _ => icon(symbol(level)),
         };
+    }
+
+    fn app(&self) -> bool {
+        matches!(self.target, Target::App(_))
     }
 
     fn leaving(&self) -> bool {
@@ -129,7 +141,8 @@ enum Block {
 
 #[derive(Clone, PartialEq)]
 enum Stop {
-    More(Target),
+    Tab(usize),
+    Pick(Target),
     Slider(Target),
 }
 
@@ -145,6 +158,9 @@ pub struct Mixer {
     outputs: Vec<Device>,
     inputs: Vec<Device>,
     top: bool,
+    tabs: Tabs,
+    tab: usize,
+    turn: Option<Tween>,
     focus: Option<Stop>,
     pointer: Option<(f64, f64)>,
 }
@@ -157,6 +173,9 @@ impl Mixer {
             outputs: Vec::new(),
             inputs: Vec::new(),
             top,
+            tabs: Tabs::row(WIDTH, &["Devices", "Applications"]),
+            tab: 0,
+            turn: None,
             focus: None,
             pointer: None,
         };
@@ -262,15 +281,15 @@ impl Mixer {
     }
 
     fn open_menu(&mut self, of: Target) {
-        let Some(more) = self
+        let Some(pick) = self
             .rows
             .iter()
             .find(|r| r.target == of)
-            .and_then(|r| r.more.as_ref())
+            .and_then(|r| r.pick.as_ref())
         else {
             return;
         };
-        let anchor = more.area();
+        let anchor = pick.area();
         let devices = self.devices(of).to_vec();
         let width = WIDTH - 2 * PADDING;
         let count = devices.len() as u32;
@@ -331,59 +350,66 @@ impl Mixer {
             .is_some_and(|((x, y), area)| area.contains(x, y))
     }
 
-    fn blocks(&self, now: Instant) -> Vec<(Block, f32, u32)> {
-        let mut blocks = Vec::new();
-        let mut apps = 0.0;
-        let mut divided = false;
-        for (i, row) in self.rows.iter().enumerate() {
-            let presence = row.presence.value(now);
-            if matches!(row.target, Target::App(_)) {
-                if !divided {
-                    blocks.push((Block::Divider, 1.0, SPLIT));
-                    divided = true;
-                }
-                apps += presence;
+    fn switch(&mut self, tab: usize) {
+        if tab == self.tab {
+            return;
+        }
+        let now = Instant::now();
+        self.tab = tab;
+        self.tabs.select(tab);
+        self.turn = Some(Tween::appear(now));
+        self.close_menu();
+        for row in &mut self.rows {
+            row.mute.handle(Input::Gone);
+            row.slider.handle(Input::Gone);
+            if let Some(pick) = &mut row.pick {
+                pick.handle(Input::Gone);
             }
-            blocks.push((Block::Row(i), presence, ROW + self.gap(i)));
         }
-        if !divided {
-            blocks.push((Block::Divider, 1.0, SPLIT));
+        self.layout(now);
+    }
+
+    fn blocks(&self, tab: usize, now: Instant) -> Vec<(Block, f32, u32)> {
+        let mut blocks = Vec::new();
+        let mut shown = 0.0;
+        for (i, row) in self.rows.iter().enumerate() {
+            if row.app() != (tab == 1) {
+                continue;
+            }
+            if row.target == Target::Input {
+                blocks.push((
+                    Block::Divider,
+                    row.presence.value(now),
+                    SPLIT + theme::SPACE_S,
+                ));
+            }
+            let presence = row.presence.value(now);
+            shown += presence;
+            blocks.push((Block::Row(i), presence, ENTRY + self.gap(i)));
         }
-        if apps < 1.0 {
-            blocks.push((Block::Note, 1.0 - apps, ROW));
+        if tab == 1 && shown < 1.0 {
+            blocks.push((Block::Note, 1.0 - shown, ROW));
         }
         blocks
     }
 
     fn gap(&self, i: usize) -> u32 {
-        let app = |row: &Row| matches!(row.target, Target::App(_));
-        let follows = i > 0 && app(&self.rows[i - 1]) == app(&self.rows[i]);
+        let follows = i > 0 && self.rows[i - 1].app() && self.rows[i].app();
         if follows {
-            theme::ROW_GAP
+            theme::SPACE_S
         } else {
             0
         }
     }
 
-    fn placed(&self, now: Instant) -> Vec<(Block, u32, u32, u32)> {
-        let blocks = self.blocks(now);
-        let shown = |presence: f32, full: u32| (presence * full as f32).round() as u32;
-        let total: u32 = blocks.iter().map(|&(_, p, full)| shown(p, full)).sum();
-        let height = (total + 2 * PADDING).min(SIZE.1);
-        let mut y = PADDING + if self.top { 0 } else { SIZE.1 - height };
-        blocks
-            .into_iter()
-            .map(|(block, presence, full)| {
-                let at = y;
-                y += shown(presence, full);
-                (block, at, shown(presence, full), full)
-            })
-            .collect()
-    }
-
     pub fn panel(&self, now: Instant) -> Rect {
-        let total: u32 = self.placed(now).iter().map(|b| b.2).sum();
-        let height = (total + 2 * PADDING).min(SIZE.1);
+        let body = |tab| -> u32 {
+            self.blocks(tab, now)
+                .iter()
+                .map(|&(_, p, full)| (p * full as f32).round() as u32)
+                .sum()
+        };
+        let height = (body(0).max(body(1)) + FRAME).min(SIZE.1);
         Rect {
             x: 0,
             y: if self.top { 0 } else { SIZE.1 - height },
@@ -392,39 +418,53 @@ impl Mixer {
         }
     }
 
+    fn placed(&self, now: Instant) -> Vec<(Block, u32, u32, u32)> {
+        let mut y = self.panel(now).y + HEAD + theme::SPACE_S;
+        self.blocks(self.tab, now)
+            .into_iter()
+            .map(|(block, presence, full)| {
+                let height = (presence * full as f32).round() as u32;
+                let at = y;
+                y += height;
+                (block, at, height, full)
+            })
+            .collect()
+    }
+
     fn place(&mut self, block: Block, y: u32, ready: bool) {
+        let Block::Row(i) = block else {
+            return;
+        };
         let width = |w: u32| if ready { w } else { 0 };
-        match block {
-            Block::Row(i) => {
-                let y = y + self.gap(i);
-                let row = &mut self.rows[i];
-                row.mute.place(Rect {
-                    x: MARGIN,
-                    y: y + (ROW - button::TILE) / 2,
-                    width: width(button::TILE),
-                    height: button::TILE,
-                });
-                if let Some(more) = &mut row.more {
-                    more.place(Rect {
-                        x: MORE,
-                        y: y + (ROW - TITLE) / 2,
-                        width: width(if row.pickable { TITLE } else { 0 }),
-                        height: TITLE,
-                    });
-                }
-                let x = BODY + INSET - slider::EDGE;
-                row.slider.place(Rect {
-                    x,
-                    y: y + TITLE - theme::SPACE_XS,
-                    width: width(END - x),
-                    height: ROW - TITLE,
-                });
-            }
-            Block::Divider | Block::Note => {}
+        let y = y + self.gap(i);
+        let row = &mut self.rows[i];
+        if let Some(pick) = &mut row.pick {
+            pick.place(Rect {
+                x: MARGIN,
+                y,
+                width: width(WIDTH - 2 * MARGIN),
+                height: TITLE,
+            });
         }
+        let y = y + TITLE + theme::SPACE_XS;
+        row.mute.place(Rect {
+            x: ICON_X,
+            y,
+            width: width(SMALL),
+            height: SMALL,
+        });
+        let x = ICON_X + SMALL + theme::SPACE_XS - slider::EDGE;
+        row.slider.place(Rect {
+            x,
+            y,
+            width: width(END - x),
+            height: SMALL,
+        });
     }
 
     fn layout(&mut self, now: Instant) {
+        let top = self.panel(now).y;
+        self.tabs.move_to(top);
         for (block, y, height, full) in self.placed(now) {
             self.place(block, y, height == full);
         }
@@ -433,6 +473,9 @@ impl Mixer {
     fn prune(&mut self, now: Instant) {
         self.rows
             .retain(|r| !r.leaving() || r.presence.animating(now));
+        if self.turn.is_some_and(|turn| !turn.animating(now)) {
+            self.turn = None;
+        }
         if self
             .menu
             .as_ref()
@@ -493,8 +536,15 @@ impl Mixer {
                 input = Input::Gone;
             }
         }
+        let (tabbed, tab) = self.tabs.handle(input);
+        redraw |= tabbed;
+        if let Some(tab) = tab {
+            self.switch(tab);
+            return (true, None);
+        }
         let mut open = None;
-        for row in &mut self.rows {
+        let apps = self.tab == 1;
+        for row in self.rows.iter_mut().filter(|r| r.app() == apps) {
             let before = row.slider.value();
             redraw |= row.slider.handle(input);
             if row.slider.value() != before {
@@ -513,8 +563,8 @@ impl Mixer {
             if response.clicked {
                 change = Some(Change::Mute(row.target, !row.level.muted));
             }
-            if let Some(more) = row.more.as_mut().filter(|_| row.pickable) {
-                let response = more.handle(input);
+            if let Some(pick) = row.pick.as_mut().filter(|_| row.pickable) {
+                let response = pick.handle(input);
                 redraw |= response.redraw;
                 if response.clicked {
                     open = Some(row.target);
@@ -529,10 +579,11 @@ impl Mixer {
     }
 
     fn stops(&self) -> Vec<Stop> {
-        let mut stops = Vec::new();
-        for row in self.rows.iter().filter(|r| !r.leaving()) {
+        let mut stops = vec![Stop::Tab(0), Stop::Tab(1)];
+        let apps = self.tab == 1;
+        for row in self.rows.iter().filter(|r| r.app() == apps && !r.leaving()) {
             if row.pickable {
-                stops.push(Stop::More(row.target));
+                stops.push(Stop::Pick(row.target));
             }
             stops.push(Stop::Slider(row.target));
         }
@@ -541,10 +592,14 @@ impl Mixer {
 
     fn show_focus(&mut self) {
         let focus = &self.focus;
+        self.tabs.focus(match focus {
+            Some(Stop::Tab(tab)) => Some(*tab),
+            _ => None,
+        });
         for row in &mut self.rows {
             row.slider.state.focused = *focus == Some(Stop::Slider(row.target));
-            if let Some(more) = &mut row.more {
-                more.state.focused = *focus == Some(Stop::More(row.target));
+            if let Some(pick) = &mut row.pick {
+                pick.state.focused = *focus == Some(Stop::Pick(row.target));
             }
         }
     }
@@ -570,7 +625,8 @@ impl Mixer {
             .as_ref()
             .and_then(|f| stops.iter().position(|s| s == f));
         let Some(at) = at else {
-            self.focus = stops.iter().find(|s| matches!(s, Stop::Slider(_))).cloned();
+            let slider = stops.iter().find(|s| matches!(s, Stop::Slider(_)));
+            self.focus = slider.or(stops.first()).cloned();
             self.show_focus();
             return None;
         };
@@ -583,6 +639,16 @@ impl Mixer {
                 self.focus = Some(stops[(at + stops.len() - 1) % stops.len()].clone());
                 None
             }
+            (Key::Left | Key::Right, Stop::Tab(tab)) => {
+                let other = 1 - *tab;
+                self.focus = Some(Stop::Tab(other));
+                self.switch(other);
+                None
+            }
+            (Key::Activate, Stop::Tab(tab)) => {
+                self.switch(*tab);
+                None
+            }
             (Key::Left, Stop::Slider(target)) => self.step(*target, -1),
             (Key::Right, Stop::Slider(target)) => self.step(*target, 1),
             (Key::Activate, Stop::Slider(target)) => self
@@ -590,7 +656,7 @@ impl Mixer {
                 .iter()
                 .find(|r| r.target == *target)
                 .map(|r| Change::Mute(*target, !r.level.muted)),
-            (Key::Activate, Stop::More(target)) => {
+            (Key::Activate, Stop::Pick(target)) => {
                 self.open_menu(*target);
                 if let Some(menu) = &mut self.menu {
                     menu.popup.key(Key::Next);
@@ -622,16 +688,19 @@ impl Mixer {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.rows.iter().any(|r| {
-            r.presence.animating(now)
-                || r.leaving()
-                || r.mute.animating(now)
-                || r.slider.animating(now)
-                || r.more.as_ref().is_some_and(|m| m.animating(now))
-        }) || self
-            .menu
-            .as_ref()
-            .is_some_and(|m| m.open.animating(now) || m.closing() || m.popup.animating(now))
+        self.tabs.animating(now)
+            || self.turn.is_some_and(|turn| turn.animating(now))
+            || self.rows.iter().any(|r| {
+                r.presence.animating(now)
+                    || r.leaving()
+                    || r.mute.animating(now)
+                    || r.slider.animating(now)
+                    || r.pick.as_ref().is_some_and(|m| m.animating(now))
+            })
+            || self
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.open.animating(now) || m.closing() || m.popup.animating(now))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -648,12 +717,49 @@ impl Mixer {
         self.prune(now);
         let panel = self.panel(now);
         fill_rounded(canvas, panel, theme::RADIUS_PANEL, theme.surface, scale);
+        match self.turn {
+            None => self.draw_body(canvas, theme, assets, scale, now),
+            Some(turn) => {
+                if let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) {
+                    self.draw_body(&mut layer.as_mut(), theme, assets, scale, now);
+                    let paint = PixmapPaint {
+                        opacity: turn.value(now),
+                        ..PixmapPaint::default()
+                    };
+                    let same = Transform::identity();
+                    canvas.draw_pixmap(0, 0, layer.as_ref(), &paint, same, None);
+                }
+            }
+        }
+        self.tabs.paint(canvas, theme, assets, scale, now);
         border(canvas, panel, theme::RADIUS_PANEL, theme.border, scale);
+        self.layout(now);
+        self.draw_menu(canvas, theme, assets, scale, now);
+        if appear < 1.0 {
+            let offset = toward * SLIDE * (1.0 - appear) * scale as f32;
+            fade_and_slide(canvas, appear, offset);
+        }
+    }
+
+    fn draw_body(
+        &mut self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        scale: u32,
+        now: Instant,
+    ) {
+        let panel = self.panel(now);
+        let end = panel.y + panel.height - theme::SPACE_S;
         for (block, y, height, full) in self.placed(now) {
             if height == 0 {
                 continue;
             }
             if height == full {
+                let y = match block {
+                    Block::Note => (y + end - full) / 2,
+                    _ => y,
+                };
                 self.place(block, y, true);
                 self.draw(block, y, canvas, theme, assets, scale, now);
                 continue;
@@ -670,12 +776,6 @@ impl Mixer {
             let at = (y * scale) as i32;
             let same = Transform::identity();
             canvas.draw_pixmap(0, at, layer.as_ref(), &paint, same, None);
-        }
-        self.layout(now);
-        self.draw_menu(canvas, theme, assets, scale, now);
-        if appear < 1.0 {
-            let offset = toward * SLIDE * (1.0 - appear) * scale as f32;
-            fade_and_slide(canvas, appear, offset);
         }
     }
 
@@ -701,8 +801,8 @@ impl Mixer {
             .rows
             .iter()
             .find(|r| r.target == menu.of)
-            .and_then(|r| r.more.as_ref())
-            .is_some_and(|more| more.area().y < menu.area.y);
+            .and_then(|r| r.pick.as_ref())
+            .is_some_and(|pick| pick.area().y < menu.area.y);
         let toward = if button_above { -1.0 } else { 1.0 };
         let appear = menu.open.value(now);
         let into = &mut layer.as_mut();
@@ -737,7 +837,7 @@ impl Mixer {
             Block::Divider => divider(
                 canvas,
                 theme::DIVIDER_INSET,
-                y + SPLIT / 2,
+                y + (SPLIT + theme::SPACE_S) / 2,
                 WIDTH - 2 * theme::DIVIDER_INSET,
                 false,
                 theme.divider,
@@ -773,21 +873,18 @@ fn draw_row(
 ) {
     row.mute.paint(canvas, theme, assets, scale, now);
     row.slider.paint(canvas, theme, assets, scale, now);
-    let room = END - BODY - INSET;
-    if let Some(more) = row.more.as_ref().filter(|_| row.pickable) {
-        more.paint(canvas, theme, assets, scale, now);
+    let name = assets.text.truncate(&row.name, NAMED);
+    if let Some(pick) = row.pick.as_mut().filter(|_| row.pickable) {
+        pick.content = label(&name);
+        pick.trailing = Some(Icon::Down);
+        pick.paint(canvas, theme, assets, scale, now);
+        return;
     }
-    let name = assets.text.truncate(&row.name, room);
     let height = assets.text.measure(&name, theme::BODY).1;
     let top = y + TITLE.saturating_sub(height) / 2;
-    let (x, top) = ((BODY + INSET) * scale, top * scale);
-    assets.text.draw(
-        canvas,
-        &name,
-        theme::BODY,
-        scale,
-        theme::BODY.color(theme),
-        x,
-        top,
-    );
+    let (x, top) = (theme::DIVIDER_INSET * scale, top * scale);
+    let color = theme::BODY.color(theme);
+    assets
+        .text
+        .draw(canvas, &name, theme::BODY, scale, color, x, top);
 }
