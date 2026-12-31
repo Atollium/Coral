@@ -284,6 +284,8 @@ impl Connection {
         let mut apps: Vec<App> = streams
             .into_iter()
             .filter(|s| s.has_volume && s.volume_writable)
+            // Loopbacks and filter chains route audio and are not apps.
+            .filter(|s| s.props.get_bytes(c"node.link-group").is_none())
             .map(|stream| {
                 let text = |prop| {
                     let bytes = stream.props.get(prop)?;
