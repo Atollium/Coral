@@ -27,6 +27,8 @@ use crate::{
 };
 
 const WIDTH: u32 = 300;
+/// Around the panel's contents.
+const MARGIN: u32 = theme::SPACE_S;
 /// A name above its slider, beside the mute button.
 const ROW: u32 = 48;
 /// One device in the menu.
@@ -34,7 +36,7 @@ const CHOICE: u32 = theme::CONTROL;
 /// Between the devices and the apps.
 const SPLIT: u32 = theme::SPACE_S + 1;
 /// Where names and sliders start.
-const BODY: u32 = PADDING + button::TILE + theme::SPACE_XS;
+const BODY: u32 = MARGIN + button::TILE + theme::SPACE_XS;
 const TITLE: u32 = theme::CONTROL_S;
 // shortcut: no scrolling, so only this many devices and apps are listed.
 const DEVICES: usize = 6;
@@ -42,7 +44,7 @@ const APPS: usize = 7;
 /// The surface keeps this size, so rows can come and go without moving it.
 pub const SIZE: (u32, u32) = (
     WIDTH,
-    2 * PADDING + SPLIT + ROW * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
+    2 * MARGIN + SPLIT + ROW * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
 );
 
 struct Row {
@@ -385,8 +387,8 @@ impl Mixer {
         let blocks = self.blocks(now);
         let shown = |presence: f32, full: u32| (presence * full as f32).round() as u32;
         let total: u32 = blocks.iter().map(|&(_, p, full)| shown(p, full)).sum();
-        let height = (total + 2 * PADDING).min(SIZE.1);
-        let mut y = PADDING + if self.top { 0 } else { SIZE.1 - height };
+        let height = (total + 2 * MARGIN).min(SIZE.1);
+        let mut y = MARGIN + if self.top { 0 } else { SIZE.1 - height };
         blocks
             .into_iter()
             .map(|(block, presence, full)| {
@@ -400,7 +402,7 @@ impl Mixer {
     /// The visible part of the surface, which takes the pointer.
     pub fn panel(&self, now: Instant) -> Rect {
         let total: u32 = self.placed(now).iter().map(|b| b.2).sum();
-        let height = (total + 2 * PADDING).min(SIZE.1);
+        let height = (total + 2 * MARGIN).min(SIZE.1);
         Rect {
             x: 0,
             y: if self.top { 0 } else { SIZE.1 - height },
@@ -415,12 +417,15 @@ impl Mixer {
         match block {
             Block::Row(i) => {
                 let row = &mut self.rows[i];
-                row.mute.set_x(PADDING);
-                row.mute.set_y(y + (ROW - button::TILE) / 2);
-                row.mute.set_width(width(button::TILE));
+                row.mute.place(Rect {
+                    x: MARGIN,
+                    y: y + (ROW - button::TILE) / 2,
+                    width: width(button::TILE),
+                    height: button::TILE,
+                });
                 if let Some(more) = &mut row.more {
                     more.place(Rect {
-                        x: WIDTH - PADDING - TITLE,
+                        x: WIDTH - MARGIN - TITLE,
                         y: y + theme::SPACE_XXS,
                         width: width(if row.pickable { TITLE } else { 0 }),
                         height: TITLE,
@@ -431,7 +436,7 @@ impl Mixer {
                     // The track then lines up with the name.
                     x,
                     y: y + TITLE + theme::SPACE_XXS,
-                    width: width(WIDTH - PADDING - INSET - x),
+                    width: width(WIDTH - MARGIN - INSET - x),
                     height: ROW - TITLE - theme::SPACE_XS,
                 });
             }
@@ -764,9 +769,9 @@ impl Mixer {
             Block::Row(i) => draw_row(&mut self.rows[i], y, canvas, theme, assets, scale, now),
             Block::Divider => divider(
                 canvas,
-                PADDING + theme::SPACE_XS,
+                MARGIN + theme::SPACE_XS,
                 y + SPLIT / 2,
-                WIDTH - 2 * (PADDING + theme::SPACE_XS),
+                WIDTH - 2 * (MARGIN + theme::SPACE_XS),
                 false,
                 theme.border,
                 scale,
@@ -805,7 +810,7 @@ fn draw_row(
 ) {
     row.mute.paint(canvas, theme, assets, scale, now);
     row.slider.paint(canvas, theme, assets, scale, now);
-    let mut room = WIDTH - PADDING - BODY - 2 * INSET;
+    let mut room = WIDTH - MARGIN - BODY - 2 * INSET;
     if let Some(more) = row.more.as_ref().filter(|_| row.pickable) {
         room = room.saturating_sub(TITLE);
         more.paint(canvas, theme, assets, scale, now);
