@@ -59,9 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui::motion::reduce();
     }
     let theme = if has_flag("--light") {
-        theme::Theme::light()
+        theme::Theme::light(theme::Accent::default())
     } else {
-        theme::Theme::dark()
+        theme::Theme::dark(theme::Accent::default())
     };
     let edge = if has_flag("--top") {
         Anchor::TOP

@@ -226,6 +226,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use super::super::theme::Accent;
     use super::*;
 
     const AREA: Rect = Rect {
@@ -237,9 +238,12 @@ mod tests {
 
     #[test]
     fn six_states_and_disabled_look_different_in_both_themes() {
-        for (theme, subtle) in [Theme::dark(), Theme::light()]
-            .into_iter()
-            .flat_map(|theme| [(theme, false), (theme, true)])
+        for (theme, subtle) in [
+            Theme::dark(Accent::default()),
+            Theme::light(Accent::default()),
+        ]
+        .into_iter()
+        .flat_map(|theme| [(theme, false), (theme, true)])
         {
             let mut seen = Vec::new();
             for active in [false, true] {
@@ -279,7 +283,7 @@ mod tests {
 
     #[test]
     fn hover_and_press_fade() {
-        let theme = Theme::dark();
+        let theme = Theme::dark(Accent::default());
         let mut state = State::default();
         state.handle(AREA, Input::At(5.0, 5.0));
         let (_, start) = state.hovered.since.unwrap();

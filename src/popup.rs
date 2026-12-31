@@ -151,8 +151,12 @@ impl Coral {
     ) -> Option<popup::Popup> {
         let positioner = XdgPositioner::new(&self.xdg).ok()?;
         positioner.set_size(width as i32, height as i32);
+        let margin = width.div_ceil(2) + theme::SCREEN_GAP;
+        let center = (area.x + area.width / 2)
+            .min(self.bars[index].width.saturating_sub(margin))
+            .max(margin);
         positioner.set_anchor_rect(
-            area.x as i32,
+            center.saturating_sub(area.width / 2) as i32,
             0,
             area.width as i32,
             theme::BAR_HEIGHT as i32,

@@ -99,7 +99,7 @@ Uses NetworkManager over the system D-Bus. It is finished when everything below 
 
 - **Icon:** right of volume. Wi-Fi strength over a dim full-strength icon, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
 - **Tooltip:** the connection's name, what is wrong with it, and the download and upload speed, sampled once a second only while it is open.
-- **Click:** a popup with a Wi-Fi toggle and the networks in range: the current one first and marked, then saved ones, then the strongest. Five show at a time; scroll for more.
+- **Click:** a popup, kept 8 px from the screen edge, with a Wi-Fi toggle and the networks in range: the current one first and marked, then saved ones, then the strongest. Five show at a time; scroll for more.
 - **Connecting:** a click connects to an open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
 - **Details:** connected and saved networks have a chevron, and a click shows signal, security, addresses and speeds, with Connect or Disconnect, and Forget in red (asks first).
 - **Right-click:** turns Wi-Fi on or off.
@@ -126,20 +126,30 @@ Uses NetworkManager over the system D-Bus. It is finished when everything below 
 |---|---|
 | Spacing | 2, 4, 8 |
 | Radius | 4 controls, 8 panels |
-| Control height | 24, 32, 40; list rows are 40, 4 apart |
+| Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 40, 4 apart |
 | Panel padding | 4 on every side |
 | Stroke | 1 lines, 2 focus, 3 marks |
 | Shadows | none |
 | Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
 | Text styles | 13 and 12, each as `text` or `muted`, one weight |
-| Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `danger` |
+| Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `accent_text`, `danger` |
 | Motion | 80 ms hover, 120 ms popups |
 
 - **Dense:** little rounding and padding, the same everywhere. Sizes are tokens in `ui/theme.rs`.
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
 - **Color:** Evenlab, ported to Rust and tested against the original's output. Keep its MIT notice.
 - **Theme:** dark (default) and light.
-- **Accent:** pink (#F26D8E, Evenlab 0.63 0.31 11), changeable. Dark text on it; a deeper shade for accent text and lines in light mode.
+- **Accent:** seven pastels, blue by default. Changeable once there are settings. Dark text on them; a deeper shade for accent text and lines in light mode. Grays take a faint tint of the accent.
+
+| Accent | Color | Evenlab |
+|---|---|---|
+| Red | #FF9B94 | 0.74 0.30 30 |
+| Orange | #FFB28D | 0.79 0.28 52 |
+| Yellow | #FDD492 | 0.87 0.24 80 |
+| Green | #81DCA2 | 0.81 0.25 152 |
+| Blue (default) | #81BDFC | 0.75 0.26 255 |
+| Purple | #C0ADFF | 0.75 0.27 292 |
+| Pink | #FF9FC2 | 0.76 0.29 358 |
 - **Fonts:** Geist Sans (default) and Geist Mono, bundled with their license.
 - **Icons:** Phosphor. Regular by default, Fill for active. Embed only those used.
 

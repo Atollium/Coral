@@ -25,6 +25,7 @@ for the layout. This file is about how the maintainer works.
 
 - Keep it dense and consistent: little rounding and padding, sizes and spacing
   from `ui/theme.rs`. No shadows.
+- The accent is one of `theme::Accent`, blue by default. Do not assume its hue.
 - Never make a color with opacity. Opacity is only for motion.
 - Do not write keyboard shortcuts out in the interface.
 - Build controls as reusable components in `ui/`.

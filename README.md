@@ -75,6 +75,11 @@ paste.
 
 Dead keys, Compose and input methods work in the search field.
 
+## Accent colors
+
+Red, orange, yellow, green, blue (default), purple and pink. There are no
+settings yet, so only blue can be used.
+
 ## Commands
 
 Bind these to keys in your compositor:
@@ -130,7 +135,8 @@ Widgets:
 - [x] Clock and minimize all
 - [x] Launcher, with category tabs and power options
 - [x] Volume: output, input, devices and apps
-- [ ] Internet and Bluetooth
+- [x] Internet: Wi-Fi and wired
+- [ ] Bluetooth
 - [ ] Timer, clipboard and notifications
 - [ ] Battery, and volume and brightness pop-ups
 

@@ -95,8 +95,35 @@ impl Type {
 /// Bar height in logical pixels.
 pub const BAR_HEIGHT: u32 = 48;
 
-/// Pink, close to #F26D8E.
-const ACCENT_HUE: f64 = 11.0;
+#[derive(Clone, Copy, Default)]
+#[allow(dead_code)]
+pub enum Accent {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    #[default]
+    Blue,
+    Purple,
+    Pink,
+}
+
+impl Accent {
+    fn lightness_chroma_hue(self) -> (f64, f64, f64) {
+        match self {
+            Self::Red => (0.74, 0.30, 30.0),
+            Self::Orange => (0.79, 0.28, 52.0),
+            Self::Yellow => (0.87, 0.24, 80.0),
+            Self::Green => (0.81, 0.25, 152.0),
+            Self::Blue => (0.75, 0.26, 255.0),
+            Self::Purple => (0.75, 0.27, 292.0),
+            Self::Pink => (0.76, 0.29, 358.0),
+        }
+    }
+}
+
+const HOVER_LIGHTEN: f64 = 0.04;
+const PRESS_DARKEN: f64 = 0.06;
 /// A faint tint of the accent, so grays belong to it.
 const TINT: f64 = 0.006;
 
@@ -134,8 +161,9 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn dark() -> Self {
-        let gray = |l| lch(l, TINT, ACCENT_HUE);
+    pub fn dark(accent: Accent) -> Self {
+        let (lightness, chroma, hue) = accent.lightness_chroma_hue();
+        let gray = |l| lch(l, TINT, hue);
         Self {
             bg: gray(0.04),
             surface: gray(0.07),
@@ -146,23 +174,24 @@ impl Theme {
             selected_pressed: gray(0.20),
             text: gray(0.94),
             muted: gray(0.68),
-            accent: lch(0.63, 0.31, ACCENT_HUE),
-            accent_hover: lch(0.69, 0.31, ACCENT_HUE),
-            accent_pressed: lch(0.57, 0.31, ACCENT_HUE),
+            accent: lch(lightness, chroma, hue),
+            accent_hover: lch(lightness + HOVER_LIGHTEN, chroma, hue),
+            accent_pressed: lch(lightness - PRESS_DARKEN, chroma, hue),
             on_accent: gray(0.12),
-            accent_text: lch(0.63, 0.31, ACCENT_HUE),
+            accent_text: lch(lightness, chroma, hue),
             danger: lch(0.70, 0.34, 28.0),
             border: gray(0.18),
             divider: gray(0.24),
-            selection: lch(0.42, 0.18, ACCENT_HUE),
+            selection: lch(0.42, 0.12, hue),
             row: gray(0.14),
             row_hover: gray(0.17),
             row_pressed: gray(0.21),
         }
     }
 
-    pub fn light() -> Self {
-        let gray = |l| lch(l, TINT, ACCENT_HUE);
+    pub fn light(accent: Accent) -> Self {
+        let (lightness, chroma, hue) = accent.lightness_chroma_hue();
+        let gray = |l| lch(l, TINT, hue);
         Self {
             bg: gray(0.96),
             surface: gray(0.99),
@@ -173,15 +202,15 @@ impl Theme {
             selected_pressed: gray(0.885),
             text: gray(0.15),
             muted: gray(0.42),
-            accent: lch(0.63, 0.31, ACCENT_HUE),
-            accent_hover: lch(0.69, 0.31, ACCENT_HUE),
-            accent_pressed: lch(0.57, 0.31, ACCENT_HUE),
+            accent: lch(lightness, chroma, hue),
+            accent_hover: lch(lightness + HOVER_LIGHTEN, chroma, hue),
+            accent_pressed: lch(lightness - PRESS_DARKEN, chroma, hue),
             on_accent: gray(0.12),
-            accent_text: lch(0.45, 0.28, ACCENT_HUE),
+            accent_text: lch(0.45, 0.20, hue),
             danger: lch(0.48, 0.38, 28.0),
             border: gray(0.87),
             divider: gray(0.82),
-            selection: lch(0.85, 0.12, ACCENT_HUE),
+            selection: lch(0.87, 0.10, hue),
             row: gray(0.925),
             row_hover: gray(0.90),
             row_pressed: gray(0.84),
