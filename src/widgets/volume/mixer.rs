@@ -1,6 +1,7 @@
-//! The popup behind the speaker: the output, then each app that plays sound.
+//! The popup behind the speaker: the output and the microphone, each with a
+//! menu of devices, then every app that plays sound.
 
-use std::time::Instant;
+use std::{ffi::CString, time::Instant};
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
@@ -8,31 +9,41 @@ use super::{stepped, symbol};
 use crate::{
     services::{
         apps,
-        volume::{Level, Sound, Target},
+        volume::{Device, Level, Sound, Target},
     },
     ui::{
         border, button,
         button::Button,
         divider, fill_rounded,
         icon::Icon,
-        layout::{icon, image, Element},
+        layout::{icon, image, label, Element},
         motion::{self, Tween},
-        popup::{fade_and_slide, Key, PADDING, SLIDE},
-        slider::Slider,
+        popup::{fade_and_slide, Key, Popup, GAP, PADDING, SLIDE},
+        slider::{self, Slider},
         state::{Input, Rect},
         theme::{self, Theme},
         Assets,
     },
 };
 
-const WIDTH: u32 = 280;
-const ROW: u32 = theme::CONTROL_L + theme::SPACE_XS;
-/// Between the output and the apps.
-const SPLIT: u32 = theme::SPACE_S;
-// shortcut: no scrolling, so only this many apps are listed.
-const APPS: usize = 8;
+const WIDTH: u32 = 300;
+/// A name above its slider, beside the mute button.
+const ROW: u32 = 48;
+/// One device in the menu.
+const CHOICE: u32 = theme::CONTROL;
+/// Between the devices and the apps.
+const SPLIT: u32 = theme::SPACE_S + 1;
+/// Where names and sliders start.
+const BODY: u32 = PADDING + button::TILE + theme::SPACE_XS;
+const TITLE: u32 = theme::CONTROL_S;
+// shortcut: no scrolling, so only this many devices and apps are listed.
+const DEVICES: usize = 6;
+const APPS: usize = 7;
 /// The surface keeps this size, so rows can come and go without moving it.
-pub const SIZE: (u32, u32) = (WIDTH, 2 * PADDING + SPLIT + ROW * (APPS as u32 + 1));
+pub const SIZE: (u32, u32) = (
+    WIDTH,
+    2 * PADDING + SPLIT + ROW * (APPS as u32 + 2) + CHOICE * DEVICES as u32,
+);
 
 struct Row {
     target: Target,
@@ -40,6 +51,10 @@ struct Row {
     level: Level,
     /// The app's icon, shown while it is not muted.
     picture: Option<Element>,
+    /// Opens the device menu. Apps have none.
+    more: Option<Button>,
+    /// There is more than one device to choose from.
+    pickable: bool,
     mute: Button,
     slider: Slider,
     /// 0 to 1 while the row appears or leaves.
@@ -48,16 +63,24 @@ struct Row {
 
 impl Row {
     fn new(target: Target, name: String, level: Level, picture: Option<Element>) -> Self {
-        let mut mute = Button::sized(Rect::default(), icon(Icon::VolumeHigh));
+        let mut mute = Button::sized(Rect::default(), icon(Icon::App));
         mute.state.subtle = true;
         mute.state.on_surface = true;
+        let more = (!matches!(target, Target::App(_))).then(|| {
+            let mut more = Button::sized(Rect::default(), Element::SmallIcon(Icon::More));
+            more.state.subtle = true;
+            more.state.on_surface = true;
+            more
+        });
         let mut row = Self {
             target,
             name,
             level,
             picture,
+            more,
+            pickable: false,
             mute,
-            slider: Slider::new(0.0),
+            slider: Slider::new(level.percent().min(100) as f32 / 100.0),
             presence: Tween::new(1.0),
         };
         row.set(level);
@@ -66,11 +89,14 @@ impl Row {
 
     fn set(&mut self, level: Level) {
         self.level = level;
-        self.slider.value = level.percent().min(100) as f32 / 100.0;
+        self.slider.set(level.percent().min(100) as f32 / 100.0);
+        self.slider.readout = format!("{}%", level.percent());
         self.slider.state.set_active(!level.muted);
-        self.mute.content = match &self.picture {
-            Some(picture) if !level.muted => picture.clone(),
-            None if self.target.is_some() && !level.muted => icon(Icon::App),
+        self.mute.content = match (self.target, &self.picture) {
+            (Target::Input, _) if level.muted => icon(Icon::MicrophoneMuted),
+            (Target::Input, _) => icon(Icon::Microphone),
+            (_, Some(picture)) if !level.muted => picture.clone(),
+            (Target::App(_), None) if !level.muted => icon(Icon::App),
             _ => icon(symbol(level)),
         };
     }
@@ -80,19 +106,64 @@ impl Row {
     }
 }
 
+/// The open device menu, drawn over the mixer.
+struct Menu {
+    of: Target,
+    devices: Vec<Device>,
+    popup: Popup,
+    area: Rect,
+    /// 0 to 1 while it opens or closes.
+    open: Tween,
+}
+
+impl Menu {
+    fn closing(&self) -> bool {
+        self.open.target() == 0.0
+    }
+
+    /// Shows which device is the default one.
+    fn mark(&mut self) {
+        let now = Instant::now();
+        for (button, device) in self.popup.items.iter_mut().zip(&self.devices) {
+            button.state.set_active(device.current);
+            button.cursor.set(device.current, now);
+        }
+    }
+}
+
+/// A stretch of the panel, from top to bottom.
+#[derive(Clone, Copy)]
+enum Block {
+    Row(usize),
+    Divider,
+    /// Says that no app is playing.
+    Note,
+}
+
+/// What the keyboard can be on.
+#[derive(Clone, PartialEq)]
+enum Stop {
+    More(Target),
+    Slider(Target),
+}
+
 /// What the person asked for.
 pub enum Change {
     Volume(Target, Level),
     Mute(Target, bool),
+    Default(Target, CString),
 }
 
 pub struct Mixer {
-    /// The output first, then apps in the order they started.
+    /// The output, the microphone if any, then apps as they started.
     rows: Vec<Row>,
+    menu: Option<Menu>,
+    outputs: Vec<Device>,
+    inputs: Vec<Device>,
     /// The panel sits at the top of its surface, under a top bar.
     top: bool,
-    focus: Target,
-    keyboard: bool,
+    /// Where the keyboard is, once it is in use.
+    focus: Option<Stop>,
     pointer: Option<(f64, f64)>,
 }
 
@@ -100,9 +171,11 @@ impl Mixer {
     pub fn new(sound: &Sound, top: bool) -> Self {
         let mut mixer = Self {
             rows: Vec::new(),
+            menu: None,
+            outputs: Vec::new(),
+            inputs: Vec::new(),
             top,
             focus: None,
-            keyboard: false,
             pointer: None,
         };
         mixer.sync(sound);
@@ -114,21 +187,58 @@ impl Mixer {
         mixer
     }
 
-    pub fn sync(&mut self, sound: &Sound) {
-        let now = Instant::now();
-        let Some(output) = sound.output else {
+    fn devices(&self, of: Target) -> &[Device] {
+        let devices = if of == Target::Input {
+            &self.inputs
+        } else {
+            &self.outputs
+        };
+        &devices[..devices.len().min(DEVICES)]
+    }
+
+    /// Adds, updates or lets go of the output or microphone row.
+    fn sync_device(&mut self, target: Target, level: Option<Level>, now: Instant) {
+        let at = self.rows.iter().position(|r| r.target == target);
+        let current = self.devices(target).iter().find(|d| d.current);
+        let name = current.map_or_else(String::new, |d| d.label.clone());
+        let pickable = self.devices(target).len() > 1;
+        let Some(level) = level else {
+            if let Some(at) = at {
+                self.rows[at].presence.go(0.0, motion::SLOW, now);
+            }
             return;
         };
-        match self.rows.first_mut() {
-            Some(row) if !row.slider.dragging() => row.set(output),
-            Some(_) => {}
-            None => self
-                .rows
-                .push(Row::new(None, "Output".into(), output, None)),
+        let at = at.unwrap_or_else(|| {
+            let at = usize::from(target == Target::Input).min(self.rows.len());
+            let mut row = Row::new(target, String::new(), level, None);
+            row.presence = Tween::appear(now);
+            self.rows.insert(at, row);
+            at
+        });
+        let row = &mut self.rows[at];
+        row.presence.go(1.0, motion::SLOW, now);
+        row.name = name;
+        row.pickable = pickable;
+        if !row.slider.dragging() {
+            row.set(level);
         }
-        for row in self.rows.iter_mut().skip(1) {
-            let app = sound.apps.iter().find(|a| Some(a.stream) == row.target);
-            match app {
+    }
+
+    pub fn sync(&mut self, sound: &Sound) {
+        let now = Instant::now();
+        if sound.output.is_none() {
+            return;
+        }
+        self.outputs.clone_from(&sound.outputs);
+        self.inputs.clone_from(&sound.inputs);
+        self.sync_device(Target::Output, sound.output, now);
+        self.sync_device(Target::Input, sound.input, now);
+
+        for row in &mut self.rows {
+            let Target::App(stream) = row.target else {
+                continue;
+            };
+            match sound.apps.iter().find(|a| a.stream == stream) {
                 Some(app) => {
                     row.name.clone_from(&app.name);
                     if !row.slider.dragging() {
@@ -139,38 +249,158 @@ impl Mixer {
             }
         }
         for app in &sound.apps {
-            let listed = self.rows.iter().filter(|r| !r.leaving()).count();
-            let known = self.rows.iter().any(|r| r.target == Some(app.stream));
-            if known || listed > APPS {
+            let target = Target::App(app.stream);
+            let listed = self
+                .rows
+                .iter()
+                .filter(|r| matches!(r.target, Target::App(_)) && !r.leaving())
+                .count();
+            if listed >= APPS || self.rows.iter().any(|r| r.target == target) {
                 continue;
             }
             let file = app.ids.iter().find_map(|id| apps::info(id).icon);
             let picture = file.map(|file| image(Some(file)));
-            let mut row = Row::new(Some(app.stream), app.name.clone(), app.level, picture);
+            let mut row = Row::new(target, app.name.clone(), app.level, picture);
             row.presence = Tween::appear(now);
             self.rows.push(row);
+        }
+
+        // Keep an open menu matching the devices.
+        if let Some(of) = self.menu.as_ref().map(|m| m.of) {
+            let devices = self.devices(of).to_vec();
+            let same = self.menu.as_ref().is_some_and(|m| {
+                let names = m.devices.iter().map(|d| &d.name);
+                names.eq(devices.iter().map(|d| &d.name))
+            });
+            if !same {
+                self.close_menu();
+            } else if let Some(menu) = &mut self.menu {
+                menu.devices = devices;
+                menu.mark();
+            }
         }
         self.layout(now);
     }
 
-    /// How much of the space under the output the apps (or the note that
-    /// there are none) take.
-    fn height(&self, now: Instant) -> u32 {
-        let apps: f32 = self
+    /// Opens the device menu of the output or microphone, under its button,
+    /// or over it where there is no room below.
+    fn open_menu(&mut self, of: Target) {
+        let Some(more) = self
             .rows
             .iter()
-            .skip(1)
-            .map(|r| r.presence.value(now))
-            .sum();
-        let note = (1.0 - apps).max(0.0);
-        let rows = 1.0 + apps + note;
-        let height = 2 * PADDING + SPLIT + (rows * ROW as f32).round() as u32;
-        height.min(SIZE.1)
+            .find(|r| r.target == of)
+            .and_then(|r| r.more.as_ref())
+        else {
+            return;
+        };
+        let anchor = more.area();
+        let devices = self.devices(of).to_vec();
+        let width = WIDTH - 2 * PADDING;
+        let count = devices.len() as u32;
+        let height = count * (CHOICE + GAP) - GAP + 2 * PADDING;
+        let items = (0..count)
+            .map(|i| {
+                let area = Rect {
+                    x: PADDING,
+                    y: PADDING + i * (CHOICE + GAP),
+                    width: width - 2 * PADDING,
+                    height: CHOICE,
+                };
+                let mut item = Button::sized(area, label(""));
+                item.state.row = true;
+                item.left = true;
+                item
+            })
+            .collect();
+        let below = anchor.y + anchor.height + theme::SPACE_XXS;
+        let y = if below + height <= SIZE.1 {
+            below
+        } else {
+            anchor.y.saturating_sub(height + theme::SPACE_XXS)
+        };
+        let mut menu = Menu {
+            of,
+            devices,
+            popup: Popup::placed(items, (width, height)),
+            area: Rect {
+                x: PADDING,
+                y,
+                width,
+                height,
+            },
+            open: Tween::appear(Instant::now()),
+        };
+        menu.mark();
+        self.menu = Some(menu);
+    }
+
+    fn close_menu(&mut self) {
+        if let Some(menu) = &mut self.menu {
+            menu.open.vanish(Instant::now());
+        }
+    }
+
+    pub fn menu_open(&self) -> bool {
+        self.menu.as_ref().is_some_and(|m| !m.closing())
+    }
+
+    /// Where the menu takes the pointer. It can reach past the panel.
+    pub fn menu_area(&self) -> Option<Rect> {
+        self.menu.as_ref().filter(|m| !m.closing()).map(|m| m.area)
+    }
+
+    fn over_menu(&self) -> bool {
+        self.pointer
+            .zip(self.menu_area())
+            .is_some_and(|((x, y), area)| area.contains(x, y))
+    }
+
+    /// Each block with how much of it shows (0 to 1) and its full height.
+    fn blocks(&self, now: Instant) -> Vec<(Block, f32, u32)> {
+        let mut blocks = Vec::new();
+        let mut apps = 0.0;
+        let mut divided = false;
+        for (i, row) in self.rows.iter().enumerate() {
+            let presence = row.presence.value(now);
+            if matches!(row.target, Target::App(_)) {
+                if !divided {
+                    blocks.push((Block::Divider, 1.0, SPLIT));
+                    divided = true;
+                }
+                apps += presence;
+            }
+            blocks.push((Block::Row(i), presence, ROW));
+        }
+        if !divided {
+            blocks.push((Block::Divider, 1.0, SPLIT));
+        }
+        if apps < 1.0 {
+            blocks.push((Block::Note, 1.0 - apps, ROW));
+        }
+        blocks
+    }
+
+    /// The blocks with their place: where each starts and how tall it is now.
+    fn placed(&self, now: Instant) -> Vec<(Block, u32, u32, u32)> {
+        let blocks = self.blocks(now);
+        let shown = |presence: f32, full: u32| (presence * full as f32).round() as u32;
+        let total: u32 = blocks.iter().map(|&(_, p, full)| shown(p, full)).sum();
+        let height = (total + 2 * PADDING).min(SIZE.1);
+        let mut y = PADDING + if self.top { 0 } else { SIZE.1 - height };
+        blocks
+            .into_iter()
+            .map(|(block, presence, full)| {
+                let at = y;
+                y += shown(presence, full);
+                (block, at, shown(presence, full), full)
+            })
+            .collect()
     }
 
     /// The visible part of the surface, which takes the pointer.
     pub fn panel(&self, now: Instant) -> Rect {
-        let height = self.height(now);
+        let total: u32 = self.placed(now).iter().map(|b| b.2).sum();
+        let height = (total + 2 * PADDING).min(SIZE.1);
         Rect {
             x: 0,
             y: if self.top { 0 } else { SIZE.1 - height },
@@ -179,50 +409,68 @@ impl Mixer {
         }
     }
 
-    /// Where a row starts, and how tall it is now.
-    fn slot(&self, index: usize, now: Instant) -> (u32, u32) {
-        let mut y = self.panel(now).y + PADDING;
-        for row in &self.rows[..index] {
-            y += (row.presence.value(now) * ROW as f32).round() as u32;
+    /// Puts a block's controls at `y`. Ones still moving take no input.
+    fn place(&mut self, block: Block, y: u32, ready: bool) {
+        let width = |w: u32| if ready { w } else { 0 };
+        match block {
+            Block::Row(i) => {
+                let row = &mut self.rows[i];
+                row.mute.set_x(PADDING);
+                row.mute.set_y(y + (ROW - button::TILE) / 2);
+                row.mute.set_width(width(button::TILE));
+                if let Some(more) = &mut row.more {
+                    more.place(Rect {
+                        x: WIDTH - PADDING - TITLE,
+                        y: y + theme::SPACE_XXS,
+                        width: width(if row.pickable { TITLE } else { 0 }),
+                        height: TITLE,
+                    });
+                }
+                let x = BODY + INSET - slider::EDGE;
+                row.slider.place(Rect {
+                    // The track then lines up with the name.
+                    x,
+                    y: y + TITLE + theme::SPACE_XXS,
+                    width: width(WIDTH - PADDING - INSET - x),
+                    height: ROW - TITLE - theme::SPACE_XS,
+                });
+            }
+            Block::Divider | Block::Note => {}
         }
-        if index > 0 {
-            y += SPLIT;
-        }
-        let height = (self.rows[index].presence.value(now) * ROW as f32).round() as u32;
-        (y, height)
     }
 
-    /// Moves the controls to where they are drawn.
     fn layout(&mut self, now: Instant) {
-        for index in 0..self.rows.len() {
-            let (y, height) = self.slot(index, now);
-            let row = &mut self.rows[index];
-            // A row on its way in or out takes no input.
-            let width = if height == ROW { button::TILE } else { 0 };
-            row.mute.set_x(PADDING);
-            row.mute.set_y(y + (ROW - button::TILE) / 2);
-            row.mute.set_width(width);
-            let x = PADDING + button::TILE + theme::SPACE_XS;
-            row.slider.place(Rect {
-                x,
-                y: y + ROW / 2,
-                width: if height == ROW {
-                    WIDTH - PADDING - x
-                } else {
-                    0
-                },
-                height: ROW / 2 - theme::SPACE_XXS,
-            });
+        for (block, y, height, full) in self.placed(now) {
+            self.place(block, y, height == full);
         }
     }
 
-    /// Drops rows that have finished leaving.
+    /// Drops what has finished leaving.
     fn prune(&mut self, now: Instant) {
         self.rows
             .retain(|r| !r.leaving() || r.presence.animating(now));
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.closing() && !m.open.animating(now))
+        {
+            self.menu = None;
+        }
     }
 
-    pub fn handle(&mut self, input: Input) -> (bool, Option<Change>) {
+    /// Makes the chosen item the default and closes the menu.
+    fn choose(&mut self, item: usize) -> Option<Change> {
+        let menu = self.menu.as_ref()?;
+        let change = menu
+            .devices
+            .get(item)
+            .filter(|d| !d.current)
+            .map(|d| Change::Default(menu.of, d.name.clone()));
+        self.close_menu();
+        change
+    }
+
+    pub fn handle(&mut self, mut input: Input) -> (bool, Option<Change>) {
         let now = Instant::now();
         self.prune(now);
         self.layout(now);
@@ -232,23 +480,51 @@ impl Mixer {
             Input::At(x, y) => self.pointer = Some((x, y)),
             Input::Gone => self.pointer = None,
             Input::Press => {
-                redraw |= self.keyboard;
-                self.keyboard = false;
+                // Using the pointer hides the keyboard ring.
+                redraw |= self.focus.take().is_some();
                 self.show_focus();
             }
             Input::Release => {}
         }
+        if self.menu_open() {
+            let over = self.over_menu();
+            // A press elsewhere only closes the menu.
+            if matches!(input, Input::Press) && !over {
+                self.close_menu();
+                return (true, None);
+            }
+            let mut chosen = None;
+            if let Some(menu) = &mut self.menu {
+                let moved = match input {
+                    Input::At(x, y) => {
+                        Input::At(x - f64::from(menu.area.x), y - f64::from(menu.area.y))
+                    }
+                    other => other,
+                };
+                let response = menu.popup.handle(moved);
+                redraw |= response.redraw;
+                chosen = response.chosen;
+            }
+            if let Some(item) = chosen {
+                return (true, self.choose(item));
+            }
+            // What the menu covers does not react.
+            if over {
+                input = Input::Gone;
+            }
+        }
+        let mut open = None;
         for row in &mut self.rows {
-            let before = row.slider.value;
+            let before = row.slider.value();
             redraw |= row.slider.handle(input);
-            if row.slider.value != before {
-                let percent = (row.slider.value * 100.0).round() as u32;
-                let mut level = row.level.at(percent);
+            if row.slider.value() != before {
+                let mut level = row.level.at((row.slider.value() * 100.0).round() as u32);
                 level.muted = false;
                 if row.level.muted || level.percent() != row.level.percent() {
                     change = Some(Change::Volume(row.target, level));
                 }
                 row.level = level;
+                row.slider.readout = format!("{}%", level.percent());
                 row.slider.state.set_active(true);
             }
             let response = row.mute.handle(input);
@@ -256,46 +532,96 @@ impl Mixer {
             if response.clicked {
                 change = Some(Change::Mute(row.target, !row.level.muted));
             }
+            if let Some(more) = row.more.as_mut().filter(|_| row.pickable) {
+                let response = more.handle(input);
+                redraw |= response.redraw;
+                if response.clicked {
+                    open = Some(row.target);
+                }
+            }
+        }
+        if let Some(of) = open {
+            self.open_menu(of);
+            redraw = true;
         }
         (redraw, change)
     }
 
+    /// Everything the keyboard can reach, from top to bottom.
+    fn stops(&self) -> Vec<Stop> {
+        let mut stops = Vec::new();
+        for row in self.rows.iter().filter(|r| !r.leaving()) {
+            if row.pickable {
+                stops.push(Stop::More(row.target));
+            }
+            stops.push(Stop::Slider(row.target));
+        }
+        stops
+    }
+
     fn show_focus(&mut self) {
+        let focus = &self.focus;
         for row in &mut self.rows {
-            row.slider.state.focused = self.keyboard && row.target == self.focus;
+            row.slider.state.focused = *focus == Some(Stop::Slider(row.target));
+            if let Some(more) = &mut row.more {
+                more.state.focused = *focus == Some(Stop::More(row.target));
+            }
         }
     }
 
-    /// A volume change of `steps` for the row at `index`.
-    fn step(&self, index: usize, steps: i32) -> Option<Change> {
-        let row = self.rows.get(index)?;
+    /// A volume change of `steps` for the row of `target`.
+    fn step(&self, target: Target, steps: i32) -> Option<Change> {
+        let row = self.rows.iter().find(|r| r.target == target)?;
         let mut level = row.level.at(stepped(row.level.percent(), steps));
-        if steps > 0 && level.muted {
+        if steps > 0 {
             level.muted = false;
         }
-        Some(Change::Volume(row.target, level))
+        Some(Change::Volume(target, level))
     }
 
     pub fn key(&mut self, key: Key) -> Option<Change> {
-        let here: Vec<usize> = (0..self.rows.len())
-            .filter(|&i| !self.rows[i].leaving())
-            .collect();
-        let at = here.iter().position(|&i| self.rows[i].target == self.focus);
-        let at = at.unwrap_or(0);
-        let index = *here.get(at)?;
-        // The first key only shows where the keyboard is.
-        let shown = std::mem::replace(&mut self.keyboard, true);
-        let change = match key {
-            Key::Next | Key::Previous if shown => {
-                let step = if key == Key::Next { 1 } else { here.len() - 1 };
-                self.focus = self.rows[here[(at + step) % here.len()]].target;
+        // An open menu has the keys.
+        if let Some(menu) = self.menu.as_mut().filter(|m| !m.closing()) {
+            let response = menu.popup.key(key);
+            if response.close {
+                self.close_menu();
+            }
+            return response.chosen.and_then(|item| self.choose(item));
+        }
+        let stops = self.stops();
+        let at = self
+            .focus
+            .as_ref()
+            .and_then(|f| stops.iter().position(|s| s == f));
+        let Some(at) = at else {
+            // The first key only shows where the keyboard is.
+            self.focus = stops.iter().find(|s| matches!(s, Stop::Slider(_))).cloned();
+            self.show_focus();
+            return None;
+        };
+        let change = match (key, &stops[at]) {
+            (Key::Next, _) => {
+                self.focus = Some(stops[(at + 1) % stops.len()].clone());
                 None
             }
-            Key::Left => self.step(index, -1),
-            Key::Right => self.step(index, 1),
-            Key::Activate => {
-                let row = &self.rows[index];
-                Some(Change::Mute(row.target, !row.level.muted))
+            (Key::Previous, _) => {
+                self.focus = Some(stops[(at + stops.len() - 1) % stops.len()].clone());
+                None
+            }
+            (Key::Left, Stop::Slider(target)) => self.step(*target, -1),
+            (Key::Right, Stop::Slider(target)) => self.step(*target, 1),
+            (Key::Activate, Stop::Slider(target)) => self
+                .rows
+                .iter()
+                .find(|r| r.target == *target)
+                .map(|r| Change::Mute(*target, !r.level.muted)),
+            (Key::Activate, Stop::More(target)) => {
+                self.open_menu(*target);
+                // Onto the first item.
+                if let Some(menu) = &mut self.menu {
+                    menu.popup.key(Key::Next);
+                }
+                None
             }
             _ => None,
         };
@@ -306,12 +632,20 @@ impl Mixer {
     /// Scrolling over a row changes it.
     pub fn scroll(&self, steps: i32) -> Option<Change> {
         let (_, y) = self.pointer?;
-        let now = Instant::now();
-        let index = (0..self.rows.len()).find(|&i| {
-            let (top, height) = self.slot(i, now);
-            y >= f64::from(top) && y < f64::from(top + height)
-        })?;
-        self.step(index, steps)
+        if self.over_menu() {
+            return None;
+        }
+        let target =
+            self.placed(Instant::now())
+                .into_iter()
+                .find_map(|(block, top, height, _)| {
+                    let inside = y >= f64::from(top) && y < f64::from(top + height);
+                    match block {
+                        Block::Row(i) if inside => Some(self.rows[i].target),
+                        _ => None,
+                    }
+                })?;
+        self.step(target, steps)
     }
 
     pub fn animating(&self, now: Instant) -> bool {
@@ -321,7 +655,11 @@ impl Mixer {
                 || r.leaving()
                 || r.mute.animating(now)
                 || r.slider.animating(now)
-        })
+                || r.more.as_ref().is_some_and(|m| m.animating(now))
+        }) || self
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.open.animating(now) || m.closing() || m.popup.animating(now))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -336,81 +674,128 @@ impl Mixer {
         toward: f32,
     ) {
         self.prune(now);
-        self.layout(now);
         let panel = self.panel(now);
         fill_rounded(canvas, panel, theme::RADIUS_PANEL, theme.surface, scale);
         border(canvas, panel, theme::RADIUS_PANEL, theme.border, scale);
-        for index in 0..self.rows.len() {
-            let (y, height) = self.slot(index, now);
-            let presence = self.rows[index].presence.value(now);
+        for (block, y, height, full) in self.placed(now) {
             if height == 0 {
                 continue;
             }
-            if presence >= 1.0 {
-                draw_row(&self.rows[index], y, canvas, theme, assets, scale, now);
+            if height == full {
+                self.place(block, y, true);
+                self.draw(block, y, canvas, theme, assets, scale, now);
                 continue;
             }
             // Drawn apart, then faded and cut to the height it has now.
-            let size = (canvas.width(), height * scale);
-            let Some(mut layer) = Pixmap::new(size.0, size.1) else {
+            let Some(mut layer) = Pixmap::new(canvas.width(), height * scale) else {
                 continue;
             };
-            let row = &mut self.rows[index];
-            row.mute.set_y((ROW - button::TILE) / 2);
-            let x = PADDING + button::TILE + theme::SPACE_XS;
-            row.slider.place(Rect {
-                x,
-                y: ROW / 2,
-                width: WIDTH - PADDING - x,
-                height: ROW / 2 - theme::SPACE_XXS,
-            });
-            row.mute.set_width(button::TILE);
-            draw_row(row, 0, &mut layer.as_mut(), theme, assets, scale, now);
+            // Placed as if ready, so it is drawn at full width.
+            self.place(block, 0, true);
+            self.draw(block, 0, &mut layer.as_mut(), theme, assets, scale, now);
             let paint = PixmapPaint {
-                opacity: presence,
+                opacity: height as f32 / full as f32,
                 ..PixmapPaint::default()
             };
-            canvas.draw_pixmap(
-                0,
-                (y * scale) as i32,
-                layer.as_ref(),
-                &paint,
-                Transform::identity(),
-                None,
-            );
+            let at = (y * scale) as i32;
+            let same = Transform::identity();
+            canvas.draw_pixmap(0, at, layer.as_ref(), &paint, same, None);
         }
         self.layout(now);
-        let y = panel.y + PADDING + ROW;
-        divider(
-            canvas,
-            PADDING,
-            y + SPLIT / 2,
-            WIDTH - 2 * PADDING,
-            false,
-            theme.border,
-            scale,
-        );
-        if self.rows.len() == 1 {
-            let note = "No apps are playing sound";
-            let (width, height) = assets.text.measure(note, theme::TEXT);
-            let x = (WIDTH - width) / 2 * scale;
-            let y = (y + SPLIT + (ROW - height) / 2) * scale;
-            assets
-                .text
-                .draw(canvas, note, theme::TEXT, scale, theme.muted, x, y);
-        }
+        self.draw_menu(canvas, theme, assets, scale, now);
         if appear < 1.0 {
-            fade_and_slide(
+            let offset = toward * SLIDE * (1.0 - appear) * scale as f32;
+            fade_and_slide(canvas, appear, offset);
+        }
+    }
+
+    fn draw_menu(
+        &mut self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        scale: u32,
+        now: Instant,
+    ) {
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+        let (width, height) = menu.popup.size();
+        let Some(mut layer) = Pixmap::new(width * scale, height * scale) else {
+            return;
+        };
+        for (button, device) in menu.popup.items.iter_mut().zip(&menu.devices) {
+            fit(button, &device.label, assets);
+        }
+        // It slides out from the side of its button.
+        let button_above = self
+            .rows
+            .iter()
+            .find(|r| r.target == menu.of)
+            .and_then(|r| r.more.as_ref())
+            .is_some_and(|more| more.area().y < menu.area.y);
+        let toward = if button_above { -1.0 } else { 1.0 };
+        let appear = menu.open.value(now);
+        let into = &mut layer.as_mut();
+        menu.popup
+            .paint(into, theme, assets, scale, now, appear, toward);
+        canvas.draw_pixmap(
+            (menu.area.x * scale) as i32,
+            (menu.area.y * scale) as i32,
+            layer.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw(
+        &mut self,
+        block: Block,
+        y: u32,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        scale: u32,
+        now: Instant,
+    ) {
+        match block {
+            Block::Row(i) => draw_row(&mut self.rows[i], y, canvas, theme, assets, scale, now),
+            Block::Divider => divider(
                 canvas,
-                appear,
-                toward * SLIDE * (1.0 - appear) * scale as f32,
-            );
+                PADDING + theme::SPACE_XS,
+                y + SPLIT / 2,
+                WIDTH - 2 * (PADDING + theme::SPACE_XS),
+                false,
+                theme.border,
+                scale,
+            ),
+            Block::Note => {
+                let note = "No apps are playing sound";
+                let (width, height) = assets.text.measure(note, theme::TEXT);
+                let x = (WIDTH - width) / 2 * scale;
+                let y = (y + (ROW - height) / 2) * scale;
+                let color = theme.muted;
+                assets
+                    .text
+                    .draw(canvas, note, theme::TEXT, scale, color, x, y);
+            }
         }
     }
 }
 
+/// Space inside a button, left of its text.
+const INSET: u32 = theme::SPACE_S;
+
+/// Cuts a button's text to what fits in it.
+fn fit(button: &mut Button, text: &str, assets: &mut Assets) {
+    let room = button.area().width.saturating_sub(2 * INSET);
+    button.content = label(&assets.text.truncate(text, room));
+}
+
 fn draw_row(
-    row: &Row,
+    row: &mut Row,
     y: u32,
     canvas: &mut PixmapMut,
     theme: &Theme,
@@ -419,25 +804,17 @@ fn draw_row(
     now: Instant,
 ) {
     row.mute.paint(canvas, theme, assets, scale, now);
-    row.slider.paint(canvas, theme, scale);
-    let percent = format!("{}%", row.level.percent());
-    let (percent_width, height) = assets.text.measure(&percent, theme::TEXT);
-    let x = PADDING + button::TILE + theme::SPACE_XS;
-    let right = WIDTH - PADDING - theme::SPACE_XS;
-    let name = assets
+    row.slider.paint(canvas, theme, assets, scale, now);
+    let mut room = WIDTH - PADDING - BODY - 2 * INSET;
+    if let Some(more) = row.more.as_ref().filter(|_| row.pickable) {
+        room = room.saturating_sub(TITLE);
+        more.paint(canvas, theme, assets, scale, now);
+    }
+    let name = assets.text.truncate(&row.name, room);
+    let height = assets.text.measure(&name, theme::TEXT).1;
+    let top = y + theme::SPACE_XXS + TITLE.saturating_sub(height) / 2;
+    let (x, top) = ((BODY + INSET) * scale, top * scale);
+    assets
         .text
-        .truncate(&row.name, right - x - percent_width - theme::SPACE_S);
-    let top = (y + (ROW / 2).saturating_sub(height) / 2 + theme::SPACE_XXS) * scale;
-    let text = &mut assets.text;
-    text.draw(
-        canvas,
-        &name,
-        theme::TEXT,
-        scale,
-        theme.text,
-        (x + theme::SPACE_XS) * scale,
-        top,
-    );
-    let x = (right - percent_width) * scale;
-    text.draw(canvas, &percent, theme::TEXT, scale, theme.muted, x, top);
+        .draw(canvas, &name, theme::TEXT, scale, theme.text, x, top);
 }

@@ -8,7 +8,7 @@ use self::mixer::Change;
 use crate::{
     app::Coral,
     popup::{Kind, Tool},
-    services::volume::{Control, Level, Sound},
+    services::volume::{Control, Level, Sound, Target},
     ui::{
         button,
         button::Button,
@@ -132,11 +132,27 @@ impl Coral {
         };
         let mut sound = volume.sound.clone();
         let target = match change {
-            Change::Volume(target, _) | Change::Mute(target, _) => target,
+            Change::Volume(target, _) | Change::Mute(target, _) | Change::Default(target, _) => {
+                target
+            }
         };
+        if let Change::Default(_, name) = change {
+            let devices = if target == Target::Input {
+                &mut sound.inputs
+            } else {
+                &mut sound.outputs
+            };
+            for device in devices {
+                device.current = device.name == name;
+            }
+            volume.control.set_default(target, name);
+            self.volume_changed(qh, sound);
+            return;
+        }
         let level = match target {
-            None => sound.output.as_mut(),
-            Some(stream) => sound
+            Target::Output => sound.output.as_mut(),
+            Target::Input => sound.input.as_mut(),
+            Target::App(stream) => sound
                 .apps
                 .iter_mut()
                 .find(|a| a.stream == stream)
@@ -160,13 +176,14 @@ impl Coral {
                 volume.control.set_muted(target, mute);
                 level.muted = mute;
             }
+            Change::Default(..) => {}
         }
         self.volume_changed(qh, sound);
     }
 
     pub fn toggle_mute(&mut self, qh: &QueueHandle<Self>) {
         if let Some(output) = self.volume.as_ref().and_then(|v| v.sound.output) {
-            self.apply_volume(qh, Change::Mute(None, !output.muted));
+            self.apply_volume(qh, Change::Mute(Target::Output, !output.muted));
         }
     }
 
@@ -193,7 +210,7 @@ impl Coral {
         if steps > 0 {
             new.muted = false;
         }
-        self.apply_volume(qh, Change::Volume(None, new));
+        self.apply_volume(qh, Change::Volume(Target::Output, new));
     }
 }
 

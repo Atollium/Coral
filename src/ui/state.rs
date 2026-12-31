@@ -141,6 +141,11 @@ impl State {
         self.active.level(now)
     }
 
+    /// How far the look has moved to hovered and to pressed, 0 to 1.
+    pub fn pointer_levels(&self, now: Instant) -> (f32, f32) {
+        (self.hovered.level(now), self.pressed.level(now))
+    }
+
     pub fn set_active(&mut self, active: bool) {
         self.active.set(active, Instant::now());
     }

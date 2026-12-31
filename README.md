@@ -36,10 +36,12 @@ In a popup, Tab and the arrows move, Enter chooses and Escape closes.
 The speaker left of the clock shows the default output. Scroll over it to
 change the volume in steps of 5%, up to 100%, middle-click it to mute, and rest
 on it to see the level.
-Click it for a slider for the output and one for each app that is playing, up
-to eight. Click an icon there to mute. Up, Down and Tab move between rows, Left
-and Right change the volume, Enter mutes and Escape closes. It needs PipeWire
-or PulseAudio, and is hidden without one.
+Click it for the mixer: the output, the microphone and each app that is
+playing, up to seven. The three dots beside a device choose another one, and
+clicking an icon mutes. Up, Down and Tab move through it, Left and Right change the
+volume, Enter mutes or chooses and Escape closes. It needs PipeWire or
+PulseAudio, and is hidden without one. On plain PulseAudio, apps already
+playing may stay on the old output.
 
 ## Launcher
 
@@ -115,7 +117,7 @@ Widgets:
 
 - [x] Clock and minimize all
 - [x] Launcher, with category tabs and power options
-- [ ] Volume: output and apps are done; input is not
+- [x] Volume: output, input, devices and apps
 - [ ] Internet and Bluetooth
 - [ ] Timer, clipboard and notifications
 - [ ] Battery, and volume and brightness pop-ups

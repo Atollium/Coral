@@ -312,6 +312,14 @@ impl Coral {
                         panel.width as i32,
                         panel.height as i32,
                     );
+                    if let Some(menu) = mixer.menu_area() {
+                        region.add(
+                            menu.x as i32,
+                            menu.y as i32,
+                            menu.width as i32,
+                            menu.height as i32,
+                        );
+                    }
                     open.surface
                         .wl_surface()
                         .set_input_region(Some(region.wl_region()));

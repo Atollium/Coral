@@ -52,53 +52,83 @@ pub struct App {
     pub level: Level,
 }
 
+/// An output or input device.
+#[derive(Clone, PartialEq)]
+pub struct Device {
+    pub name: CString,
+    pub label: String,
+    /// The default one.
+    pub current: bool,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Sound {
     /// None without a sound server or an output.
     pub output: Option<Level>,
+    /// None without a microphone.
+    pub input: Option<Level>,
+    pub outputs: Vec<Device>,
+    pub inputs: Vec<Device>,
     pub apps: Vec<App>,
 }
 
-/// What a change applies to: an app's stream, or None for the output.
-pub type Target = Option<u32>;
+/// What a volume or mute change applies to.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Target {
+    Output,
+    Input,
+    /// An app's stream.
+    App(u32),
+}
 
-#[derive(Clone, Copy)]
 enum Change {
     Volume(Target, protocol::ChannelVolume),
     Mute(Target, bool),
+    /// The new default output or input.
+    Default(Target, CString),
 }
 
 impl Change {
     /// Whether this makes `older` pointless.
     fn replaces(&self, older: &Change) -> bool {
         match (self, older) {
-            (Change::Volume(a, _), Change::Volume(b, _)) => a == b,
-            (Change::Mute(a, _), Change::Mute(b, _)) => a == b,
+            (Change::Volume(a, _), Change::Volume(b, _))
+            | (Change::Mute(a, _), Change::Mute(b, _))
+            | (Change::Default(a, _), Change::Default(b, _)) => a == b,
             _ => false,
         }
     }
 
     fn command(self) -> Command {
         let output = || Some(protocol::DEFAULT_SINK.to_owned());
+        let input = || Some(protocol::DEFAULT_SOURCE.to_owned());
+        let volume_of = |device_name, volume| protocol::SetDeviceVolumeParams {
+            device_index: None,
+            device_name,
+            volume,
+        };
+        let mute_of = |device_name, mute| protocol::SetDeviceMuteParams {
+            device_index: None,
+            device_name,
+            mute,
+        };
         match self {
-            Change::Volume(None, volume) => {
-                Command::SetSinkVolume(protocol::SetDeviceVolumeParams {
-                    device_index: None,
-                    device_name: output(),
-                    volume,
-                })
+            Change::Volume(Target::Output, volume) => {
+                Command::SetSinkVolume(volume_of(output(), volume))
             }
-            Change::Volume(Some(index), volume) => {
+            Change::Volume(Target::Input, volume) => {
+                Command::SetSourceVolume(volume_of(input(), volume))
+            }
+            Change::Volume(Target::App(index), volume) => {
                 Command::SetSinkInputVolume(protocol::SetStreamVolumeParams { index, volume })
             }
-            Change::Mute(None, mute) => Command::SetSinkMute(protocol::SetDeviceMuteParams {
-                device_index: None,
-                device_name: output(),
-                mute,
-            }),
-            Change::Mute(Some(index), mute) => {
+            Change::Mute(Target::Output, mute) => Command::SetSinkMute(mute_of(output(), mute)),
+            Change::Mute(Target::Input, mute) => Command::SetSourceMute(mute_of(input(), mute)),
+            Change::Mute(Target::App(index), mute) => {
                 Command::SetSinkInputMute(protocol::SetStreamMuteParams { index, mute })
             }
+            Change::Default(Target::Input, name) => Command::SetDefaultSource(name),
+            Change::Default(_, name) => Command::SetDefaultSink(name),
         }
     }
 }
@@ -114,6 +144,10 @@ impl Control {
 
     pub fn set_muted(&self, target: Target, mute: bool) {
         let _ = self.0.send(Change::Mute(target, mute));
+    }
+
+    pub fn set_default(&self, target: Target, name: CString) {
+        let _ = self.0.send(Change::Default(target, name));
     }
 }
 
@@ -185,20 +219,60 @@ impl Connection {
         Ok(())
     }
 
-    fn output(&mut self) -> Result<Option<Level>, Failure> {
-        self.send(&Command::GetSinkInfo(protocol::GetSinkInfo {
-            index: None,
-            name: Some(protocol::DEFAULT_SINK.to_owned()),
-        }))?;
-        match protocol::read_reply_message::<protocol::SinkInfo>(&mut self.socket, self.version) {
-            Ok((_, sink)) => Ok(Some(Level {
-                channels: sink.cvolume,
-                muted: sink.muted,
-            })),
-            // There is no output device.
+    /// None when the server has no such thing, such as no default device.
+    fn request<T: protocol::CommandReply>(
+        &mut self,
+        command: Command,
+    ) -> Result<Option<T>, Failure> {
+        self.send(&command)?;
+        match protocol::read_reply_message::<T>(&mut self.socket, self.version) {
+            Ok((_, reply)) => Ok(Some(reply)),
             Err(protocol::ProtocolError::ServerError(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }
+    }
+
+    fn sound(&mut self) -> Result<Sound, Failure> {
+        let mut sound = Sound::default();
+        let sink: Option<protocol::SinkInfo> =
+            self.request(Command::GetSinkInfo(protocol::GetSinkInfo {
+                index: None,
+                name: Some(protocol::DEFAULT_SINK.to_owned()),
+            }))?;
+        let sinks: Vec<protocol::SinkInfo> =
+            self.request(Command::GetSinkInfoList)?.unwrap_or_default();
+        if let Some(sink) = sink {
+            sound.output = Some(Level {
+                channels: sink.cvolume,
+                muted: sink.muted,
+            });
+            sound.outputs = sinks
+                .into_iter()
+                .map(|s| device(s.name, s.description, &sink.name))
+                .collect();
+        }
+        let source: Option<protocol::SourceInfo> =
+            self.request(Command::GetSourceInfo(protocol::GetSourceInfo {
+                index: None,
+                name: Some(protocol::DEFAULT_SOURCE.to_owned()),
+            }))?;
+        let sources: Vec<protocol::SourceInfo> = self
+            .request(Command::GetSourceInfoList)?
+            .unwrap_or_default();
+        // A monitor only records what an output plays, so it is no microphone.
+        if let Some(source) = source.filter(|s| s.monitor_of_sink_index.is_none()) {
+            sound.input = Some(Level {
+                channels: source.cvolume,
+                muted: source.muted,
+            });
+            sound.inputs = sources
+                .into_iter()
+                .filter(|s| s.monitor_of_sink_index.is_none())
+                .map(|s| device(s.name, s.description, &source.name))
+                .collect();
+        }
+        sound.apps = self.apps()?;
+        Ok(sound)
     }
 
     fn apps(&mut self) -> Result<Vec<App>, Failure> {
@@ -243,20 +317,30 @@ impl Connection {
     }
 }
 
+fn device(name: CString, description: Option<CString>, current: &CString) -> Device {
+    Device {
+        label: description
+            .as_ref()
+            .unwrap_or(&name)
+            .to_string_lossy()
+            .into_owned(),
+        current: &name == current,
+        name,
+    }
+}
+
 fn listen(updates: &channel::Sender<Sound>) -> Result<(), Failure> {
     // Events and replies get a connection each, so they never mix.
     let mut events = Connection::open()?;
     let mut queries = Connection::open()?;
     let mask = protocol::SubscriptionMask::SINK
         | protocol::SubscriptionMask::SINK_INPUT
+        | protocol::SubscriptionMask::SOURCE
         | protocol::SubscriptionMask::SERVER;
     events.send(&Command::Subscribe(mask))?;
     protocol::read_ack_message(&mut events.socket)?;
     loop {
-        let sound = Sound {
-            output: queries.output()?,
-            apps: queries.apps()?,
-        };
+        let sound = queries.sound()?;
         if updates.send(sound).is_err() {
             return Ok(());
         }

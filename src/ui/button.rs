@@ -101,6 +101,10 @@ impl Button {
         self.area
     }
 
+    pub fn place(&mut self, area: Rect) {
+        self.area = area;
+    }
+
     pub fn set_y(&mut self, y: u32) {
         self.area.y = y;
     }

@@ -193,6 +193,20 @@ impl Coral {
         });
     }
 
+    /// Scrolling shows the level at once. Leaving the button closes it, as
+    /// for any tooltip.
+    fn show_volume_tip(&mut self, qh: &QueueHandle<Self>, index: usize) {
+        self.cancel_tip();
+        self.control.tool = Some(Tool::Volume);
+        let tip = Kind::Tooltip(Tool::Volume);
+        let shown = self.popup.as_ref().is_some_and(|p| p.kind == tip);
+        // The mixer shows the level itself, and the launcher stays open.
+        let busy = self.overlay.is_some() || self.popup.as_ref().is_some_and(|p| p.mixer.is_some());
+        if !shown && !busy {
+            self.open_popup(qh, index, tip, None);
+        }
+    }
+
     fn cancel_tip(&mut self) {
         if let Some(timer) = self.control.tip_timer.take() {
             self.handle.remove(timer);
@@ -286,6 +300,9 @@ impl Coral {
                 .is_some_and(|index| self.bars[index].tool_at(x, y) == Some(Tool::Volume));
             if over_volume {
                 self.scroll_volume(qh, notches);
+                if let Some(index) = self.bar_index(&event.surface) {
+                    self.show_volume_tip(qh, index);
+                }
                 return;
             }
             self.scroll(qh, &event.surface, vertical.absolute);
@@ -601,7 +618,11 @@ impl Coral {
     pub fn key(&mut self, qh: &QueueHandle<Self>, key: Key, serial: u32) {
         // A popup that has the keyboard gets the keys first.
         if let Some(open) = &mut self.popup {
-            if let Some(mixer) = open.mixer.as_mut().filter(|_| key != Key::Close) {
+            if let Some(mixer) = open
+                .mixer
+                .as_mut()
+                .filter(|m| key != Key::Close || m.menu_open())
+            {
                 if let Some(change) = mixer.key(key) {
                     self.apply_volume(qh, change);
                 }

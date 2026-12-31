@@ -37,6 +37,8 @@ pub enum Icon {
     VolumeLow,
     VolumeNone,
     VolumeMuted,
+    Microphone,
+    MicrophoneMuted,
 }
 
 impl Icon {
@@ -84,6 +86,14 @@ impl Icon {
             (Icon::VolumeNone, true) => include_str!("../../assets/icons/speaker-none-fill.svg"),
             (Icon::VolumeMuted, false) => include_str!("../../assets/icons/speaker-x.svg"),
             (Icon::VolumeMuted, true) => include_str!("../../assets/icons/speaker-x-fill.svg"),
+            (Icon::Microphone, false) => include_str!("../../assets/icons/microphone.svg"),
+            (Icon::Microphone, true) => include_str!("../../assets/icons/microphone-fill.svg"),
+            (Icon::MicrophoneMuted, false) => {
+                include_str!("../../assets/icons/microphone-slash.svg")
+            }
+            (Icon::MicrophoneMuted, true) => {
+                include_str!("../../assets/icons/microphone-slash-fill.svg")
+            }
             (Icon::Search, false) => include_str!("../../assets/icons/magnifying-glass.svg"),
             (Icon::Search, true) => include_str!("../../assets/icons/magnifying-glass-fill.svg"),
         }

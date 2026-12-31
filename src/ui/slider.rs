@@ -1,24 +1,38 @@
-//! A horizontal value from 0 to 1, dragged or stepped.
+//! A horizontal value from 0 to 1, dragged or stepped, with its readout.
 
 use std::time::Instant;
 
-use resvg::tiny_skia::PixmapMut;
+use resvg::tiny_skia::{FillRule, PixmapMut, Transform};
 
 use super::{
-    fill_rounded, ring,
-    state::{Input, Rect, State},
+    motion::{self, Tween},
+    outline, paint, ring,
+    state::{mix, Input, Rect, State},
     theme::{self, Theme},
+    Assets,
 };
 
-const TRACK: u32 = 4;
-/// Sides of the round thumb at rest, hovered and held.
-const THUMB: [u32; 3] = [10, 12, 14];
-const EDGE: u32 = THUMB[2] / 2;
+const TRACK: f32 = 4.0;
+const HANDLE: f32 = 4.0;
+/// Handle height at rest, and what hovering and holding each add.
+const HEIGHT: f32 = 12.0;
+const GROW: f32 = 3.0;
+/// Clear space between the handle and the track on each side.
+const GAP: f32 = 3.0;
+/// Room for "100%", and the space before it.
+const READOUT: u32 = 36;
+const BEFORE_READOUT: u32 = theme::SPACE_S + theme::SPACE_XS;
+/// How far the track starts inside the slider, to make room for the handle.
+pub const EDGE: u32 = 2;
 
 pub struct Slider {
     /// Active is the accent fill. Inactive, as when muted, is gray.
     pub state: State,
-    pub value: f32,
+    value: f32,
+    /// The value on screen, which glides to `value` unless dragged.
+    shown: Tween,
+    /// The text at the right end.
+    pub readout: String,
     area: Rect,
     dragging: bool,
     pointer: f64,
@@ -31,18 +45,38 @@ impl Slider {
         Self {
             state,
             value,
+            shown: Tween::new(value),
+            readout: String::new(),
             area: Rect::default(),
             dragging: false,
             pointer: 0.0,
         }
     }
 
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+
+    pub fn set(&mut self, value: f32) {
+        self.value = value.clamp(0.0, 1.0);
+        self.shown.go(self.value, motion::QUICK, Instant::now());
+    }
+
+    /// The whole slider, readout included.
     pub fn place(&mut self, area: Rect) {
         self.area = area;
     }
 
     pub fn dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// The part that takes the pointer, without the readout.
+    fn track(&self) -> Rect {
+        Rect {
+            width: self.area.width.saturating_sub(READOUT + BEFORE_READOUT),
+            ..self.area
+        }
     }
 
     /// Returns whether the look changed. A drag goes on outside the slider.
@@ -54,57 +88,72 @@ impl Slider {
             Input::Release => self.dragging = false,
             Input::Gone => {}
         }
-        let redraw = self.state.handle(self.area, input).redraw;
+        let track = self.track();
+        let redraw = self.state.handle(track, input).redraw;
         if self.dragging {
-            let start = f64::from(self.area.x + EDGE);
-            let length = f64::from(self.area.width.saturating_sub(2 * EDGE).max(1));
+            let start = f64::from(track.x + EDGE);
+            let length = f64::from(track.width.saturating_sub(2 * EDGE).max(1));
             self.value = ((self.pointer - start) / length).clamp(0.0, 1.0) as f32;
+            // Under the pointer at once.
+            self.shown = Tween::new(self.value);
         }
         redraw || before != self.value
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.state.animating(now)
+        self.state.animating(now) || self.shown.animating(now)
     }
 
-    pub fn paint(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32) {
-        let area = self.area;
-        let length = area.width.saturating_sub(2 * EDGE);
-        let filled = (length as f32 * self.value.clamp(0.0, 1.0)).round() as u32;
-        let track = Rect {
-            x: area.x + EDGE,
-            y: area.y + (area.height - TRACK) / 2,
-            width: length,
-            height: TRACK,
+    pub fn paint(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        scale: u32,
+        now: Instant,
+    ) {
+        let (hovered, pressed) = self.state.pointer_levels(now);
+        let color = mix(
+            mix(theme.muted, theme.text, hovered.max(pressed)),
+            mix(
+                mix(theme.accent, theme.accent_hover, hovered),
+                theme.accent_pressed,
+                pressed,
+            ),
+            self.state.active_level(now),
+        );
+        let track = self.track();
+        let middle = track.y as f32 + track.height as f32 / 2.0;
+        let start = (track.x + EDGE) as f32;
+        let end = start + track.width.saturating_sub(2 * EDGE) as f32;
+        // Not rounded to whole pixels, so that it glides.
+        let at = start + (end - start) * self.shown.value(now);
+        let mut pill = |from: f32, to: f32, height: f32, color: u32| {
+            let s = scale as f32;
+            let (width, height) = ((to - from) * s, height * s);
+            if width < s {
+                return;
+            }
+            let radius = width.min(height).min(4.0 * s) / 2.0;
+            let top = middle * s - height / 2.0;
+            if let Some(path) = outline(from * s, top, width, height, radius) {
+                let same = Transform::identity();
+                canvas.fill_path(&path, &paint(color), FillRule::Winding, same, None);
+            }
         };
-        let level = if self.dragging {
-            2
-        } else {
-            usize::from(self.state.hovered())
-        };
-        let color = if self.state.active() {
-            [theme.accent, theme.accent_hover, theme.accent_pressed][level]
-        } else {
-            [theme.muted, theme.text, theme.text][level]
-        };
-        fill_rounded(canvas, track, TRACK / 2, theme.pressed, scale);
-        if filled > 0 {
-            let done = Rect {
-                width: filled.max(TRACK),
-                ..track
-            };
-            fill_rounded(canvas, done, TRACK / 2, color, scale);
-        }
-        let side = THUMB[level];
-        let thumb = Rect {
-            x: track.x + filled - side / 2,
-            y: area.y + area.height.saturating_sub(side) / 2,
-            width: side,
-            height: side,
-        };
-        fill_rounded(canvas, thumb, side / 2, color, scale);
+        let clear = HANDLE / 2.0 + GAP;
+        pill(start, at - clear, TRACK, color);
+        pill(at + clear, end, TRACK, theme.pressed);
+        let height = HEIGHT + GROW * (hovered + pressed);
+        pill(at - HANDLE / 2.0, at + HANDLE / 2.0, height, color);
+
+        let (width, height) = assets.text.measure(&self.readout, theme::TEXT);
+        let x = (self.area.x + self.area.width).saturating_sub(width) * scale;
+        let y = (self.area.y + self.area.height.saturating_sub(height) / 2) * scale;
+        let text = &mut assets.text;
+        text.draw(canvas, &self.readout, theme::TEXT, scale, theme.muted, x, y);
         if self.state.focused {
-            ring(canvas, area, theme::RADIUS, theme.accent_text, scale);
+            ring(canvas, self.area, theme::RADIUS, theme.accent_text, scale);
         }
     }
 }
