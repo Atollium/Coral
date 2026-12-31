@@ -25,7 +25,7 @@ It is a shell only, not a compositor or window manager.
 - Top or bottom (default: bottom), about 48 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
-Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth, Output volume, Input volume, Clock, Minimize all.
+Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Internet, Bluetooth, Volume (output and input), Clock, Minimize all.
 
 ### Behavior
 
