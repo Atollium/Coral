@@ -186,7 +186,7 @@ impl<A: Default> Sheet<A> {
     /// The top row of a page, which goes back.
     pub fn heading(&mut self, text: &mut Text, name: &str, action: A) {
         let name = text.truncate(name, NAME);
-        let title = Element::Row(vec![Element::SmallIcon(Icon::Back), label(&name)]);
+        let title = Element::Row(vec![Element::Badge(Icon::Back), label(&name)]);
         self.push(title, theme::CONTROL, action);
         self.head();
     }

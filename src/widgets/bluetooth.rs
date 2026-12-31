@@ -278,14 +278,23 @@ impl Coral {
             widget.page = Page::Browse(path, obex::home());
             widget.scroll = Scroll::default();
         }
+        // Signal strengths change all the time while searching, and the bar
+        // shows none of them.
+        let mark = |status: &Status| {
+            let powered = status.adapter.map(|adapter| adapter.powered);
+            (powered, status.devices.iter().any(|device| device.connected))
+        };
+        let marked = mark(&widget.status) != mark(&status);
         widget.status = status;
         if asked {
             self.keyboard.reset_compose();
         }
-        for index in 0..self.bars.len() {
-            self.show_bluetooth(index);
-            self.update_taskbar(index);
-            self.draw(qh, index);
+        if marked {
+            for index in 0..self.bars.len() {
+                self.show_bluetooth(index);
+                self.update_taskbar(index);
+                self.draw(qh, index);
+            }
         }
         if before != self.bluetooth_tip() {
             self.refresh_bluetooth_tip(qh);

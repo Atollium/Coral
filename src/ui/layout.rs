@@ -65,6 +65,11 @@ pub fn image(path: Option<PathBuf>) -> Element {
     Element::Image(path, theme::ICON_APP)
 }
 
+/// The text without its digits.
+fn words(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.chars().filter(|c| !c.is_ascii_digit())
+}
+
 /// What every element is painted with.
 #[derive(Clone, Copy)]
 pub struct Style {
@@ -211,6 +216,13 @@ impl Element {
                         (None, None) => {}
                     }
                 }
+            }
+            // Only the numbers differ, as in a transfer's progress.
+            (Element::Label(a), Element::Label(b))
+            | (Element::Caption(a), Element::Caption(b))
+                if words(a).eq(words(b)) =>
+            {
+                self.paint(canvas, assets, style, x, y)
             }
             _ if old == self => self.paint(canvas, assets, style, x, y),
             _ => {

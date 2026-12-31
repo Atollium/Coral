@@ -52,6 +52,8 @@ impl Coral {
             }
             _ => 0.0,
         };
+        let informed = open.actions.iter().filter(|a| **a == Action::Nothing);
+        let (informed, mut informing) = (informed.count(), 0);
         // Rows move, so they are matched by what they do.
         for (i, (item, action)) in content.items.iter_mut().zip(&actions).enumerate() {
             let listed = content.list.as_ref().is_some_and(|l| l.items.contains(&i));
@@ -65,12 +67,13 @@ impl Coral {
                 }
                 continue;
             };
-            // Lines that only inform are told apart by what they say.
+            // Lines that only inform are matched in order. One whose text
+            // changed, as a speed does, swaps at once; only an extra one fades.
             if *action == Action::Nothing {
-                let kept = open.content.items.iter().any(|o| o.content == item.content);
-                if moving && !kept {
+                if moving && informing >= informed {
                     item.arrive(now);
                 }
+                informing += 1;
                 continue;
             }
             let old = &mut open.content.items[at];

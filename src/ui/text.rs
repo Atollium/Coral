@@ -62,8 +62,9 @@ pub struct Text {
     fonts: FontSystem,
     context: ScaleContext,
     lut: CoverageLut,
-    /// Shaped text by string and size in logical pixels.
-    lines: HashMap<(String, u32), Line>,
+    /// Shaped text by size in logical pixels, then string, so that looking
+    /// one up copies nothing.
+    lines: HashMap<u32, HashMap<String, Line>>,
     /// Glyph images by font, glyph, size and subpixel position.
     glyphs: HashMap<(CacheKey, bool), Option<Image>>,
 }
@@ -91,35 +92,44 @@ fn line_box(size: f32) -> (f32, f32) {
 impl Text {
     /// Applies kerning, ligatures, text direction and font fallback.
     fn shape(&mut self, text: &str, size: u32) -> &Line {
-        let key = (text.to_string(), size);
-        if self.lines.len() >= LINES && !self.lines.contains_key(&key) {
-            self.lines.clear();
+        let cached = |lines: &HashMap<u32, HashMap<String, Line>>| {
+            lines.get(&size).is_some_and(|sized| sized.contains_key(text))
+        };
+        if !cached(&self.lines) {
+            if self.lines.values().map(HashMap::len).sum::<usize>() >= LINES {
+                self.lines.clear();
+            }
+            let line = self.lay_out(text, size);
+            let sized = self.lines.entry(size).or_default();
+            sized.insert(text.to_string(), line);
         }
+        &self.lines[&size][text]
+    }
+
+    fn lay_out(&mut self, text: &str, size: u32) -> Line {
         let fonts = &mut self.fonts;
-        self.lines.entry(key).or_insert_with(|| {
-            let size = size as f32;
-            let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
-            buffer.set_wrap(Wrap::None);
-            buffer.set_size(None, None);
-            buffer.set_text(
-                // Labels are one line.
-                &text.replace(['\n', '\r'], " "),
-                &Attrs::new().family(Family::SansSerif),
-                Shaping::Advanced,
-                None,
-            );
-            buffer.shape_until_scroll(fonts, false);
-            buffer.layout_runs().next().map_or(
-                Line {
-                    glyphs: Vec::new(),
-                    width: 0.0,
-                },
-                |run| Line {
-                    glyphs: run.glyphs.to_vec(),
-                    width: run.line_w,
-                },
-            )
-        })
+        let size = size as f32;
+        let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
+        buffer.set_wrap(Wrap::None);
+        buffer.set_size(None, None);
+        buffer.set_text(
+            // Labels are one line.
+            &text.replace(['\n', '\r'], " "),
+            &Attrs::new().family(Family::SansSerif),
+            Shaping::Advanced,
+            None,
+        );
+        buffer.shape_until_scroll(fonts, false);
+        buffer.layout_runs().next().map_or(
+            Line {
+                glyphs: Vec::new(),
+                width: 0.0,
+            },
+            |run| Line {
+                glyphs: run.glyphs.to_vec(),
+                width: run.line_w,
+            },
+        )
     }
 
     /// Width and line height in logical pixels.
@@ -178,7 +188,7 @@ impl Text {
             lines,
             glyphs,
         } = self;
-        let Some(line) = lines.get(&(text.to_string(), size)) else {
+        let Some(line) = lines.get(&size).and_then(|sized| sized.get(text)) else {
             return;
         };
         let baseline = y as f32 + line_box((size * scale) as f32).0.round();
