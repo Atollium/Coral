@@ -32,6 +32,11 @@ const ROW: u32 = theme::ROW;
 /// One device in the menu.
 const CHOICE: u32 = theme::CONTROL;
 pub const TITLE: u32 = theme::CONTROL_S;
+/// Where names and sliders end. Every row keeps the column right of this for
+/// the menu button, so the sliders line up.
+const END: u32 = MORE - theme::SPACE_S - theme::SPACE_XS;
+/// The left edge of the menu button, which ends where the dividers do.
+const MORE: u32 = WIDTH - theme::DIVIDER_INSET - TITLE;
 // shortcut: no scrolling, so only this many devices and apps are listed.
 const DEVICES: usize = 6;
 const APPS: usize = 7;
@@ -437,8 +442,8 @@ impl Mixer {
                 });
                 if let Some(more) = &mut row.more {
                     more.place(Rect {
-                        x: WIDTH - MARGIN - TITLE,
-                        y,
+                        x: MORE,
+                        y: y + (ROW - TITLE) / 2,
                         width: width(if row.pickable { TITLE } else { 0 }),
                         height: TITLE,
                     });
@@ -447,8 +452,9 @@ impl Mixer {
                 row.slider.place(Rect {
                     // The track then lines up with the name.
                     x,
-                    y: y + TITLE,
-                    width: width(WIDTH - MARGIN - INSET - x),
+                    // Up into the name's spare space, which also centers the pair.
+                    y: y + TITLE - theme::SPACE_XS,
+                    width: width(END - x),
                     height: ROW - TITLE,
                 });
             }
@@ -822,10 +828,8 @@ fn draw_row(
 ) {
     row.mute.paint(canvas, theme, assets, scale, now);
     row.slider.paint(canvas, theme, assets, scale, now);
-    let mut room = WIDTH - MARGIN - BODY - 2 * INSET;
+    let room = END - BODY - INSET;
     if let Some(more) = row.more.as_ref().filter(|_| row.pickable) {
-        // The extra space keeps a long name off the dots.
-        room = room.saturating_sub(TITLE + theme::SPACE_S);
         more.paint(canvas, theme, assets, scale, now);
     }
     let name = assets.text.truncate(&row.name, room);

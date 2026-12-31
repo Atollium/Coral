@@ -57,7 +57,7 @@ pub enum Tool {
 impl Tool {
     fn name(self) -> &'static str {
         match self {
-            Tool::Launcher => "Apps",
+            Tool::Launcher => "Launcher",
             Tool::More => "More apps",
             Tool::Network => "Network",
             Tool::Bluetooth => "Bluetooth",
