@@ -99,6 +99,7 @@ Uses NetworkManager over the system D-Bus. It is finished when everything below 
 
 - **Icon:** right of volume. Wi-Fi strength over a dim full-strength icon, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
 - **Tooltip:** the connection's name, what is wrong with it, and the download and upload speed, sampled once a second only while it is open.
+- **Signal:** each network in the list shows its strength over the same dim full-strength icon, connected or not.
 - **Click:** a popup, kept 8 px from the screen edge, with a Wi-Fi toggle and the networks in range: the current one first and marked, then saved ones, then the strongest. Five show at a time; scroll for more.
 - **Connecting:** a click connects to an open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
 - **Details:** connected and saved networks have a chevron, and a click shows signal, security, addresses and speeds, with Connect or Disconnect, and Forget in red (asks first).

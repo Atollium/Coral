@@ -595,6 +595,7 @@ impl Coral {
         let action = Action::Station(station.ssid.clone());
         let detail = summary(station, status);
         let row = sheet.entry(strength(station.signal), name, detail, action);
+        row.ghost = (station.signal < STRONG_SIGNAL).then_some(Icon::WifiHigh);
         if station.current {
             current(row);
         }

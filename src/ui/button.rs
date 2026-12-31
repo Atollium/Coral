@@ -226,7 +226,19 @@ impl Button {
                 color: mix(under, color, GHOST),
                 ..style
             };
-            Element::Icon(name).paint(canvas, assets, &style, x, y);
+            let leading = matches!(
+                &self.content,
+                Element::Row(parts) if matches!(parts.first(), Some(Element::Leading(_)))
+            );
+            let (under_icon, under_y) = if leading {
+                (
+                    Element::Leading(name),
+                    y + height.saturating_sub(theme::ICON) / 2,
+                )
+            } else {
+                (Element::Icon(name), y)
+            };
+            under_icon.paint(canvas, assets, &style, x, under_y);
         }
         self.content.paint(canvas, assets, &style, x, y);
 
