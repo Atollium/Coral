@@ -313,7 +313,7 @@ impl Sheet {
     /// A button that does something to the network.
     fn action(&mut self, symbol: Icon, text: &str, action: Action) -> &mut Button {
         let content = Element::Row(vec![Element::SmallIcon(symbol), label(text)]);
-        self.push(content, theme::ROW, action)
+        self.push(content, theme::CONTROL, action)
     }
 }
 
