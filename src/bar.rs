@@ -40,6 +40,7 @@ pub struct Bar {
     pub taskbar: Taskbar,
     pub network: Option<Button>,
     pub bluetooth: Option<Button>,
+    pub bell: Option<Button>,
     pub volume: Option<Button>,
     pub minimize: Option<Button>,
     pub pointer: Option<(f64, f64)>,
@@ -54,6 +55,7 @@ impl Bar {
             Tool::Network => self.network.as_ref().map(Button::area),
             Tool::Bluetooth => self.bluetooth.as_ref().map(Button::area),
             Tool::Volume => self.volume.as_ref().map(Button::area),
+            Tool::Notifications => self.bell.as_ref().map(Button::area),
             Tool::Minimize => self.minimize.as_ref().map(Button::area),
         }
     }
@@ -65,6 +67,7 @@ impl Bar {
             Tool::Network,
             Tool::Bluetooth,
             Tool::Volume,
+            Tool::Notifications,
             Tool::Minimize,
         ]
         .into_iter()
@@ -99,6 +102,7 @@ impl Coral {
             launcher,
             network: None,
             bluetooth: None,
+            bell: None,
             volume: None,
             minimize: self
                 .can_minimize
@@ -107,6 +111,7 @@ impl Coral {
         self.show_network(self.bars.len() - 1);
         self.show_bluetooth(self.bars.len() - 1);
         self.show_volume(self.bars.len() - 1);
+        self.show_bell(self.bars.len() - 1);
         self.update_taskbar(self.bars.len() - 1);
     }
 
@@ -140,6 +145,11 @@ impl Coral {
         if let Some(volume) = &mut self.bars[index].volume {
             left = left.saturating_sub(gap + volume.area().width);
             volume.set_x(left);
+            gap = button::SPACING;
+        }
+        if let Some(bell) = &mut self.bars[index].bell {
+            left = left.saturating_sub(gap + bell.area().width);
+            bell.set_x(left);
         }
         left
     }
@@ -200,7 +210,13 @@ impl Coral {
         let browsing = self.popup.as_ref().is_some_and(|p| {
             p.kind == Kind::Bluetooth && &p.parent == self.bars[index].layer.wl_surface()
         });
+        let reading = self.popup.as_ref().is_some_and(|p| {
+            p.kind == Kind::Notifications && &p.parent == self.bars[index].layer.wl_surface()
+        });
         let bar = &mut self.bars[index];
+        if let Some(bell) = &mut bar.bell {
+            bell.state.set_active(reading);
+        }
         if let Some(bluetooth) = &mut bar.bluetooth {
             bluetooth.state.set_active(browsing);
         }
@@ -242,6 +258,9 @@ impl Coral {
             if let Some(volume) = &bar.volume {
                 volume.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
+            if let Some(bell) = &bar.bell {
+                bell.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            }
             if let Some(minimize) = &bar.minimize {
                 minimize.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
@@ -279,6 +298,7 @@ impl Coral {
                 || bar.network.as_ref().is_some_and(|n| n.animating(now))
                 || bar.bluetooth.as_ref().is_some_and(|b| b.animating(now))
                 || bar.volume.as_ref().is_some_and(|v| v.animating(now))
+                || bar.bell.as_ref().is_some_and(|b| b.animating(now))
                 || bar.minimize.as_ref().is_some_and(|m| m.animating(now)))
         {
             surface.frame(qh, surface.clone());

@@ -195,8 +195,7 @@ impl Element {
                     }
                 }
             }
-            (Element::Label(a), Element::Label(b))
-            | (Element::Caption(a), Element::Caption(b))
+            (Element::Label(a), Element::Label(b)) | (Element::Caption(a), Element::Caption(b))
                 if words(a).eq(words(b)) =>
             {
                 self.paint(canvas, assets, style, x, y)

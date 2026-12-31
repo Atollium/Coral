@@ -126,10 +126,7 @@ impl Launcher {
                 search_panel::PADDING,
                 search_panel::TOP,
                 TABS,
-                &[
-                    &tabs()[..=ALL],
-                    &tabs()[ALL + 1..],
-                ],
+                &[&tabs()[..=ALL], &tabs()[ALL + 1..]],
             ),
             tab: ALL,
             menu: None,

@@ -33,6 +33,7 @@ pub enum Kind {
     Tooltip(Tool),
     Network,
     Bluetooth,
+    Notifications,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -42,6 +43,7 @@ pub enum Tool {
     Network,
     Bluetooth,
     Volume,
+    Notifications,
     Minimize,
 }
 
@@ -53,6 +55,7 @@ impl Tool {
             Tool::Network => "Network",
             Tool::Bluetooth => "Bluetooth",
             Tool::Volume => "Volume",
+            Tool::Notifications => "Notifications",
             Tool::Minimize => "Minimize all",
         }
     }
@@ -63,6 +66,10 @@ pub enum Action {
     #[default]
     Nothing,
     ToggleBluetooth,
+    ToggleQuiet,
+    ReadNote(u32),
+    DismissNote(u32),
+    ClearNotes,
     PairDevice(String),
     ConnectDevice(String),
     DisconnectDevice(String),
@@ -274,6 +281,15 @@ impl Coral {
                     passive: false,
                 })
             }
+            Kind::Notifications => {
+                let (content, actions) = self.notification_panel()?;
+                Some(Built {
+                    content,
+                    actions,
+                    windows: Vec::new(),
+                    passive: false,
+                })
+            }
             Kind::Mixer => Some(Built {
                 content: Popup::placed(Vec::new(), crate::widgets::volume::mixer::SIZE),
                 actions: Vec::new(),
@@ -292,6 +308,15 @@ impl Coral {
                 let output = self.volume.as_ref()?.sound.output?;
                 use crate::widgets::volume::{text, texts};
                 Some(self.tooltip(&text(output), texts()))
+            }
+            Kind::Tooltip(Tool::Notifications) => {
+                let quiet = self.notifications.as_ref()?.quiet();
+                let name = if quiet {
+                    "Do not disturb"
+                } else {
+                    Tool::Notifications.name()
+                };
+                Some(self.tooltip(name, []))
             }
             Kind::Tooltip(tool) => Some(self.tooltip(tool.name(), [])),
             Kind::Previews(app) => self.previews(index, app),

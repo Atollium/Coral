@@ -261,7 +261,10 @@ impl Coral {
         }
         let mark = |status: &Status| {
             let powered = status.adapter.map(|adapter| adapter.powered);
-            (powered, status.devices.iter().any(|device| device.connected))
+            (
+                powered,
+                status.devices.iter().any(|device| device.connected),
+            )
         };
         let marked = mark(&widget.status) != mark(&status);
         widget.status = status;

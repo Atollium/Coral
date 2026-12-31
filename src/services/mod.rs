@@ -3,6 +3,7 @@ pub mod bluetooth;
 pub mod capture;
 pub mod clipboard;
 pub mod network;
+pub mod notifications;
 pub mod obex;
 pub mod order;
 pub mod session;

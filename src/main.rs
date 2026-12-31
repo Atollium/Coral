@@ -112,6 +112,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         volume: None,
         network: None,
         bluetooth: None,
+        notifications: None,
+        toast: None,
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
@@ -157,6 +159,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(bluetooth, move |event, _, coral| {
         if let channel::Event::Msg(bluetooth) = event {
             coral.bluetooth_changed(&bluetooth_qh, bluetooth);
+        }
+    })?;
+    let (updates, notifications) = channel::channel();
+    services::notifications::start(updates);
+    let notifications_qh = qh.clone();
+    handle.insert_source(notifications, move |event, _, coral| {
+        if let channel::Event::Msg(event) = event {
+            coral.notified(&notifications_qh, event);
         }
     })?;
     WaylandSource::new(connection, queue).insert(handle)?;

@@ -127,8 +127,7 @@ impl Button {
     }
 
     pub fn scroll_out(&mut self, by: f32, now: Instant) {
-        self.shift
-            .go(self.shift.target() - by, motion::QUICK, now);
+        self.shift.go(self.shift.target() - by, motion::QUICK, now);
     }
 
     pub fn carry(&mut self, old: &Button, now: Instant) {

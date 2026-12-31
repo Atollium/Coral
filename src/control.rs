@@ -292,6 +292,13 @@ impl Coral {
                 self.scroll_devices(qh, vertical.absolute);
                 return;
             }
+            let notes = self.popup.as_ref().is_some_and(|p| {
+                p.kind == Kind::Notifications && p.surface.wl_surface() == &event.surface
+            });
+            if notes {
+                self.scroll_notes(qh, vertical.absolute);
+                return;
+            }
             self.scroll(qh, &event.surface, vertical.absolute);
             return;
         }
@@ -303,6 +310,9 @@ impl Coral {
             _ => return,
         };
         if !matches!(button, 0 | BTN_LEFT | BTN_MIDDLE | BTN_RIGHT) {
+            return;
+        }
+        if self.toast_pointer(qh, &event.surface, input, button) {
             return;
         }
         if self.overlay_pointer(qh, &event.surface, input, button) {
@@ -370,6 +380,14 @@ impl Coral {
             (Action::Nothing, _) => {}
             (Action::Station(ssid), _) => self.choose_station(qh, &ssid, button),
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
+            (Action::ToggleQuiet, _) => self.toggle_quiet(qh),
+            (Action::ReadNote(id), _) => {
+                if self.open_note(qh, id) {
+                    self.close_popup(qh);
+                }
+            }
+            (Action::DismissNote(id), _) => self.dismiss_note(qh, id),
+            (Action::ClearNotes, _) => self.clear_notes(qh),
             (Action::ToggleWifi, _) => self.toggle_wifi(),
             (Action::ToggleBluetooth, _) => self.toggle_bluetooth(),
             (Action::PairDevice(path), _) => self.pair_device(path),
@@ -467,6 +485,9 @@ impl Coral {
                 if tool == Some(Tool::Bluetooth) {
                     self.toggle_bluetooth();
                 }
+                if tool == Some(Tool::Notifications) {
+                    self.toggle_quiet(qh);
+                }
             }
             _ => self.bar_left(qh, index, input, serial),
         }
@@ -507,6 +528,7 @@ impl Coral {
             Kind::Mixer => bar.tool_at(x, y) == Some(Tool::Volume),
             Kind::Network => bar.tool_at(x, y) == Some(Tool::Network),
             Kind::Bluetooth => bar.tool_at(x, y) == Some(Tool::Bluetooth),
+            Kind::Notifications => bar.tool_at(x, y) == Some(Tool::Notifications),
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
             Kind::Menu(_) | Kind::Tooltip(_) => false,
         });
@@ -542,6 +564,9 @@ impl Coral {
                 if let Some(volume) = &mut bar.volume {
                     volume.handle(Input::Press);
                 }
+                if let Some(bell) = &mut bar.bell {
+                    bell.handle(Input::Press);
+                }
                 if let Some(minimize) = &mut bar.minimize {
                     minimize.handle(Input::Press);
                 }
@@ -564,6 +589,8 @@ impl Coral {
         let bluetooth = bluetooth.unwrap_or_default();
         let volume = bar.volume.as_mut().map(|v| v.handle(input));
         let volume = volume.unwrap_or_default();
+        let bell = bar.bell.as_mut().map(|b| b.handle(input));
+        let bell = bell.unwrap_or_default();
         let minimize = bar.minimize.as_mut().map(|m| m.handle(input));
         let minimize = minimize.unwrap_or_default();
         let released = matches!(input, Input::Release);
@@ -628,6 +655,17 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Mixer, Some(serial));
             }
         }
+        if bell.clicked {
+            if self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.kind == Kind::Notifications)
+            {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Notifications, Some(serial));
+            }
+        }
         if minimize.clicked {
             self.windows.minimize_all();
         }
@@ -636,6 +674,7 @@ impl Coral {
             || network.redraw
             || bluetooth.redraw
             || volume.redraw
+            || bell.redraw
             || minimize.redraw
             || released
         {
@@ -678,6 +717,7 @@ impl Coral {
             if open.grabbed || self.control.keys.is_some() {
                 self.scroll_for_key(qh, key);
                 self.scroll_devices_for_key(qh, key);
+                self.scroll_notes_for_key(qh, key);
                 let Some(open) = &mut self.popup else {
                     return;
                 };

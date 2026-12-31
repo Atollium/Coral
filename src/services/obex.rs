@@ -118,7 +118,7 @@ fn choose() -> zbus::Result<Option<PathBuf>> {
     Err(zbus::Error::Failure("the file chooser went away".into()))
 }
 
-fn local(uri: &str) -> Option<PathBuf> {
+pub fn local(uri: &str) -> Option<PathBuf> {
     let mut bytes = uri.strip_prefix("file://")?.bytes();
     let mut path = Vec::new();
     while let Some(byte) = bytes.next() {

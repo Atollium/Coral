@@ -81,7 +81,9 @@ fn line_box(size: f32) -> (f32, f32) {
 impl Text {
     fn shape(&mut self, text: &str, size: u32) -> &Line {
         let cached = |lines: &HashMap<u32, HashMap<String, Line>>| {
-            lines.get(&size).is_some_and(|sized| sized.contains_key(text))
+            lines
+                .get(&size)
+                .is_some_and(|sized| sized.contains_key(text))
         };
         if !cached(&self.lines) {
             if self.lines.values().map(HashMap::len).sum::<usize>() >= LINES {

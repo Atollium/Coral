@@ -58,11 +58,20 @@ pub enum Icon {
     Folder,
     Rename,
     Check,
+    Bell,
+    BellOff,
+    Dot,
 }
 
 impl Icon {
     fn svg(self, filled: bool) -> &'static str {
         match (self, filled) {
+            (Icon::Bell, false) => include_str!("../../assets/icons/bell.svg"),
+            (Icon::Bell, true) => include_str!("../../assets/icons/bell-fill.svg"),
+            (Icon::BellOff, false) => include_str!("../../assets/icons/bell-slash.svg"),
+            (Icon::BellOff, true) => include_str!("../../assets/icons/bell-slash-fill.svg"),
+            (Icon::Dot, false) => include_str!("../../assets/icons/dot-outline.svg"),
+            (Icon::Dot, true) => include_str!("../../assets/icons/dot-outline-fill.svg"),
             (Icon::Launcher, false) => include_str!("../../assets/icons/squares-four.svg"),
             (Icon::Launcher, true) => include_str!("../../assets/icons/squares-four-fill.svg"),
             (Icon::App, false) => include_str!("../../assets/icons/app-window.svg"),

@@ -16,9 +16,9 @@ for the layout. This file is about how the maintainer works.
 - **Work from the maintainer's current files.** GitHub can be behind the machine,
   and extracting a zip overwrites without asking. Before changing anything, ask
   whether there is unpushed work, and if so ask for a zip of the project.
-- **Never run tests unless asked.** This also overrides the `cargo test` line in
-  CONTRIBUTING.md. Formatting, Clippy and building are fine. Say what was not
-  run or checked.
+- **Never run tests, type checks, builds, Clippy, formatting or headless
+  sessions.** The maintainer runs them. This also overrides the command in
+  CONTRIBUTING.md. Say what was not run or checked.
 - Commit only as described below.
 
 ## Code
@@ -60,7 +60,7 @@ and git add -A
 and git commit -m "Describe the previous delivery"
 and git push
 and nix-shell -p unzip --run 'unzip -o ~/Downloads/coral-example.zip'
-and nix-shell --run "cargo build && labwc -s \"sh -c 'foot & foot --app-id=notes & cargo run'\""
+and nix-shell --run "cargo fmt && cargo build && labwc -s \"sh -c 'foot & foot --app-id=notes & cargo run'\""
 ```
 
 Leave out the three `git` lines when there is nothing to commit.

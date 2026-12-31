@@ -190,6 +190,7 @@ impl Coral {
             Kind::Mixer => bar.tool_area(Tool::Volume),
             Kind::Network => bar.tool_area(Tool::Network),
             Kind::Bluetooth => bar.tool_area(Tool::Bluetooth),
+            Kind::Notifications => bar.tool_area(Tool::Notifications),
             Kind::Tooltip(tool) => bar.tool_area(*tool),
         };
         let (parent, scale) = (bar.layer.wl_surface().clone(), bar.scale);
@@ -217,6 +218,7 @@ impl Coral {
         let kind_is_network = kind == Kind::Network;
         let kind_is_tip = kind == Kind::Tooltip(Tool::Network);
         let kind_is_bluetooth = kind == Kind::Bluetooth;
+        let kind_is_notes = kind == Kind::Notifications;
         let open = OpenPopup {
             mixer,
             surface,
@@ -241,6 +243,9 @@ impl Coral {
         if kind_is_bluetooth {
             self.list_bluetooth(true);
         }
+        if kind_is_notes {
+            self.read_notes(qh);
+        }
         if kind_is_tip {
             self.watch_traffic(qh);
         }
@@ -256,6 +261,9 @@ impl Coral {
         }
         if open.kind == Kind::Bluetooth {
             self.list_bluetooth(false);
+        }
+        if open.kind == Kind::Notifications {
+            self.rewind_notes();
         }
         if let Some(index) = self.bar_index(&open.parent) {
             self.update_keyboard(index);

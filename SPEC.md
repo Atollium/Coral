@@ -124,6 +124,17 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 - **Sending files:** from the details of a paired device that takes them. The system file chooser picks the file, or without one the popup lists the home folder. Progress and Cancel are shown there.
 - **Receiving files:** while the popup is open, a paired device's file is asked about and saved to Downloads.
 
+## Notifications
+
+Coral is the desktop's notification server (`org.freedesktop.Notifications`). It is finished when everything below works.
+
+- **Icon:** a bell left of volume, with a dot for unread and a slash while Do Not Disturb is on. Hidden when another server is already running.
+- **Pop-ups:** at most three, newest first, at the corner nearest the bell. Gone after 5 s unless hovered. Critical ones, and those that ask never to expire, stay until closed.
+- **Content:** app icon, title, up to two lines of plain body text, a close button and up to three action buttons. No inline images or reply fields.
+- **Click:** runs the default action if there is one, and removes the notification.
+- **History:** the bell opens the last 50, five at a time, with Clear all. Memory only.
+- **Do Not Disturb:** a switch in the history and a right-click on the bell. Only critical pop-ups show; everything is still recorded.
+
 ## Interactions
 
 - **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 80 ms.

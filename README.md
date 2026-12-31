@@ -3,7 +3,7 @@
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
 Early development: it draws a bar on each monitor with a launcher button, a
-taskbar, output volume, network status, Bluetooth, a clock and a button that
+taskbar, notifications, output volume, network status, Bluetooth, a clock and a button that
 minimizes all windows.
 See [SPEC.md](SPEC.md) for the plan.
 
@@ -74,6 +74,15 @@ files have Send file in their details, and a file they send is asked about
 while the popup is open and saved to Downloads. Files need BlueZ's OBEX
 service. It needs BlueZ and an adapter, and is hidden
 without them. On NixOS, set `hardware.bluetooth.enable = true`.
+
+## Notifications
+
+The bell left of the speaker opens the last 50 notifications, five at a time.
+A dot on it means there are unread ones. New ones pop up in the corner for five
+seconds, or until closed when critical; resting on them holds them there. Click
+one to open it, or use its buttons. Right-click the bell, or use the switch in
+the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
+show them while another notification server is running.
 
 ## Launcher
 
