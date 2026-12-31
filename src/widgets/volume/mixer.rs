@@ -62,7 +62,6 @@ impl Row {
         let pick = (!matches!(target, Target::App(_))).then(|| {
             let mut pick = Button::sized(Rect::default(), label(""));
             pick.state.row = true;
-            pick.state.set_active(true);
             pick.left = true;
             pick.state.on_surface = true;
             pick
@@ -187,20 +186,33 @@ impl Mixer {
         mixer
     }
 
-    fn devices(&self, of: Target) -> &[Device] {
-        let devices = if of == Target::Input {
+    fn devices(&self, of: Target) -> Vec<Device> {
+        let all = if of == Target::Input {
             &self.inputs
         } else {
             &self.outputs
         };
-        &devices[..devices.len().min(DEVICES)]
+        let mut shown: Vec<Device> = all.iter().take(DEVICES).cloned().collect();
+        let hidden = all.iter().skip(DEVICES).find(|d| d.current);
+        if let Some((last, current)) = shown.last_mut().zip(hidden) {
+            last.clone_from(current);
+        }
+        shown
+    }
+
+    fn mark_pick(&mut self, of: Target, open: bool) {
+        let row = self.rows.iter_mut().find(|r| r.target == of);
+        if let Some(pick) = row.and_then(|r| r.pick.as_mut()) {
+            pick.state.set_active(open);
+        }
     }
 
     fn sync_device(&mut self, target: Target, level: Option<Level>, now: Instant) {
         let at = self.rows.iter().position(|r| r.target == target);
-        let current = self.devices(target).iter().find(|d| d.current);
+        let devices = self.devices(target);
+        let current = devices.iter().find(|d| d.current);
         let name = current.map_or_else(String::new, |d| d.label.clone());
-        let pickable = self.devices(target).len() > 1;
+        let pickable = devices.len() > 1;
         let Some(level) = level else {
             if let Some(at) = at {
                 self.rows[at].presence.go(0.0, motion::SLOW, now);
@@ -265,7 +277,7 @@ impl Mixer {
         }
 
         if let Some(of) = self.menu.as_ref().map(|m| m.of) {
-            let devices = self.devices(of).to_vec();
+            let devices = self.devices(of);
             let same = self.menu.as_ref().is_some_and(|m| {
                 let names = m.devices.iter().map(|d| &d.name);
                 names.eq(devices.iter().map(|d| &d.name))
@@ -290,7 +302,7 @@ impl Mixer {
             return;
         };
         let anchor = pick.area();
-        let devices = self.devices(of).to_vec();
+        let devices = self.devices(of);
         let width = WIDTH - 2 * PADDING;
         let count = devices.len() as u32;
         let height = count * (CHOICE + GAP) - GAP + 2 * PADDING;
@@ -328,12 +340,16 @@ impl Mixer {
         };
         menu.mark();
         self.menu = Some(menu);
+        self.mark_pick(of, true);
     }
 
     fn close_menu(&mut self) {
-        if let Some(menu) = &mut self.menu {
-            menu.open.vanish(Instant::now());
-        }
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+        menu.open.vanish(Instant::now());
+        let of = menu.of;
+        self.mark_pick(of, false);
     }
 
     pub fn menu_open(&self) -> bool {

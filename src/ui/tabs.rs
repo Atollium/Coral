@@ -234,16 +234,26 @@ impl Tabs {
 
         let tabs = self.buttons.iter().zip(&connected.names);
         for ((tab, name), shown) in tabs.zip(&connected.shown) {
-            let lit = if tab.state.hovered() {
-                1.0
-            } else {
-                shown.level(now)
-            };
+            let selected = shown.level(now);
+            let (hovered, pressed) = tab.state.pointer_levels(now);
             let area = tab.area();
+            if hovered.max(pressed) > 0.0 {
+                let rest = mix(theme.bg, theme.surface, selected);
+                let hover = mix(theme.hover, theme.selected_hover, selected);
+                let press = mix(theme.pressed, theme.selected_pressed, selected);
+                let color = mix(mix(rest, hover, hovered), press, pressed);
+                let fill = Rect {
+                    x: area.x + theme::SPACE_XXS,
+                    y: area.y + theme::SPACE_XXS,
+                    width: area.width.saturating_sub(2 * theme::SPACE_XXS),
+                    height: area.height.saturating_sub(2 * theme::SPACE_XXS),
+                };
+                fill_rounded(canvas, fill, theme::RADIUS, color, scale);
+            }
             let (width, height) = assets.text.measure(name, theme::BODY);
             let x = (area.x + area.width.saturating_sub(width) / 2) * scale;
             let y = (area.y + area.height.saturating_sub(height) / 2) * scale;
-            let color = mix(theme.muted, theme.text, lit);
+            let color = mix(theme.muted, theme.text, selected.max(hovered));
             assets
                 .text
                 .draw(canvas, name, theme::BODY, scale, color, x, y);
