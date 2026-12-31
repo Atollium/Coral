@@ -29,7 +29,7 @@ pub struct Slider {
     /// Active is the accent fill. Inactive, as when muted, is gray.
     pub state: State,
     value: f32,
-    /// The value on screen, which glides to `value` unless dragged.
+    /// The value on screen, which glides to `value`, except mid-drag.
     shown: Tween,
     /// The text at the right end.
     pub readout: String,
@@ -94,8 +94,17 @@ impl Slider {
             let start = f64::from(track.x + EDGE);
             let length = f64::from(track.width.saturating_sub(2 * EDGE).max(1));
             self.value = ((self.pointer - start) / length).clamp(0.0, 1.0) as f32;
-            // Under the pointer at once.
-            self.shown = Tween::new(self.value);
+            // A click glides there. A drag stays under the pointer, after
+            // finishing whatever is left of that glide.
+            let now = Instant::now();
+            if matches!(input, Input::Press) {
+                self.shown.go(self.value, motion::SLOW, now);
+            } else if self.value != self.shown.target() {
+                match self.shown.remaining(now) {
+                    Some(left) => self.shown.go(self.value, left, now),
+                    None => self.shown = Tween::new(self.value),
+                }
+            }
         }
         redraw || before != self.value
     }

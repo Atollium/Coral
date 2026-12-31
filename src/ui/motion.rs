@@ -94,6 +94,14 @@ impl Tween {
         self.from + (self.to - self.from) * eased
     }
 
+    /// How much of the current motion is left, if any.
+    pub fn remaining(&self, now: Instant) -> Option<Duration> {
+        let (since, length) = self.run?;
+        length
+            .checked_sub(now.saturating_duration_since(since))
+            .filter(|left| !left.is_zero())
+    }
+
     pub fn animating(&self, now: Instant) -> bool {
         self.run
             .is_some_and(|(since, length)| now.saturating_duration_since(since) < length)
