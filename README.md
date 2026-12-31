@@ -34,7 +34,7 @@ In a popup, Tab and the arrows move, Enter chooses and Escape closes.
 ## Volume
 
 The speaker left of the clock shows the default output. Scroll over it to
-change the volume in steps of 5%, up to 100%, middle-click it to mute, and rest
+change the volume in steps of 5%, up to 100%, right-click it to mute, and rest
 on it to see the level.
 Click it for the mixer: the output, the microphone and each app that is
 playing, up to seven. The three dots beside a device choose another one, and

@@ -94,6 +94,12 @@ impl Row {
         self.slider.set(level.percent().min(100) as f32 / 100.0);
         self.slider.readout = format!("{}%", level.percent());
         self.slider.state.set_active(!level.muted);
+        self.show_mute(level);
+    }
+
+    /// The mute button's icon and color.
+    fn show_mute(&mut self, level: Level) {
+        self.mute.danger.set(level.muted, Instant::now());
         self.mute.content = match (self.target, &self.picture) {
             (Target::Input, _) if level.muted => icon(Icon::MicrophoneMuted),
             (Target::Input, _) => icon(Icon::Microphone),
@@ -531,6 +537,8 @@ impl Mixer {
                 row.level = level;
                 row.slider.readout = format!("{}%", level.percent());
                 row.slider.state.set_active(true);
+                // A drag unmutes, and the server's echo is ignored meanwhile.
+                row.show_mute(level);
             }
             let response = row.mute.handle(input);
             redraw |= response.redraw;
@@ -578,9 +586,7 @@ impl Mixer {
     fn step(&self, target: Target, steps: i32) -> Option<Change> {
         let row = self.rows.iter().find(|r| r.target == target)?;
         let mut level = row.level.at(stepped(row.level.percent(), steps));
-        if steps > 0 {
-            level.muted = false;
-        }
+        level.muted = false;
         Some(Change::Volume(target, level))
     }
 

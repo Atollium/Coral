@@ -438,9 +438,6 @@ impl Coral {
         match (input, button) {
             (Input::Press, _) => self.bar_press(qh, index, over.clone(), button, serial, (x, y)),
             (Input::Release, BTN_MIDDLE) => {
-                if tool == Some(Tool::Volume) {
-                    self.toggle_mute(qh);
-                }
                 if let Some(app) = self
                     .control
                     .middle
@@ -450,7 +447,11 @@ impl Coral {
                     self.launch(index, &app);
                 }
             }
-            (Input::Release, BTN_RIGHT) => {}
+            (Input::Release, BTN_RIGHT) => {
+                if tool == Some(Tool::Volume) {
+                    self.toggle_mute(qh);
+                }
+            }
             _ => self.bar_left(qh, index, input, serial),
         }
 

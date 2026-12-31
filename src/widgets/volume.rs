@@ -2,6 +2,8 @@
 
 pub mod mixer;
 
+use std::time::Instant;
+
 use smithay_client_toolkit::reexports::client::QueueHandle;
 
 use self::mixer::Change;
@@ -13,7 +15,7 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label},
+        layout::icon,
         theme,
     },
 };
@@ -48,8 +50,21 @@ fn symbol(output: Level) -> Icon {
 }
 
 pub fn text(output: Level) -> String {
-    let muted = if output.muted { ", muted" } else { "" };
-    format!("Volume {}%{muted}", output.percent())
+    wording(output.percent(), output.muted)
+}
+
+fn wording(percent: u32, muted: bool) -> String {
+    if muted {
+        "Muted".into()
+    } else {
+        format!("Volume: {percent}%")
+    }
+}
+
+/// Everything `text` can turn into while its tooltip is open.
+pub fn texts() -> impl Iterator<Item = String> {
+    let levels = (0..=100).map(|percent| wording(percent, false));
+    levels.chain([wording(0, true)])
 }
 
 /// The volume after `steps`, up being positive. Scrolling never amplifies past
@@ -73,6 +88,7 @@ impl Coral {
                 let y = (theme::BAR_HEIGHT - button::TILE) / 2;
                 let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol(output))));
                 button.content = icon(symbol(output));
+                button.danger.set(output.muted, Instant::now());
             }
             None => *slot = None,
         }
@@ -119,8 +135,8 @@ impl Coral {
         };
         if let Some(mixer) = &mut open.mixer {
             mixer.sync(&volume.sound);
-        } else if let Some(item) = open.content.items.first_mut() {
-            item.content = label(&text(output));
+        } else {
+            open.content.set_text(&text(output), &mut self.assets);
         }
         self.draw_popup(qh);
     }
@@ -163,7 +179,7 @@ impl Coral {
         };
         match change {
             Change::Volume(_, new) => {
-                // Turning it up also unmutes.
+                // Changing the level also unmutes.
                 if level.muted && !new.muted {
                     volume.control.set_muted(target, false);
                 }
@@ -207,9 +223,7 @@ impl Coral {
             return;
         }
         let mut new = old.at(stepped(old.percent(), steps));
-        if steps > 0 {
-            new.muted = false;
-        }
+        new.muted = false;
         self.apply_volume(qh, Change::Volume(Target::Output, new));
     }
 }

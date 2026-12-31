@@ -73,6 +73,7 @@ Modelled on Windows 11. It is finished when everything below works.
 |---|---|
 | Hover, press, focus highlight | 80 ms fade |
 | Indicator line | 80 ms change of length and color |
+| Tooltip text changes | 80 ms change of width |
 | App opens or closes | 120 ms: icon scales and fades, neighbors slide to re-center |
 | Click | icon shrinks while held and springs back on release |
 | Drag | other icons slide out of the way |
@@ -94,8 +95,8 @@ The reduced motion option turns all of these off. No frames are requested when n
 
 ## Interactions
 
-- **Tooltips:** on icon-only controls, after a short delay.
-- **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it.
+- **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 80 ms.
+- **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
 - **Reduced motion:** a config option turns animations off.
 

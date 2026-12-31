@@ -51,6 +51,8 @@ pub struct Button {
     pub trailing: Option<Icon>,
     /// The line at the left of a selected tab, or a row chosen with the keyboard.
     pub cursor: Fade,
+    /// Fades the content to the danger color, as for something muted.
+    pub danger: Fade,
     area: Rect,
     pub content: Element,
 }
@@ -79,6 +81,7 @@ impl Button {
             left: false,
             trailing: None,
             cursor: Fade::default(),
+            danger: Fade::default(),
             area,
             content,
         }
@@ -147,6 +150,7 @@ impl Button {
     pub fn animating(&self, now: Instant) -> bool {
         self.state.animating(now)
             || self.cursor.animating(now)
+            || self.danger.animating(now)
             || self.line.animating(now)
             || self.zoom.animating(now)
     }
@@ -160,6 +164,7 @@ impl Button {
         now: Instant,
     ) {
         let (background, color) = self.state.colors(theme, now);
+        let color = mix(color, theme.danger, self.danger.level(now));
         let area = self.area;
         if let Some(background) = background {
             let background = faded(background, self.presence);

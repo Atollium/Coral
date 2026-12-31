@@ -2,13 +2,14 @@
 
 use std::time::Instant;
 
-use resvg::tiny_skia::PixmapMut;
+use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
 use super::{
     border,
     button::{self, Button},
     fill_rounded,
-    layout::Element,
+    layout::{label, Element},
+    motion::{self, Tween},
     state::{Input, Rect},
     theme::{self, Theme},
     Assets,
@@ -46,6 +47,8 @@ pub struct Popup {
     pub items: Vec<Button>,
     size: (u32, u32),
     focus: Option<usize>,
+    /// The width of a panel that follows its text, centered in `size`.
+    panel: Option<Tween>,
 }
 
 impl Popup {
@@ -75,12 +78,27 @@ impl Popup {
             items,
             size,
             focus: None,
+            panel: None,
         }
     }
 
     /// Width and height in logical pixels.
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// Sets the text of a one-item panel, which glides to its new width. It
+    /// can be no wider than `size`.
+    pub fn set_text(&mut self, text: &str, assets: &mut Assets) {
+        let width = assets.text.measure(text, theme::TEXT).0 + 2 * theme::SPACE_S;
+        let width = width.min(self.size.0) as f32;
+        match &mut self.panel {
+            Some(panel) => panel.go(width, motion::QUICK, Instant::now()),
+            None => self.panel = Some(Tween::new(width)),
+        }
+        if let Some(item) = self.items.first_mut() {
+            item.content = label(text);
+        }
     }
 
     pub fn handle(&mut self, input: Input) -> Response {
@@ -135,7 +153,8 @@ impl Popup {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.items.iter().any(|item| item.animating(now))
+        self.panel.is_some_and(|panel| panel.animating(now))
+            || self.items.iter().any(|item| item.animating(now))
     }
 
     /// Paints onto a transparent canvas. `appear` goes from 0 to 1 as the
@@ -152,16 +171,29 @@ impl Popup {
         toward: f32,
     ) {
         let (width, height) = self.size;
+        let shown = self
+            .panel
+            .map_or(width, |panel| panel.value(now).round() as u32);
         let panel = Rect {
-            x: 0,
+            x: (width - shown) / 2,
             y: 0,
-            width,
+            width: shown,
             height,
         };
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
-        border(canvas, panel, RADIUS, theme.border, scale);
-        for item in &self.items {
-            item.paint(canvas, theme, assets, scale, now);
+        if self.panel.is_none() {
+            border(canvas, panel, RADIUS, theme.border, scale);
+            for item in &self.items {
+                item.paint(canvas, theme, assets, scale, now);
+            }
+        } else if let Some(mut layer) = Pixmap::new(shown * scale, height * scale) {
+            // Drawn apart, so that text is cut off where the panel ends.
+            for item in &self.items {
+                item.paint(&mut layer.as_mut(), theme, assets, scale, now);
+            }
+            let (x, same) = ((panel.x * scale) as i32, Transform::identity());
+            canvas.draw_pixmap(x, 0, layer.as_ref(), &PixmapPaint::default(), same, None);
+            border(canvas, panel, RADIUS, theme.border, scale);
         }
         if appear < 1.0 {
             fade_and_slide(

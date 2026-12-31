@@ -106,7 +106,7 @@ impl Coral {
 
         // A closed pinned app shows only its name.
         if windows.is_empty() {
-            return Some(self.tooltip(&name));
+            return Some(self.tooltip(&name, []));
         }
 
         let count = windows.len() as u32;
@@ -206,9 +206,16 @@ impl Coral {
         })
     }
 
-    fn tooltip(&mut self, name: &str) -> Built {
+    /// Every tooltip is as wide as its text. One whose text changes while it
+    /// is open lists what it can turn into, which makes its surface wide
+    /// enough for the panel to glide between them.
+    fn tooltip(&mut self, name: &str, can_become: impl IntoIterator<Item = String>) -> Built {
         let name = self.assets.text.truncate(name, NAME);
-        let width = self.assets.text.measure(&name, theme::TEXT).0 + 2 * theme::SPACE_S;
+        let mut widest = self.assets.text.measure(&name, theme::TEXT).0;
+        for text in can_become {
+            widest = widest.max(self.assets.text.measure(&text, theme::TEXT).0);
+        }
+        let width = widest + 2 * theme::SPACE_S;
         let height = theme::CONTROL_S;
         let area = Rect {
             x: 0,
@@ -216,8 +223,13 @@ impl Coral {
             width,
             height,
         };
+        let mut tip = Button::sized(area, label(&name));
+        // It starts where the panel does.
+        tip.left = true;
+        let mut content = Popup::placed(vec![tip], (width, height));
+        content.set_text(&name, &mut self.assets);
         Built {
-            content: Popup::placed(vec![Button::sized(area, label(&name))], (width, height)),
+            content,
             actions: vec![Action::Nothing],
             windows: Vec::new(),
             passive: true,
@@ -234,13 +246,10 @@ impl Coral {
             }),
             Kind::Tooltip(Tool::Volume) => {
                 let output = self.volume.as_ref()?.sound.output?;
-                // Wide enough for any level, so it can change in place.
-                let widest = "Volume 100%, muted";
-                let mut tip = self.tooltip(widest);
-                tip.content.items[0].content = label(&crate::widgets::volume::text(output));
-                Some(tip)
+                use crate::widgets::volume::{text, texts};
+                Some(self.tooltip(&text(output), texts()))
             }
-            Kind::Tooltip(tool) => Some(self.tooltip(tool.name())),
+            Kind::Tooltip(tool) => Some(self.tooltip(tool.name(), [])),
             Kind::Previews(app) => self.previews(index, app),
             Kind::Menu(app) => self.menu(index, app),
             Kind::Overflow => {
