@@ -6,6 +6,7 @@ pub mod layout;
 pub mod list;
 pub mod motion;
 pub mod popup;
+pub mod scrollbar;
 pub mod search_panel;
 pub mod sheet;
 pub mod slider;

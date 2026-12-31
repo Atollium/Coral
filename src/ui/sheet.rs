@@ -3,6 +3,7 @@ use super::{
     icon::Icon,
     layout::{label, parted, parted_caption, Element},
     popup::{Key, Listing, Popup, PADDING},
+    scrollbar::Scrollbar,
     state::{Fade, Rect},
     text::Text,
     text_input::TextInput,
@@ -141,7 +142,14 @@ impl<A: Default> Sheet<A> {
             top: 0,
             bottom: 0,
             first,
+            count: 0,
         });
+    }
+
+    pub fn scrollable(&mut self, count: usize) {
+        if let Some(list) = &mut self.list {
+            list.count = count;
+        }
     }
 
     pub fn end_list(&mut self) {
@@ -228,6 +236,9 @@ impl<A: Default> Sheet<A> {
         }
         let mut content = Popup::placed(self.items, (WIDTH, self.height));
         content.dividers = self.dividers.iter().map(|y| y + top).collect();
+        if let Some(list) = &self.list {
+            content.scrollbar = Scrollbar::new(list.first, LISTED, list.count);
+        }
         content.list = self.list.map(|mut list| {
             list.top += top;
             list.bottom += top;

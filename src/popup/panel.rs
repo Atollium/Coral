@@ -28,6 +28,7 @@ impl Coral {
         };
         let focused = open.content.focus().map(|i| open.actions[i].clone());
         let opening = open.appear.animating(now);
+        content.scrollbar.follow(open.content.scrollbar, now);
         let moving = side == 0.0 && !opening;
         let scrolled = match (&open.content.list, &content.list) {
             (Some(old), Some(new)) if moving => {

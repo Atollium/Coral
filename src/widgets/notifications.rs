@@ -514,6 +514,7 @@ impl Coral {
             sheet.notice(text, "No notifications", theme::CONTROL);
         } else {
             sheet.start_list(widget.scroll.first);
+            sheet.scrollable(widget.history().count());
             for entry in widget.history().skip(widget.scroll.first).take(LISTED) {
                 let id = entry.note.id;
                 let mut lines = vec![label(&text.truncate(title(&entry.note), TITLE))];

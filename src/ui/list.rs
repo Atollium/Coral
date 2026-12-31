@@ -7,6 +7,7 @@ use super::{
     icon::Icon,
     layout::Element,
     motion::{self, Tween},
+    scrollbar::{self, Scrollbar},
     state::{Input, Rect},
     text::Text,
     theme::{self, Theme},
@@ -31,6 +32,7 @@ pub struct List {
     glide: Tween,
     first: usize,
     rows: Vec<Button>,
+    bar: Scrollbar,
 }
 
 impl List {
@@ -54,6 +56,7 @@ impl List {
             glide: Tween::new(0.0),
             first: 0,
             rows: Vec::new(),
+            bar: Scrollbar::default(),
         }
     }
 
@@ -124,6 +127,9 @@ impl List {
             self.glide = Tween::new(target);
         }
         self.glide.go(target, motion::QUICK, now);
+        let mut bar = Scrollbar::new(self.offset, self.visible, self.len);
+        bar.follow(self.bar, now);
+        self.bar = bar;
         let at = self.glide.value(now) / STEP as f32;
         let first = self.offset.min(at.floor() as usize);
         let last = self.offset.max(at.ceil() as usize);
@@ -235,7 +241,9 @@ impl List {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.glide.animating(now) || self.rows.iter().any(|row| row.animating(now))
+        self.glide.animating(now)
+            || self.bar.animating(now)
+            || self.rows.iter().any(|row| row.animating(now))
     }
 
     pub fn paint(
@@ -246,6 +254,12 @@ impl List {
         scale: u32,
         now: Instant,
     ) {
+        let track = Rect {
+            x: self.area.x + self.area.width + 1,
+            width: scrollbar::WIDTH,
+            ..self.area
+        };
+        self.bar.paint(canvas, theme, track, scale, now);
         let (width, height) = (self.area.width * scale, self.area.height * scale);
         let all = (self.rows.len() as u32 * STEP * scale).max(1);
         let (Some(mut rows), Some(mut view)) =

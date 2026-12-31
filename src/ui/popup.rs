@@ -8,6 +8,7 @@ use super::{
     divider, fill_rounded,
     layout::{parted, Element},
     motion::{self, Tween},
+    scrollbar::{self, Scrollbar},
     state::{Input, Rect},
     text_input::TextInput,
     theme::{self, Theme},
@@ -50,6 +51,7 @@ pub struct Listing {
     pub top: u32,
     pub bottom: u32,
     pub first: usize,
+    pub count: usize,
 }
 
 pub struct Popup {
@@ -61,6 +63,7 @@ pub struct Popup {
     pub field: Option<TextInput>,
     pub dividers: Vec<u32>,
     pub list: Option<Listing>,
+    pub scrollbar: Scrollbar,
     pub leaving: Vec<Button>,
     pub pointer: Option<(f64, f64)>,
     turn: Option<Turn>,
@@ -96,6 +99,7 @@ impl Popup {
             field: None,
             dividers: Vec::new(),
             list: None,
+            scrollbar: Scrollbar::default(),
             leaving: Vec::new(),
             pointer: None,
             turn: None,
@@ -202,6 +206,7 @@ impl Popup {
 
     pub fn animating(&self, now: Instant) -> bool {
         self.panel.is_some_and(|panel| panel.animating(now))
+            || self.scrollbar.animating(now)
             || self.turn.is_some_and(|turn| turn.at.animating(now))
             || self.items.iter().any(|item| item.animating(now))
             || self.field.as_ref().is_some_and(|f| f.animating(now))
@@ -240,7 +245,10 @@ impl Popup {
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
         if self.panel.is_none() {
             match turn {
-                None => self.paint_parts(canvas, theme, assets, panel, 0, scale, now),
+                None => {
+                    self.paint_parts(canvas, theme, assets, panel, 0, scale, now);
+                    self.paint_scrollbar(canvas, theme, panel, 0, scale, now);
+                }
                 Some(turn) => {
                     let (w, h) = (canvas.width(), canvas.height());
                     if let Some(mut layer) = Pixmap::new(w, h) {
@@ -248,6 +256,7 @@ impl Popup {
                         let lift = if turn.side == 0.0 { lift } else { 0 };
                         let target = &mut layer.as_mut();
                         self.paint_parts(target, theme, assets, panel, lift, scale, now);
+                        self.paint_scrollbar(target, theme, panel, lift, scale, now);
                         let row = w as usize * 4;
                         let data = layer.data_mut();
                         let top = ((panel.y * scale) as usize * row).min(data.len());
@@ -282,6 +291,27 @@ impl Popup {
                 toward * SLIDE * (1.0 - appear) * scale as f32,
             );
         }
+    }
+
+    fn paint_scrollbar(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        panel: Rect,
+        lift: i32,
+        scale: u32,
+        now: Instant,
+    ) {
+        let Some(list) = &self.list else {
+            return;
+        };
+        let track = Rect {
+            x: panel.x + panel.width - PADDING + 1,
+            y: list.top.saturating_add_signed(lift),
+            width: scrollbar::WIDTH,
+            height: list.bottom.saturating_sub(list.top),
+        };
+        self.scrollbar.paint(canvas, theme, track, scale, now);
     }
 
     #[allow(clippy::too_many_arguments)]
