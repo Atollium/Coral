@@ -264,6 +264,7 @@ impl Coral {
         }
         if open.kind == Kind::Notifications {
             self.rewind_notes();
+            self.leave_keys(qh);
         }
         if let Some(index) = self.bar_index(&open.parent) {
             self.update_keyboard(index);

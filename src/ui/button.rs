@@ -31,7 +31,14 @@ pub enum Mark {
     Focused,
 }
 
+#[derive(Clone, Copy)]
+pub struct Drain {
+    pub left: f32,
+    pub held: f32,
+}
+
 pub struct Button {
+    pub drain: Option<Drain>,
     pub state: State,
     mark: Mark,
     line: Tween,
@@ -68,6 +75,7 @@ impl Button {
 
     pub fn sized(area: Rect, content: Element) -> Self {
         Self {
+            drain: None,
             state: State::default(),
             mark: Mark::None,
             line: Tween::new(0.0),
@@ -327,6 +335,20 @@ impl Button {
             let under = background.unwrap_or(theme.surface);
             let color = mix(under, theme.accent_text, cursor);
             fill_rounded(canvas, pill, theme::RADIUS_MARK, color, scale);
+        }
+
+        if let Some(drain) = self.drain {
+            let full = area.width.saturating_sub(2 * PADDING);
+            let bar = Rect {
+                x: area.x + PADDING,
+                y: area.y + area.height.saturating_sub(MARK_HEIGHT),
+                width: (full as f32 * drain.left).round() as u32,
+                height: MARK_HEIGHT,
+            };
+            if bar.width > 2 * theme::RADIUS_MARK {
+                let color = mix(theme.accent_text, theme.muted, drain.held);
+                fill_rounded(canvas, bar, theme::RADIUS_MARK, color, scale);
+            }
         }
 
         let length = self.line.value(now).round() as u32;

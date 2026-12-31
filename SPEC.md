@@ -129,10 +129,12 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 Coral is the desktop's notification server (`org.freedesktop.Notifications`). It is finished when everything below works.
 
 - **Icon:** a bell left of volume, with a dot for unread and a slash while Do Not Disturb is on. Hidden when another server is already running.
-- **Pop-ups:** at most three, newest first, at the corner nearest the bell. Gone after 5 s unless hovered. Critical ones, and those that ask never to expire, stay until closed.
+- **Pop-ups:** at most three, newest first, at the corner nearest the bell. A bar drains over 5 s and the pop-up goes when it is empty; hovering one pauses its bar, which fades to gray. Critical ones, and those that ask never to expire, stay until closed.
 - **Content:** app icon, title, up to two lines of plain body text, a close button and up to three action buttons. No inline images or reply fields.
 - **Click:** runs the default action if there is one, and removes the notification.
-- **History:** the bell opens the last 50, five at a time, with Clear all. Memory only.
+- **History:** the bell opens the last 50, five at a time, with the time each arrived, its action buttons and Clear all. Memory only. Ones marked transient are left out.
+- **Activation:** an action passes the app a token so it can come forward.
+- **Keyboard:** `coral notifications` opens or closes the history. Arrows move, Enter chooses, Escape closes.
 - **Do Not Disturb:** a switch in the history and a right-click on the bell. Only critical pop-ups show; everything is still recorded.
 
 ## Interactions

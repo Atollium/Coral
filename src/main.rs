@@ -40,12 +40,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args
         .first()
-        .is_some_and(|a| a == "taskbar" || a == "launcher")
+        .is_some_and(|a| a == "taskbar" || a == "launcher" || a == "notifications")
     {
         let line = args.join(" ");
         if ipc::parse(&line).is_none() {
             return Err(
-                "usage: coral launcher | coral taskbar focus | coral taskbar activate <number>"
+                "usage: coral launcher | coral notifications | coral taskbar focus | coral taskbar activate <number>"
                     .into(),
             );
         }
@@ -114,6 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bluetooth: None,
         notifications: None,
         toast: None,
+        activation: smithay_client_toolkit::activation::ActivationState::bind(&globals, &qh).ok(),
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };

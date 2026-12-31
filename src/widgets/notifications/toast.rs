@@ -14,11 +14,11 @@ use smithay_client_toolkit::{
     },
 };
 
-use super::{title, TITLE};
+use super::{title, LASTS, TITLE};
 use crate::{
     app::Coral,
     ui::{
-        button::Button,
+        button::{Button, Drain},
         icon::Icon,
         layout::{label, Element},
         motion::{self, Tween},
@@ -31,7 +31,7 @@ use crate::{
 };
 
 const HEIGHT: u32 = 360;
-const CHOICES: usize = 3;
+pub const CHOICES: usize = 3;
 
 #[derive(Clone, PartialEq)]
 enum Toasted {
@@ -44,11 +44,22 @@ pub struct Toast {
     layer: LayerSurface,
     content: Popup,
     actions: Vec<Toasted>,
+    cards: Vec<(u32, Rect)>,
     appear: Tween,
     scale: i32,
     configured: bool,
     frame_pending: bool,
     leaving: bool,
+}
+
+type Built = (Popup, Vec<Toasted>, Vec<(u32, Rect)>);
+
+fn under(cards: &[(u32, Rect)], at: Option<(f64, f64)>) -> Option<u32> {
+    let (x, y) = at?;
+    cards
+        .iter()
+        .find(|(_, area)| area.contains(x, y))
+        .map(|&(id, _)| id)
 }
 
 fn wrap(text: &mut Text, body: &str) -> Vec<String> {
@@ -68,8 +79,17 @@ fn wrap(text: &mut Text, body: &str) -> Vec<String> {
     lines
 }
 
+fn card_area(start: u32, end: u32) -> Rect {
+    Rect {
+        x: MARGIN,
+        y: start,
+        width: INNER,
+        height: end - start,
+    }
+}
+
 impl Coral {
-    fn toast_content(&mut self) -> Option<(Popup, Vec<Toasted>)> {
+    fn toast_content(&mut self) -> Option<Built> {
         let widget = self.notifications.as_ref()?;
         if widget.shown.is_empty() {
             return None;
@@ -78,6 +98,7 @@ impl Coral {
         let mut items = Vec::new();
         let mut actions = Vec::new();
         let mut dividers = Vec::new();
+        let mut cards = Vec::new();
         let mut y = MARGIN;
         for entry in widget.shown.iter().filter_map(|&id| widget.entry(id)) {
             if !items.is_empty() {
@@ -85,13 +106,15 @@ impl Coral {
                 y += SPLIT;
             }
             let note = &entry.note;
+            let start = y;
             let mut lines = vec![label(&text.truncate(title(note), TITLE))];
             lines.extend(wrap(text, &note.body).into_iter().map(Element::Caption));
             let content = Element::Row(vec![
                 Element::Image(entry.picture.clone(), theme::ICON_L),
                 Element::Stack(lines),
             ]);
-            let height = content.size(text).1.max(theme::CONTROL) + 2 * theme::SPACE_XS;
+            let drains = if note.stays { 0 } else { theme::SPACE_XS };
+            let height = content.size(text).1.max(theme::CONTROL) + 2 * theme::SPACE_XS + drains;
             let mut card = Button::sized(
                 Rect {
                     x: MARGIN,
@@ -126,6 +149,7 @@ impl Coral {
                 .take(CHOICES)
                 .collect();
             if choices.is_empty() {
+                cards.push((note.id, card_area(start, y)));
                 continue;
             }
             y += theme::SPACE_XS;
@@ -147,6 +171,7 @@ impl Coral {
                 actions.push(Toasted::Invoke(note.id, key.clone()));
             }
             y += theme::CONTROL;
+            cards.push((note.id, card_area(start, y)));
         }
         let used = y + MARGIN;
         let top = if self.edge == Anchor::TOP {
@@ -157,6 +182,9 @@ impl Coral {
         for item in &mut items {
             item.set_y(item.area().y + top);
         }
+        for (_, area) in &mut cards {
+            area.y += top;
+        }
         let mut content = Popup::placed(items, (WIDTH, HEIGHT));
         content.dividers = dividers.iter().map(|y| y + top).collect();
         content.visible = Some(Rect {
@@ -165,7 +193,7 @@ impl Coral {
             width: WIDTH,
             height: used,
         });
-        Some((content, actions))
+        Some((content, actions, cards))
     }
 
     fn new_toast(&self, qh: &QueueHandle<Self>) -> Toast {
@@ -186,6 +214,7 @@ impl Coral {
             layer,
             content: Popup::placed(Vec::new(), (WIDTH, HEIGHT)),
             actions: Vec::new(),
+            cards: Vec::new(),
             appear: Tween::appear(Instant::now()),
             scale: 1,
             configured: false,
@@ -195,7 +224,7 @@ impl Coral {
     }
 
     pub fn update_toast(&mut self, qh: &QueueHandle<Self>) {
-        let Some((mut content, actions)) = self.toast_content() else {
+        let Some((mut content, actions, cards)) = self.toast_content() else {
             self.retire_toast(qh);
             return;
         };
@@ -204,24 +233,34 @@ impl Coral {
             None => self.new_toast(qh),
         };
         let now = Instant::now();
+        let fresh = toast.content.items.is_empty();
         for (item, action) in content.items.iter_mut().zip(&actions) {
             if let Some(at) = toast.actions.iter().position(|old| old == action) {
-                item.carry(&toast.content.items[at], now);
+                let old = &toast.content.items[at];
+                item.carry(old, now);
+                item.glide_from(old.shown_y(now), motion::SLOW, now);
+            } else if !fresh {
+                item.arrive(now);
             }
         }
-        if let Some((x, y)) = toast.content.pointer {
+        content.turn_from(&toast.content, 0.0, now);
+        let pointer = toast.content.pointer;
+        if let Some((x, y)) = pointer {
             content.handle(Input::At(x, y));
         }
+        let over = under(&cards, pointer);
         toast.content = content;
         toast.actions = actions;
+        toast.cards = cards;
         toast.leaving = false;
         toast.appear.go(1.0, motion::SLOW, now);
         self.toast = Some(toast);
+        self.hover_toast(qh, over);
         self.draw_toast(qh);
     }
 
     fn retire_toast(&mut self, qh: &QueueHandle<Self>) {
-        self.hover_toasts(qh, false);
+        self.hover_toast(qh, None);
         let Some(toast) = &mut self.toast else {
             return;
         };
@@ -269,6 +308,22 @@ impl Coral {
         };
         canvas.fill(0);
         let now = Instant::now();
+        let mut draining = false;
+        if let Some(widget) = self.notifications.as_ref().filter(|_| !toast.leaving) {
+            for (item, action) in toast.content.items.iter_mut().zip(&toast.actions) {
+                let Toasted::Open(id) = action else {
+                    continue;
+                };
+                let countdown = widget.countdowns.get(id).filter(|_| !motion::reduced());
+                item.drain = countdown.map(|countdown| Drain {
+                    left: countdown.remaining(now).as_secs_f32() / LASTS.as_secs_f32(),
+                    held: countdown.held.level(now),
+                });
+                draining |= countdown.is_some_and(|countdown| {
+                    countdown.since.is_some() || countdown.held.animating(now)
+                });
+            }
+        }
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
             toast.content.paint(
                 &mut pixmap,
@@ -280,7 +335,8 @@ impl Coral {
                 toward,
             );
         }
-        if !toast.frame_pending && (toast.appear.animating(now) || toast.content.animating(now)) {
+        let moving = draining || toast.appear.animating(now) || toast.content.animating(now);
+        if !toast.frame_pending && moving {
             surface.frame(qh, surface.clone());
             toast.frame_pending = true;
         }
@@ -307,7 +363,7 @@ impl Coral {
             .is_some_and(|toast| &toast.layer == layer)
         {
             self.toast = None;
-            self.hover_toasts(qh, false);
+            self.hover_toast(qh, None);
         }
     }
 
@@ -352,6 +408,7 @@ impl Coral {
         surface: &wl_surface::WlSurface,
         input: Input,
         button: u32,
+        serial: u32,
     ) -> bool {
         let Some(toast) = self
             .toast
@@ -367,16 +424,20 @@ impl Coral {
         let response = toast.content.handle(input);
         let chosen = response.chosen.map(|i| toast.actions[i].clone());
         match input {
-            Input::At(..) => self.hover_toasts(qh, true),
-            Input::Gone => self.hover_toasts(qh, false),
+            Input::At(x, y) => {
+                let over = under(&toast.cards, Some((x, y)));
+                self.hover_toast(qh, over);
+            }
+            Input::Gone => self.hover_toast(qh, None),
             Input::Press | Input::Release => {}
         }
+        let click = Some((surface.clone(), serial));
         match chosen {
             Some(Toasted::Open(id)) => {
-                self.open_note(qh, id);
+                self.open_note(qh, id, click);
             }
             Some(Toasted::Dismiss(id)) => self.dismiss_note(qh, id),
-            Some(Toasted::Invoke(id, action)) => self.invoke_note(qh, id, &action),
+            Some(Toasted::Invoke(id, action)) => self.invoke_note(qh, id, &action, click),
             None if response.redraw => self.draw_toast(qh),
             None => {}
         }

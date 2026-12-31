@@ -31,6 +31,7 @@ pub struct Note {
     pub actions: Vec<(String, String)>,
     pub critical: bool,
     pub stays: bool,
+    pub transient: bool,
 }
 
 pub enum Event {
@@ -43,6 +44,14 @@ pub enum Event {
 pub struct Control(Connection);
 
 impl Control {
+    pub fn activation(&self, id: u32, token: &str) {
+        let body = (id, token);
+        let sent = self
+            .0
+            .emit_signal(None::<&str>, PATH, NAME, "ActivationToken", &body);
+        report(sent);
+    }
+
     pub fn invoke(&self, id: u32, action: &str) {
         let body = (id, action);
         let sent = self
@@ -150,6 +159,7 @@ fn read(message: &zbus::Message, last: &mut u32) -> Option<Note> {
             .collect(),
         critical,
         stays: critical || timeout == 0,
+        transient: hint(&hints, "transient").unwrap_or(false),
     })
 }
 

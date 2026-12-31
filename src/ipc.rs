@@ -17,12 +17,14 @@ pub enum Command {
     Focus,
     Activate(usize),
     Launcher,
+    Notifications,
 }
 
 pub fn parse(line: &str) -> Option<Command> {
     let words: Vec<_> = line.split_whitespace().collect();
     match words[..] {
         ["launcher"] => Some(Command::Launcher),
+        ["notifications"] => Some(Command::Notifications),
         ["taskbar", "focus"] => Some(Command::Focus),
         ["taskbar", "activate", number] => number
             .parse()

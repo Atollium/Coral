@@ -31,6 +31,7 @@ pub struct Sheet<A> {
     under_header: bool,
     field: Option<(TextInput, u32)>,
     spaced: bool,
+    height: u32,
 }
 
 impl<A: Default> Default for Sheet<A> {
@@ -50,7 +51,37 @@ impl<A: Default> Sheet<A> {
             under_header: false,
             field: None,
             spaced: false,
+            height: HEIGHT,
         }
+    }
+
+    pub fn tall(mut self, height: u32) -> Self {
+        self.height = height;
+        self
+    }
+
+    pub fn choices(&mut self, text: &mut Text, choices: Vec<(&str, A)>) {
+        let count = choices.len() as u32;
+        if count == 0 {
+            return;
+        }
+        let width = (INNER - (count - 1) * theme::SPACE_XS) / count;
+        self.bottom += theme::ROW_GAP;
+        for (i, (name, action)) in (0..).zip(choices) {
+            let name = text.truncate(name, width.saturating_sub(2 * INSET));
+            let area = Rect {
+                x: MARGIN + i * (width + theme::SPACE_XS),
+                y: self.bottom,
+                width,
+                height: theme::CONTROL,
+            };
+            let mut button = Button::sized(area, label(&name));
+            button.state.subtle = true;
+            self.items.push(button);
+            self.actions.push(action);
+        }
+        self.bottom += theme::CONTROL;
+        self.spaced = true;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -190,12 +221,12 @@ impl<A: Default> Sheet<A> {
         let top = if under_bar {
             0
         } else {
-            HEIGHT.saturating_sub(used)
+            self.height.saturating_sub(used)
         };
         for item in &mut self.items {
             item.set_y(item.area().y + top);
         }
-        let mut content = Popup::placed(self.items, (WIDTH, HEIGHT));
+        let mut content = Popup::placed(self.items, (WIDTH, self.height));
         content.dividers = self.dividers.iter().map(|y| y + top).collect();
         content.list = self.list.map(|mut list| {
             list.top += top;

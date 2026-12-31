@@ -1,14 +1,24 @@
 pub mod toast;
 
-use std::{collections::HashMap, path::PathBuf, time::Instant};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
+use jiff::ZonedDateTime;
 use smithay_client_toolkit::{
+    activation::{ActivationHandler, RequestDataExt},
+    delegate_activation,
     reexports::{
         calloop::{
             timer::{TimeoutAction, Timer},
             RegistrationToken,
         },
-        client::QueueHandle,
+        client::{
+            protocol::{wl_seat, wl_surface},
+            QueueHandle,
+        },
     },
     shell::wlr_layer::Anchor,
 };
@@ -35,22 +45,78 @@ use crate::{
 
 const KEPT: usize = 50;
 const SHOWN: usize = 3;
-const LASTS: std::time::Duration = std::time::Duration::from_secs(5);
+const LASTS: Duration = Duration::from_secs(5);
+const PANEL: u32 = 500;
 const TITLE: u32 = NAME - theme::CONTROL_S;
 
 struct Entry {
     note: Note,
     picture: Option<PathBuf>,
+    at: ZonedDateTime,
 }
+
+struct Countdown {
+    left: Duration,
+    since: Option<Instant>,
+    timer: Option<RegistrationToken>,
+    held: Fade,
+}
+
+impl Countdown {
+    fn remaining(&self, now: Instant) -> Duration {
+        self.since.map_or(self.left, |since| {
+            self.left
+                .saturating_sub(now.saturating_duration_since(since))
+        })
+    }
+}
+
+pub struct Invocation {
+    seat: wl_seat::WlSeat,
+    serial: u32,
+    surface: wl_surface::WlSurface,
+    id: u32,
+    action: String,
+}
+
+impl RequestDataExt for Invocation {
+    fn app_id(&self) -> Option<&str> {
+        None
+    }
+
+    fn seat_and_serial(&self) -> Option<(&wl_seat::WlSeat, u32)> {
+        Some((&self.seat, self.serial))
+    }
+
+    fn surface(&self) -> Option<&wl_surface::WlSurface> {
+        Some(&self.surface)
+    }
+}
+
+impl ActivationHandler for Coral {
+    type RequestData = Invocation;
+
+    fn new_token(&mut self, token: String, data: &Invocation) {
+        if let Some(widget) = &self.notifications {
+            widget.control.activation(data.id, &token);
+            widget.control.invoke(data.id, &data.action);
+            widget.control.closed(data.id, Reason::Dismissed);
+        }
+    }
+}
+
+delegate_activation!(Coral, Invocation);
+
+pub type Click = Option<(wl_surface::WlSurface, u32)>;
 
 pub struct Widget {
     control: Control,
     entries: Vec<Entry>,
     shown: Vec<u32>,
-    timers: HashMap<u32, RegistrationToken>,
+    countdowns: HashMap<u32, Countdown>,
     quiet: bool,
     unread: bool,
-    hovered: bool,
+    hovered: Option<u32>,
     scroll: Scroll,
 }
 
@@ -60,16 +126,20 @@ impl Widget {
             control,
             entries: Vec::new(),
             shown: Vec::new(),
-            timers: HashMap::new(),
+            countdowns: HashMap::new(),
             quiet: false,
             unread: false,
-            hovered: false,
+            hovered: None,
             scroll: Scroll::default(),
         }
     }
 
     pub fn quiet(&self) -> bool {
         self.quiet
+    }
+
+    fn history(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|entry| !entry.note.transient)
     }
 
     fn entry(&self, id: u32) -> Option<&Entry> {
@@ -93,6 +163,15 @@ fn picture(note: &Note) -> Option<PathBuf> {
     .flatten()
     .filter(|name| !name.is_empty())
     .find_map(|name| apps::info(name).icon)
+}
+
+fn stamp(at: &ZonedDateTime) -> String {
+    let format = if at.date() == ZonedDateTime::now().date() {
+        "%H:%M"
+    } else {
+        "%-d %b"
+    };
+    at.strftime(format).to_string()
 }
 
 fn title(note: &Note) -> &str {
@@ -140,7 +219,7 @@ impl Coral {
         match event {
             Event::Ready(control) => self.notifications = Some(Widget::new(control)),
             Event::Posted(note) => self.post(qh, note),
-            Event::Withdrawn(id) => return self.remove_note(qh, id, Reason::Withdrawn),
+            Event::Withdrawn(id) => return self.remove_note(qh, id, Some(Reason::Withdrawn)),
             Event::Lost => {
                 self.notifications = None;
                 self.toast = None;
@@ -160,14 +239,22 @@ impl Coral {
         let id = note.id;
         let popping = !browsing && (!widget.quiet || note.critical);
         let picture = picture(&note);
+        let lasting = !note.transient;
         widget.entries.retain(|entry| entry.note.id != id);
-        widget.entries.insert(0, Entry { note, picture });
+        widget.entries.insert(
+            0,
+            Entry {
+                note,
+                picture,
+                at: ZonedDateTime::now(),
+            },
+        );
         let mut dropped = Vec::new();
         for old in widget.entries.drain(KEPT.min(widget.entries.len())..) {
             widget.control.closed(old.note.id, Reason::Expired);
             dropped.push(old.note.id);
         }
-        widget.unread |= !browsing;
+        widget.unread |= !browsing && lasting;
         if popping && !widget.shown.contains(&id) {
             widget.shown.insert(0, id);
             dropped.extend(widget.shown.drain(SHOWN.min(widget.shown.len())..));
@@ -179,15 +266,31 @@ impl Coral {
         if popping {
             self.arm(qh, id);
         }
+        self.sweep();
         self.update_toast(qh);
         self.refresh_notification_panel(qh);
+    }
+
+    fn sweep(&mut self) {
+        let Some(widget) = &mut self.notifications else {
+            return;
+        };
+        let (shown, control) = (&widget.shown, &widget.control);
+        widget.entries.retain(|entry| {
+            let gone = entry.note.transient && !shown.contains(&entry.note.id);
+            if gone {
+                control.closed(entry.note.id, Reason::Expired);
+            }
+            !gone
+        });
     }
 
     fn disarm(&mut self, id: u32) {
         let timer = self
             .notifications
             .as_mut()
-            .and_then(|widget| widget.timers.remove(&id));
+            .and_then(|widget| widget.countdowns.remove(&id))
+            .and_then(|countdown| countdown.timer);
         if let Some(timer) = timer {
             self.handle.remove(timer);
         }
@@ -195,46 +298,88 @@ impl Coral {
 
     fn arm(&mut self, qh: &QueueHandle<Self>, id: u32) {
         self.disarm(id);
-        let waits = self.notifications.as_ref().is_some_and(|widget| {
-            !widget.hovered && widget.entry(id).is_some_and(|entry| !entry.note.stays)
-        });
-        if !waits {
-            return;
-        }
-        let qh = qh.clone();
-        let timer = self
-            .handle
-            .insert_source(Timer::from_duration(LASTS), move |_, _, coral| {
-                if let Some(widget) = &mut coral.notifications {
-                    widget.timers.remove(&id);
-                    widget.shown.retain(|&shown| shown != id);
-                }
-                coral.update_toast(&qh);
-                TimeoutAction::Drop
-            });
-        if let (Ok(timer), Some(widget)) = (timer, &mut self.notifications) {
-            widget.timers.insert(id, timer);
-        }
-    }
-
-    pub fn hover_toasts(&mut self, qh: &QueueHandle<Self>, hovered: bool) {
         let Some(widget) = &mut self.notifications else {
             return;
         };
-        if widget.hovered == hovered {
+        if widget.entry(id).is_none_or(|entry| entry.note.stays) {
             return;
         }
-        widget.hovered = hovered;
-        for id in widget.shown.clone() {
-            if hovered {
-                self.disarm(id);
-            } else {
-                self.arm(qh, id);
-            }
+        let hovered = widget.hovered == Some(id);
+        widget.countdowns.insert(
+            id,
+            Countdown {
+                left: LASTS,
+                since: None,
+                timer: None,
+                held: Fade::at(hovered),
+            },
+        );
+        if !hovered {
+            self.run_countdown(qh, id);
         }
     }
 
-    fn remove_note(&mut self, qh: &QueueHandle<Self>, id: u32, reason: Reason) {
+    fn run_countdown(&mut self, qh: &QueueHandle<Self>, id: u32) {
+        let Some(countdown) = self
+            .notifications
+            .as_mut()
+            .and_then(|widget| widget.countdowns.get_mut(&id))
+            .filter(|countdown| countdown.since.is_none())
+        else {
+            return;
+        };
+        let qh = qh.clone();
+        let timer = Timer::from_duration(countdown.left);
+        let added = self.handle.insert_source(timer, move |_, _, coral| {
+            if let Some(widget) = &mut coral.notifications {
+                widget.countdowns.remove(&id);
+                widget.shown.retain(|&shown| shown != id);
+            }
+            coral.sweep();
+            coral.update_toast(&qh);
+            TimeoutAction::Drop
+        });
+        let now = Instant::now();
+        countdown.since = Some(now);
+        countdown.timer = added.ok();
+        countdown.held.set(false, now);
+    }
+
+    fn pause_countdown(&mut self, id: u32) {
+        let Some(countdown) = self
+            .notifications
+            .as_mut()
+            .and_then(|widget| widget.countdowns.get_mut(&id))
+            .filter(|countdown| countdown.since.is_some())
+        else {
+            return;
+        };
+        let now = Instant::now();
+        countdown.left = countdown.remaining(now);
+        countdown.since = None;
+        countdown.held.set(true, now);
+        if let Some(timer) = countdown.timer.take() {
+            self.handle.remove(timer);
+        }
+    }
+
+    fn hover_toast(&mut self, qh: &QueueHandle<Self>, over: Option<u32>) {
+        let Some(widget) = &mut self.notifications else {
+            return;
+        };
+        if widget.hovered == over {
+            return;
+        }
+        let before = std::mem::replace(&mut widget.hovered, over);
+        if let Some(id) = before {
+            self.run_countdown(qh, id);
+        }
+        if let Some(id) = over {
+            self.pause_countdown(id);
+        }
+    }
+
+    fn remove_note(&mut self, qh: &QueueHandle<Self>, id: u32, reason: Option<Reason>) {
         self.disarm(id);
         let Some(widget) = &mut self.notifications else {
             return;
@@ -244,37 +389,54 @@ impl Coral {
         }
         widget.entries.retain(|entry| entry.note.id != id);
         widget.shown.retain(|&shown| shown != id);
-        widget.unread &= !widget.entries.is_empty();
-        widget.scroll.clamp(widget.entries.len());
-        widget.control.closed(id, reason);
+        let count = widget.history().count();
+        widget.unread &= count > 0;
+        widget.scroll.clamp(count);
+        if let Some(reason) = reason {
+            widget.control.closed(id, reason);
+        }
         self.update_toast(qh);
         self.refresh_notification_panel(qh);
         self.update_bells(qh);
     }
 
-    pub fn open_note(&mut self, qh: &QueueHandle<Self>, id: u32) -> bool {
+    pub fn open_note(&mut self, qh: &QueueHandle<Self>, id: u32, click: Click) -> bool {
         let has_default = self
             .notifications
             .as_ref()
             .and_then(|widget| widget.entry(id))
             .is_some_and(|entry| entry.note.actions.iter().any(|(key, _)| key == "default"));
         if has_default {
-            self.invoke_note(qh, id, "default");
+            self.invoke_note(qh, id, "default", click);
         } else {
             self.dismiss_note(qh, id);
         }
         has_default
     }
 
-    fn invoke_note(&mut self, qh: &QueueHandle<Self>, id: u32, action: &str) {
-        if let Some(widget) = &self.notifications {
-            widget.control.invoke(id, action);
+    pub fn invoke_note(&mut self, qh: &QueueHandle<Self>, id: u32, action: &str, click: Click) {
+        if let (Some(activation), Some((surface, serial)), Some(seat)) =
+            (&self.activation, click, &self.seat)
+        {
+            let invocation = Invocation {
+                seat: seat.clone(),
+                serial,
+                surface,
+                id,
+                action: action.into(),
+            };
+            activation.request_token_with_data(qh, invocation);
+            self.remove_note(qh, id, None);
+        } else {
+            if let Some(widget) = &self.notifications {
+                widget.control.invoke(id, action);
+            }
+            self.dismiss_note(qh, id);
         }
-        self.dismiss_note(qh, id);
     }
 
     pub fn dismiss_note(&mut self, qh: &QueueHandle<Self>, id: u32) {
-        self.remove_note(qh, id, Reason::Dismissed);
+        self.remove_note(qh, id, Some(Reason::Dismissed));
     }
 
     pub fn clear_notes(&mut self, qh: &QueueHandle<Self>) {
@@ -315,6 +477,7 @@ impl Coral {
         for id in hushed {
             self.disarm(id);
         }
+        self.sweep();
         self.update_toast(qh);
         self.refresh_notification_panel(qh);
         self.update_bells(qh);
@@ -325,10 +488,11 @@ impl Coral {
             return;
         };
         widget.unread = false;
-        widget.hovered = false;
+        widget.hovered = None;
         for id in std::mem::take(&mut widget.shown) {
             self.disarm(id);
         }
+        self.sweep();
         self.update_toast(qh);
         self.update_bells(qh);
     }
@@ -342,28 +506,38 @@ impl Coral {
     pub fn notification_panel(&mut self) -> Option<(Popup, Vec<Action>)> {
         let widget = self.notifications.as_ref()?;
         let text = &mut self.assets.text;
-        let mut sheet: Sheet<Action> = Sheet::new();
+        let mut sheet = Sheet::<Action>::new().tall(PANEL);
         let row = sheet.push(label("Do not disturb"), theme::CONTROL, Action::ToggleQuiet);
         row.switch = Some(Fade::at(widget.quiet));
         sheet.head();
-        if widget.entries.is_empty() {
+        if widget.history().next().is_none() {
             sheet.notice(text, "No notifications", theme::CONTROL);
         } else {
             sheet.start_list(widget.scroll.first);
-            for entry in widget.entries.iter().skip(widget.scroll.first).take(LISTED) {
+            for entry in widget.history().skip(widget.scroll.first).take(LISTED) {
                 let id = entry.note.id;
                 let mut lines = vec![label(&text.truncate(title(&entry.note), TITLE))];
+                let mut detail = stamp(&entry.at);
                 if !entry.note.body.is_empty() {
-                    let body = entry.note.body.replace('\n', " ");
-                    let body = text.truncate_at(&body, TITLE, theme::CAPTION_MUTED);
-                    lines.push(Element::Caption(body));
+                    detail = format!("{detail} · {}", entry.note.body.replace('\n', " "));
                 }
+                let detail = text.truncate_at(&detail, TITLE, theme::CAPTION_MUTED);
+                lines.push(Element::Caption(detail));
                 let content = Element::Row(vec![
                     Element::Image(entry.picture.clone(), theme::ICON_L),
                     Element::Stack(lines),
                 ]);
                 sheet.push(content, theme::ROW, Action::ReadNote(id));
                 sheet.corner(Icon::Close, Action::DismissNote(id));
+                let choices = entry
+                    .note
+                    .actions
+                    .iter()
+                    .filter(|(key, _)| key != "default")
+                    .take(toast::CHOICES)
+                    .map(|(key, name)| (name.as_str(), Action::InvokeNote(id, key.clone())))
+                    .collect();
+                sheet.choices(text, choices);
             }
             sheet.end_list();
             sheet.divide();
@@ -386,7 +560,8 @@ impl Coral {
         let Some(widget) = &mut self.notifications else {
             return;
         };
-        if widget.scroll.wheel(amount, widget.entries.len()) {
+        let count = widget.history().count();
+        if widget.scroll.wheel(amount, count) {
             self.refresh_notification_panel(qh);
         }
     }
@@ -402,7 +577,8 @@ impl Coral {
             return;
         };
         let ends = (focus == list.items.start, focus + 1 == list.items.end);
-        if widget.scroll.key(key, ends, widget.entries.len(), |_| true) {
+        let count = widget.history().count();
+        if widget.scroll.key(key, ends, count, |_| true) {
             self.refresh_notification_panel(qh);
         }
     }

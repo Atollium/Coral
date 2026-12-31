@@ -312,7 +312,7 @@ impl Coral {
         if !matches!(button, 0 | BTN_LEFT | BTN_MIDDLE | BTN_RIGHT) {
             return;
         }
-        if self.toast_pointer(qh, &event.surface, input, button) {
+        if self.toast_pointer(qh, &event.surface, input, button, serial) {
             return;
         }
         if self.overlay_pointer(qh, &event.surface, input, button) {
@@ -382,9 +382,15 @@ impl Coral {
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
             (Action::ToggleQuiet, _) => self.toggle_quiet(qh),
             (Action::ReadNote(id), _) => {
-                if self.open_note(qh, id) {
+                let surface = self.popup.as_ref().map(|p| p.surface.wl_surface().clone());
+                if self.open_note(qh, id, surface.zip(serial)) {
                     self.close_popup(qh);
                 }
+            }
+            (Action::InvokeNote(id, key), _) => {
+                let surface = self.popup.as_ref().map(|p| p.surface.wl_surface().clone());
+                self.invoke_note(qh, id, &key, surface.zip(serial));
+                self.close_popup(qh);
             }
             (Action::DismissNote(id), _) => self.dismiss_note(qh, id),
             (Action::ClearNotes, _) => self.clear_notes(qh),
@@ -771,6 +777,26 @@ impl Coral {
         }
     }
 
+    fn toggle_notes(&mut self, qh: &QueueHandle<Self>, index: usize) {
+        let shown = self
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.kind == Kind::Notifications);
+        self.close_popup(qh);
+        self.leave_keys(qh);
+        if shown || self.notifications.is_none() {
+            return;
+        }
+        self.open_popup(qh, index, Kind::Notifications, None);
+        let Some(open) = &mut self.popup else {
+            return;
+        };
+        open.content.set_focus(Some(0));
+        let surface = self.bars[index].layer.wl_surface().clone();
+        self.control.keys = Some((surface, 0));
+        self.update_keyboard(index);
+    }
+
     pub fn command(&mut self, command: Command) {
         let qh = self.qh.clone();
         let last = self.control.last_bar.as_ref();
@@ -782,6 +808,7 @@ impl Coral {
         };
         match command {
             Command::Launcher => self.toggle_launcher(&qh, index),
+            Command::Notifications => self.toggle_notes(&qh, index),
             Command::Focus => {
                 if self.control.keys.is_some() {
                     self.close_popup(&qh);

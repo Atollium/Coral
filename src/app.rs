@@ -75,6 +75,7 @@ pub struct Coral {
     pub bluetooth: Option<crate::widgets::bluetooth::Widget>,
     pub notifications: Option<crate::widgets::notifications::Widget>,
     pub toast: Option<crate::widgets::notifications::toast::Toast>,
+    pub activation: Option<smithay_client_toolkit::activation::ActivationState>,
     pub assets: Assets,
     pub bars: Vec<Bar>,
 }

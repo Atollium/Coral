@@ -68,6 +68,7 @@ pub enum Action {
     ToggleBluetooth,
     ToggleQuiet,
     ReadNote(u32),
+    InvokeNote(u32, String),
     DismissNote(u32),
     ClearNotes,
     PairDevice(String),

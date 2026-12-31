@@ -78,8 +78,9 @@ without them. On NixOS, set `hardware.bluetooth.enable = true`.
 ## Notifications
 
 The bell left of the speaker opens the last 50 notifications, five at a time.
-A dot on it means there are unread ones. New ones pop up in the corner for five
-seconds, or until closed when critical; resting on them holds them there. Click
+A dot on it means there are unread ones. New ones pop up in the corner while a
+bar drains for five seconds, or until closed when critical; resting on one
+pauses it. Click
 one to open it, or use its buttons. Right-click the bell, or use the switch in
 the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
 show them while another notification server is running.
@@ -114,6 +115,7 @@ settings yet, so only blue can be used.
 Bind these to keys in your compositor:
 
 - `coral launcher`: opens or closes the launcher.
+- `coral notifications`: opens or closes the notification history.
 - `coral taskbar focus`: arrows move, Enter activates, Menu or Shift+F10 opens
   the menu, Escape leaves. Run it again to leave.
 - `coral taskbar activate 3`: acts as a click on the third app.
