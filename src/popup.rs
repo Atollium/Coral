@@ -1,6 +1,7 @@
 //! The popup surface: opening, drawing and closing.
 
 mod content;
+mod panel;
 
 use std::{mem, time::Instant};
 
@@ -207,6 +208,7 @@ impl Coral {
             Kind::Overflow => bar.taskbar.more_area(),
             Kind::Mixer => bar.tool_area(Tool::Volume),
             Kind::Network => bar.tool_area(Tool::Network),
+            Kind::Bluetooth => bar.tool_area(Tool::Bluetooth),
             Kind::Tooltip(tool) => bar.tool_area(*tool),
         };
         let (parent, scale) = (bar.layer.wl_surface().clone(), bar.scale);
@@ -233,6 +235,7 @@ impl Coral {
             .map(|v| Mixer::new(&v.sound, top));
         let kind_is_network = kind == Kind::Network;
         let kind_is_tip = kind == Kind::Tooltip(Tool::Network);
+        let kind_is_bluetooth = kind == Kind::Bluetooth;
         let open = OpenPopup {
             mixer,
             surface,
@@ -254,6 +257,9 @@ impl Coral {
         if kind_is_network {
             self.list_networks(true);
         }
+        if kind_is_bluetooth {
+            self.list_bluetooth(true);
+        }
         if kind_is_tip {
             self.watch_traffic(qh);
         }
@@ -268,6 +274,9 @@ impl Coral {
         self.captures.clear();
         if open.kind == Kind::Network {
             self.list_networks(false);
+        }
+        if open.kind == Kind::Bluetooth {
+            self.list_bluetooth(false);
         }
         if let Some(index) = self.bar_index(&open.parent) {
             self.update_keyboard(index);
@@ -397,6 +406,7 @@ impl Coral {
             self.popup = None;
             self.captures.clear();
             self.list_networks(false);
+            self.list_bluetooth(false);
         }
         if self
             .closing_popup

@@ -20,27 +20,16 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label, Element},
-        popup::{Key, Popup, PADDING},
-        state::{Fade, Input, Rect},
-        text_input::{Edit, TextInput},
+        layout::{icon, label},
+        popup::{Key, Popup},
+        sheet::{current, Scroll, Sheet, LISTED, NAME},
+        state::Fade,
         theme,
     },
-    widgets::volume::mixer::{BODY, INSET, MARGIN, SPLIT, WIDTH},
 };
 
 const STRONG_SIGNAL: u8 = 67;
 const FAIR_SIGNAL: u8 = 34;
-/// Networks in view. The rest are reached by scrolling.
-const LISTED: usize = 5;
-/// Scrolled distance that moves the list by one.
-const NOTCH: f64 = 15.0;
-const INNER: u32 = WIDTH - 2 * MARGIN;
-/// The surface keeps this size: the switch, a wired row and the networks.
-const HEIGHT: u32 =
-    2 * PADDING + theme::CONTROL + SPLIT + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 1);
-const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
-const DETAIL: u32 = INNER - 2 * INSET;
 const SAMPLE: Duration = Duration::from_secs(1);
 const WIDEST_RATES: &str = "↓ 999.9 MB/s  ↑ 999.9 MB/s";
 
@@ -76,9 +65,7 @@ pub struct Widget {
     sample: Option<(String, Instant, u64, u64)>,
     rates: Option<(u64, u64)>,
     watching: bool,
-    /// The first network in view.
-    scroll: usize,
-    scrolled: f64,
+    scroll: Scroll,
 }
 
 impl Widget {
@@ -91,8 +78,7 @@ impl Widget {
             sample: None,
             rates: None,
             watching: false,
-            scroll: 0,
-            scrolled: 0.0,
+            scroll: Scroll::default(),
         }
     }
 
@@ -103,11 +89,6 @@ impl Widget {
 
     fn station(&self, ssid: &[u8]) -> Option<&Station> {
         self.stations().iter().find(|station| station.ssid == ssid)
-    }
-
-    /// The furthest the list scrolls.
-    fn furthest(&self) -> usize {
-        self.stations().len().saturating_sub(LISTED)
     }
 
     /// Leaves a page whose subject is gone.
@@ -127,7 +108,8 @@ impl Widget {
         if !keep {
             self.page = Page::Networks;
         }
-        self.scroll = self.scroll.min(self.furthest());
+        let count = self.stations().len();
+        self.scroll.clamp(count);
     }
 
     fn measure(&mut self, interface: &str) {
@@ -236,84 +218,6 @@ fn shortest(security: Security) -> usize {
     match security {
         Security::Wpa | Security::Wpa2 => 8,
         _ => 1,
-    }
-}
-
-/// The connected network, marked like the chosen device in the mixer.
-fn current(row: &mut Button) {
-    row.state.row = true;
-    row.state.set_active(true);
-    row.cursor = Fade::at(true);
-}
-
-struct Sheet {
-    items: Vec<Button>,
-    actions: Vec<Action>,
-    bottom: u32,
-    divider: Option<u32>,
-    field: Option<(TextInput, u32)>,
-    /// Space is due before the next control.
-    spaced: bool,
-}
-
-impl Sheet {
-    fn new() -> Self {
-        Self {
-            items: Vec::new(),
-            actions: Vec::new(),
-            bottom: PADDING,
-            divider: None,
-            field: None,
-            spaced: false,
-        }
-    }
-
-    fn divide(&mut self) {
-        self.divider = Some(self.bottom + SPLIT / 2);
-        self.bottom += SPLIT;
-        self.spaced = false;
-    }
-
-    fn push(&mut self, content: Element, height: u32, action: Action) -> &mut Button {
-        if self.spaced {
-            self.bottom += theme::ROW_GAP;
-        }
-        self.spaced = true;
-        let area = Rect {
-            x: MARGIN,
-            y: self.bottom,
-            width: INNER,
-            height,
-        };
-        self.bottom += height;
-        let mut row = Button::sized(area, content);
-        row.left = true;
-        row.state.subtle = true;
-        self.items.push(row);
-        self.actions.push(action);
-        let last = self.items.len() - 1;
-        &mut self.items[last]
-    }
-
-    fn entry(
-        &mut self,
-        symbol: Icon,
-        name: String,
-        detail: Option<&str>,
-        action: Action,
-    ) -> &mut Button {
-        let mut lines = vec![label(&name)];
-        lines.extend(detail.map(|detail| Element::Caption(detail.into())));
-        let content = Element::Row(vec![Element::Leading(symbol), Element::Stack(lines)]);
-        let row = self.push(content, theme::ROW, action);
-        row.inset = 0;
-        row
-    }
-
-    /// A button that does something to the network.
-    fn action(&mut self, symbol: Icon, text: &str, action: Action) -> &mut Button {
-        let content = Element::Row(vec![Element::SmallIcon(symbol), label(text)]);
-        self.push(content, theme::CONTROL, action)
     }
 }
 
@@ -430,7 +334,7 @@ impl Coral {
         }
     }
 
-    fn refresh_network_panel(&mut self, qh: &QueueHandle<Self>) {
+    pub fn refresh_network_panel(&mut self, qh: &QueueHandle<Self>) {
         if self
             .popup
             .as_ref()
@@ -439,7 +343,7 @@ impl Coral {
             return;
         }
         let before = self.network.as_ref().map(|widget| widget.shown.depth());
-        let Some((mut content, actions)) = self.network_panel() else {
+        let Some((content, actions)) = self.network_panel() else {
             self.close_popup(qh);
             return;
         };
@@ -450,58 +354,18 @@ impl Coral {
             Ordering::Less => -1.0,
             Ordering::Equal => 0.0,
         };
-        let now = Instant::now();
-        let Some(open) = &mut self.popup else {
-            return;
-        };
-        let focused = open.content.focus().map(|i| open.actions[i].clone());
-        // Rows move, so they are matched by what they do.
-        for (item, action) in content.items.iter_mut().zip(&actions) {
-            let Some(at) = open.actions.iter().position(|old| old == action) else {
-                continue;
-            };
-            if *action == Action::Nothing {
-                continue;
-            }
-            let old = &mut open.content.items[at];
-            item.state.carry(&old.state);
-            // Rows that moved glide to their new place.
-            if side == 0.0 {
-                item.glide_from(old.shown_y(now), now);
-            }
-            if let (Some(switch), Some(mut kept)) = (item.switch, old.switch) {
-                kept.set(switch == Fade::at(true), now);
-                item.switch = Some(kept);
-            }
-        }
-        // What is typed stays.
-        if let (Some(new), Some(mut old)) = (&mut content.field, open.content.field.take()) {
-            old.set_y(new.area().y);
-            *new = old;
-        }
-        if let Some(focused) = focused {
-            let same = actions.iter().position(|action| *action == focused);
-            // A new page starts at its top, or in its field.
-            content.set_focus(same.or(content.field.is_none().then_some(0)));
-        }
-        content.turn_from(&open.content, side, now);
-        if let Some((x, y)) = open.content.pointer {
-            content.handle(Input::At(x, y));
-        }
-        open.content = content;
-        open.actions = actions;
-        self.draw_popup(qh);
+        self.replace_panel(qh, content, actions, side);
         // Details of a connected network show its speeds.
         self.watch_traffic(qh);
     }
 
     pub fn network_panel(&mut self) -> Option<(Popup, Vec<Action>)> {
-        let typed = self.password().map_or(0, str::len);
+        let typed = self.field_value(&Kind::Network).map_or(0, str::len);
         let widget = self.network.as_mut()?;
         widget.settle();
         let (status, page) = (widget.status.clone(), widget.page.clone());
         widget.shown = page.clone();
-        let scroll = widget.scroll;
+        let scroll = widget.scroll.first;
         if status.connection == Network::Unavailable {
             return None;
         }
@@ -521,31 +385,11 @@ impl Coral {
                 self.password_page(&mut sheet, &status, ssid, typed >= shortest(*security));
             }
         }
-        let used = sheet.bottom + PADDING;
-        let top = if self.edge == Anchor::TOP {
-            0
-        } else {
-            HEIGHT.saturating_sub(used)
-        };
-        for item in &mut sheet.items {
-            item.set_y(item.area().y + top);
-        }
-        let mut content = Popup::placed(sheet.items, (WIDTH, HEIGHT));
-        content.divider = sheet.divider.map(|y| y + top);
-        content.field = sheet.field.map(|(mut field, y)| {
-            field.set_y(y + top);
-            field
-        });
-        content.visible = Some(Rect {
-            x: 0,
-            y: top,
-            width: WIDTH,
-            height: used,
-        });
-        Some((content, sheet.actions))
+        let (content, actions) = sheet.finish(self.edge == Anchor::TOP);
+        Some((content, actions))
     }
 
-    fn networks(&mut self, sheet: &mut Sheet, status: &Status, scroll: usize) {
+    fn networks(&mut self, sheet: &mut Sheet<Action>, status: &Status, scroll: usize) {
         if let Some(wifi) = &status.wifi {
             let row = sheet.push(label("Wi-Fi"), theme::CONTROL, Action::ToggleWifi);
             row.switch = Some(Fade::at(wifi.enabled));
@@ -570,7 +414,7 @@ impl Coral {
             row.trailing = Some(Icon::Next);
         }
         let Some(wifi) = &status.wifi else {
-            if sheet.items.is_empty() {
+            if sheet.is_empty() {
                 self.notice(sheet, &text(&status.connection), theme::CONTROL);
             }
             return;
@@ -589,7 +433,7 @@ impl Coral {
         }
     }
 
-    fn station(&mut self, sheet: &mut Sheet, status: &Status, station: &Station) {
+    fn station(&mut self, sheet: &mut Sheet<Action>, status: &Status, station: &Station) {
         let name = String::from_utf8_lossy(&station.ssid);
         let name = self.assets.text.truncate(&name, NAME);
         let action = Action::Station(station.ssid.clone());
@@ -607,14 +451,11 @@ impl Coral {
         }
     }
 
-    /// The top row of a page, which goes back.
-    fn heading(&mut self, sheet: &mut Sheet, name: &str, to: Page) {
-        let name = self.assets.text.truncate(name, NAME);
-        let title = Element::Row(vec![Element::SmallIcon(Icon::Back), label(&name)]);
-        sheet.push(title, theme::CONTROL, Action::Show(to));
+    fn heading(&mut self, sheet: &mut Sheet<Action>, name: &str, to: Page) {
+        sheet.heading(&mut self.assets.text, name, Action::Show(to));
     }
 
-    fn details(&mut self, sheet: &mut Sheet, status: &Status, station: Option<&Station>) {
+    fn details(&mut self, sheet: &mut Sheet<Action>, status: &Status, station: Option<&Station>) {
         let name = match station {
             Some(station) => String::from_utf8_lossy(&station.ssid).into_owned(),
             None => text(&status.connection),
@@ -671,7 +512,7 @@ impl Coral {
         }
     }
 
-    fn confirm_forget(&mut self, sheet: &mut Sheet, ssid: &[u8]) {
+    fn confirm_forget(&mut self, sheet: &mut Sheet<Action>, ssid: &[u8]) {
         let name = String::from_utf8_lossy(ssid);
         self.heading(sheet, &name, Page::Station(ssid.to_vec()));
         let warning = "Its saved settings will be removed.";
@@ -680,14 +521,16 @@ impl Coral {
         sheet.action(Icon::Forget, "Forget network", action).danger = Fade::at(true);
     }
 
-    fn password_page(&mut self, sheet: &mut Sheet, status: &Status, ssid: &[u8], enough: bool) {
+    fn password_page(
+        &mut self,
+        sheet: &mut Sheet<Action>,
+        status: &Status,
+        ssid: &[u8],
+        enough: bool,
+    ) {
         let name = String::from_utf8_lossy(ssid);
         self.heading(sheet, &name, Page::Networks);
-        sheet.bottom += theme::ROW_GAP;
-        let mut field = TextInput::new(MARGIN, 0, INNER, "Password", Some(Icon::Lock));
-        field.masked = true;
-        sheet.field = Some((field, sheet.bottom));
-        sheet.bottom += theme::CONTROL_L;
+        sheet.field("Password", true);
         if let Some(failed) = failure(status, ssid) {
             self.notice(sheet, failed, theme::CONTROL_S);
         }
@@ -697,12 +540,8 @@ impl Coral {
         button.state.disabled = busy || !enough;
     }
 
-    /// A line that only informs.
-    fn notice(&mut self, sheet: &mut Sheet, message: &str, height: u32) {
-        let message = self.assets.text.truncate(message, DETAIL);
-        sheet.spaced = false;
-        let row = sheet.push(label(&message), height, Action::Nothing);
-        row.state.disabled = true;
+    fn notice(&mut self, sheet: &mut Sheet<Action>, message: &str, height: u32) {
+        sheet.notice(&mut self.assets.text, message, height);
     }
 
     pub fn show_network_page(&mut self, qh: &QueueHandle<Self>, page: Page) {
@@ -757,19 +596,9 @@ impl Coral {
         self.show_network_page(qh, page);
     }
 
-    fn password(&self) -> Option<&str> {
-        let open = self.popup.as_ref()?;
-        let field = open.content.field.as_ref()?;
-        (open.kind == Kind::Network).then(|| field.value())
-    }
-
-    /// Whether keys go to the password field.
-    pub fn typing(&self) -> bool {
-        self.password().is_some()
-    }
-
     pub fn submit_password(&mut self) {
-        let (Some(widget), Some(password)) = (&self.network, self.password()) else {
+        let password = self.field_value(&Kind::Network);
+        let (Some(widget), Some(password)) = (&self.network, password) else {
             return;
         };
         let Page::Password(ssid, security) = &widget.page else {
@@ -780,48 +609,6 @@ impl Coral {
         }
     }
 
-    pub fn network_edit(&mut self, qh: &QueueHandle<Self>, edit: Edit) {
-        if !self.typing() {
-            return;
-        }
-        let key = match edit {
-            Edit::NextTab | Edit::Down => Key::Next,
-            Edit::PreviousTab | Edit::Up => Key::Previous,
-            Edit::Cancel => Key::Close,
-            Edit::Submit => Key::Activate,
-            // A password is not put on the clipboard.
-            Edit::Copy | Edit::Cut => return,
-            _ => {
-                self.change_password(qh, |field| field.edit(edit));
-                return;
-            }
-        };
-        let focused = self.popup.as_ref().and_then(|open| open.content.focus());
-        if key == Key::Activate && focused.is_none() {
-            self.submit_password();
-        } else {
-            // No popup opens from here, so the serial is not used.
-            self.key(qh, key, 0);
-        }
-    }
-
-    pub fn network_compose(&mut self, qh: &QueueHandle<Self>, commit: &str) {
-        if self.typing() {
-            self.change_password(qh, |field| field.compose(commit, String::new()));
-        }
-    }
-
-    fn change_password(&mut self, qh: &QueueHandle<Self>, change: impl FnOnce(&mut TextInput)) {
-        let Some(open) = &mut self.popup else {
-            return;
-        };
-        if let Some(field) = &mut open.content.field {
-            change(field);
-            open.content.set_focus(None);
-        }
-        self.refresh_network_panel(qh);
-    }
-
     pub fn scroll_networks(&mut self, qh: &QueueHandle<Self>, amount: f64) {
         let Some(widget) = &mut self.network else {
             return;
@@ -829,13 +616,8 @@ impl Coral {
         if widget.page != Page::Networks {
             return;
         }
-        widget.scrolled += amount;
-        let steps = (widget.scrolled / NOTCH).trunc();
-        widget.scrolled -= steps * NOTCH;
-        let furthest = widget.furthest() as isize;
-        let scroll = (widget.scroll as isize + steps as isize).clamp(0, furthest) as usize;
-        if scroll != widget.scroll {
-            widget.scroll = scroll;
+        let count = widget.stations().len();
+        if widget.scroll.wheel(amount, count) {
             self.refresh_network_panel(qh);
         }
     }
@@ -856,19 +638,11 @@ impl Coral {
             matches!(action, Action::Station(_)) && !item.state.disabled
         });
         let last = items.iter().rposition(|item| !item.state.disabled);
-        let (from, stations) = (widget.scroll, widget.stations());
-        // The nearest position that brings a usable network into view.
-        let scroll = match key {
-            Key::Next | Key::Right if Some(focus) == last => {
-                (from + 1..=widget.furthest()).find(|&at| usable(&stations[at + LISTED - 1]))
-            }
-            Key::Previous | Key::Left if Some(focus) == first => {
-                (0..from).rev().find(|&at| usable(&stations[at]))
-            }
-            _ => None,
-        };
-        if let Some(scroll) = scroll {
-            widget.scroll = scroll;
+        let ends = (Some(focus) == first, Some(focus) == last);
+        let stations = widget.status.wifi.as_ref();
+        let stations = stations.map_or(&[][..], |wifi| &wifi.stations);
+        let usable = |at: usize| usable(&stations[at]);
+        if widget.scroll.key(key, ends, stations.len(), usable) {
             self.refresh_network_panel(qh);
         }
     }
@@ -955,8 +729,7 @@ impl Coral {
     pub fn list_networks(&mut self, open: bool) {
         if let Some(widget) = &mut self.network {
             widget.page = Page::Networks;
-            widget.scroll = 0;
-            widget.scrolled = 0.0;
+            widget.scroll = Scroll::default();
             widget.control.list(open);
         }
     }

@@ -114,6 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         time: widgets::clock::text(),
         volume: None,
         network: None,
+        bluetooth: None,
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
@@ -151,6 +152,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(network, move |event, _, coral| {
         if let channel::Event::Msg(network) = event {
             coral.network_changed(&network_qh, network);
+        }
+    })?;
+    let (updates, bluetooth) = channel::channel();
+    coral.bluetooth = Some(widgets::bluetooth::Widget::new(services::bluetooth::start(
+        updates,
+    )));
+    let bluetooth_qh = qh.clone();
+    handle.insert_source(bluetooth, move |event, _, coral| {
+        if let channel::Event::Msg(bluetooth) = event {
+            coral.bluetooth_changed(&bluetooth_qh, bluetooth);
         }
     })?;
     WaylandSource::new(connection, queue).insert(handle)?;

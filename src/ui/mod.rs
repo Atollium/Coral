@@ -9,6 +9,7 @@ pub mod list;
 pub mod motion;
 pub mod popup;
 pub mod search_panel;
+pub mod sheet;
 pub mod slider;
 pub mod state;
 pub mod tabs;

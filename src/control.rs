@@ -313,6 +313,13 @@ impl Coral {
                 self.scroll_networks(qh, vertical.absolute);
                 return;
             }
+            let devices = self.popup.as_ref().is_some_and(|p| {
+                p.kind == Kind::Bluetooth && p.surface.wl_surface() == &event.surface
+            });
+            if devices {
+                self.scroll_devices(qh, vertical.absolute);
+                return;
+            }
             self.scroll(qh, &event.surface, vertical.absolute);
             return;
         }
@@ -394,6 +401,15 @@ impl Coral {
             (Action::Station(ssid), _) => self.choose_station(qh, &ssid, button),
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
             (Action::ToggleWifi, _) => self.toggle_wifi(),
+            (Action::ToggleBluetooth, _) => self.toggle_bluetooth(),
+            (Action::PairDevice(path), _) => self.pair_device(path),
+            (Action::ConnectDevice(path), _) => self.connect_device(path),
+            (Action::DisconnectDevice(path), _) => self.disconnect_device(path),
+            (Action::ForgetDevice(path), _) => self.forget_device(qh, path),
+            (Action::ShowDevices(page), _) => self.show_bluetooth_page(qh, page),
+            (Action::ConfirmPairing, _) => self.confirm_pairing(qh),
+            (Action::CancelPairing, _) => self.cancel_pairing(qh),
+            (Action::SubmitPin, _) => self.submit_pin(qh),
             (Action::WiredRow, _) => self.show_network_page(qh, Page::Wired),
             (Action::Connect(ssid), _) => self.connect_network(ssid),
             (Action::Submit, _) => self.submit_password(),
@@ -473,6 +489,9 @@ impl Coral {
                 if tool == Some(Tool::Network) {
                     self.toggle_wifi();
                 }
+                if tool == Some(Tool::Bluetooth) {
+                    self.toggle_bluetooth();
+                }
             }
             _ => self.bar_left(qh, index, input, serial),
         }
@@ -513,6 +532,7 @@ impl Coral {
             Kind::Overflow => on_more,
             Kind::Mixer => bar.tool_at(x, y) == Some(Tool::Volume),
             Kind::Network => bar.tool_at(x, y) == Some(Tool::Network),
+            Kind::Bluetooth => bar.tool_at(x, y) == Some(Tool::Bluetooth),
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
             Kind::Menu(_) | Kind::Tooltip(_) => false,
         });
@@ -542,6 +562,9 @@ impl Coral {
                 if let Some(network) = &mut bar.network {
                     network.handle(Input::Press);
                 }
+                if let Some(bluetooth) = &mut bar.bluetooth {
+                    bluetooth.handle(Input::Press);
+                }
                 if let Some(volume) = &mut bar.volume {
                     volume.handle(Input::Press);
                 }
@@ -566,6 +589,8 @@ impl Coral {
         let launcher = bar.launcher.handle(input);
         let network = bar.network.as_mut().map(|n| n.handle(input));
         let network = network.unwrap_or_default();
+        let bluetooth = bar.bluetooth.as_mut().map(|b| b.handle(input));
+        let bluetooth = bluetooth.unwrap_or_default();
         let volume = bar.volume.as_mut().map(|v| v.handle(input));
         let volume = volume.unwrap_or_default();
         let minimize = bar.minimize.as_mut().map(|m| m.handle(input));
@@ -614,6 +639,17 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Network, Some(serial));
             }
         }
+        if bluetooth.clicked {
+            if self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.kind == Kind::Bluetooth)
+            {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Bluetooth, Some(serial));
+            }
+        }
         if volume.clicked {
             if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Mixer) {
                 self.close_popup(qh);
@@ -628,6 +664,7 @@ impl Coral {
         if tasks.redraw
             || launcher.redraw
             || network.redraw
+            || bluetooth.redraw
             || volume.redraw
             || minimize.redraw
             || released
@@ -673,13 +710,14 @@ impl Coral {
             }
             if open.grabbed || self.control.keys.is_some() {
                 self.scroll_for_key(qh, key);
+                self.scroll_devices_for_key(qh, key);
                 let Some(open) = &mut self.popup else {
                     return;
                 };
                 let response = open.content.key(key);
                 let chosen = response.chosen.map(|i| open.actions[i].clone());
                 if response.close {
-                    if !self.network_back(qh) {
+                    if !self.panel_back(qh) {
                         self.close_popup(qh);
                     }
                 } else if let Some(action) = chosen {

@@ -39,6 +39,7 @@ pub enum Kind {
     /// The name of an icon-only button.
     Tooltip(Tool),
     Network,
+    Bluetooth,
 }
 
 /// The buttons on the bar that show only an icon and are not apps.
@@ -48,6 +49,7 @@ pub enum Tool {
     /// Opens the apps that do not fit.
     More,
     Network,
+    Bluetooth,
     Volume,
     Minimize,
 }
@@ -58,6 +60,7 @@ impl Tool {
             Tool::Launcher => "Apps",
             Tool::More => "More apps",
             Tool::Network => "Network",
+            Tool::Bluetooth => "Bluetooth",
             Tool::Volume => "Volume",
             Tool::Minimize => "Minimize all",
         }
@@ -65,9 +68,20 @@ impl Tool {
 }
 
 /// What choosing an item does.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub enum Action {
+    #[default]
     Nothing,
+    ToggleBluetooth,
+    PairDevice(String),
+    ConnectDevice(String),
+    DisconnectDevice(String),
+    ForgetDevice(String),
+    ShowDevices(crate::widgets::bluetooth::Page),
+    /// The shown code matches.
+    ConfirmPairing,
+    CancelPairing,
+    SubmitPin,
     ToggleWifi,
     /// A network's row. What a click does depends on its state.
     Station(Vec<u8>),
@@ -270,6 +284,15 @@ impl Coral {
                     passive: false,
                 })
             }
+            Kind::Bluetooth => {
+                let (content, actions) = self.bluetooth_panel()?;
+                Some(Built {
+                    content,
+                    actions,
+                    windows: Vec::new(),
+                    passive: false,
+                })
+            }
             Kind::Mixer => Some(Built {
                 content: Popup::placed(Vec::new(), crate::widgets::volume::mixer::SIZE),
                 actions: Vec::new(),
@@ -279,6 +302,10 @@ impl Coral {
             Kind::Tooltip(Tool::Network) => {
                 let (text, widest) = self.network_tip()?;
                 Some(self.tooltip_within(&text, TIP, [widest]))
+            }
+            Kind::Tooltip(Tool::Bluetooth) => {
+                let text = self.bluetooth_tip()?;
+                Some(self.tooltip_within(&text, TIP, []))
             }
             Kind::Tooltip(Tool::Volume) => {
                 let output = self.volume.as_ref()?.sound.output?;

@@ -107,6 +107,20 @@ Uses NetworkManager over the system D-Bus. It is finished when everything below 
 - **Keyboard:** arrows move, Enter chooses, Escape goes back, then closes.
 - **Not in version 1:** VPN, static addresses, hidden and enterprise networks.
 
+## Bluetooth
+
+Uses BlueZ over the system D-Bus. It is finished when everything below works.
+
+- **Icon:** right of Internet. Off, on or connected. Hidden without BlueZ or an adapter.
+- **Tooltip:** connected devices, with battery level where reported.
+- **Click:** a popup, kept 8 px from the screen edge, with a Bluetooth toggle and devices: connected first and marked, then paired, then nearby, each by name. Five show at a time; scroll for more.
+- **Discovery:** only while the popup is open, paused while pairing or connecting.
+- **Connecting:** a click connects a paired device, or pairs, trusts and connects a new one. A code to confirm or type is shown in the popup, and a PIN is entered there. A failure is shown there. Closing the popup cancels a pairing.
+- **Details:** opened by a click on a connected device or the chevron of a paired one. Type, battery, Connect or Disconnect, and Forget in red (asks first).
+- **Right-click:** turns Bluetooth on or off.
+- **Keyboard:** arrows move, Enter chooses, Escape goes back, then closes. Escape while pairing cancels it.
+- **Not in version 1:** file transfer, renaming devices, pairing started from the other device, more than one adapter.
+
 ## Interactions
 
 - **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 80 ms.

@@ -365,7 +365,7 @@ impl Coral {
             let outcome = overlay.launcher.edit(edit, &self.order, &mut self.assets);
             self.act(qh, outcome);
         } else {
-            self.network_edit(qh, edit);
+            self.field_edit(qh, edit);
         }
     }
 
@@ -374,7 +374,7 @@ impl Coral {
             overlay.launcher.compose(commit, preedit);
             self.act(qh, Outcome::Redraw);
         } else {
-            self.network_compose(qh, commit);
+            self.field_compose(qh, commit);
         }
     }
 

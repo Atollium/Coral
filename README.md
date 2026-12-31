@@ -3,7 +3,8 @@
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
 Early development: it draws a bar on each monitor with a launcher button, a
-taskbar, output volume, network status, a clock and a button that minimizes all windows.
+taskbar, output volume, network status, Bluetooth, a clock and a button that
+minimizes all windows.
 See [SPEC.md](SPEC.md) for the plan.
 
 ## Run
@@ -54,6 +55,19 @@ the rest a scroll away. Click an open one to connect; a new secured one asks for
 its password. A connected or saved one opens its details and speeds, where you
 can connect, disconnect or forget it. Hidden and enterprise networks cannot be
 joined yet. It needs NetworkManager, and is hidden without it.
+
+## Bluetooth
+
+The icon right of the network shows whether Bluetooth is off, on or connected.
+Rest on it to see the connected devices and their battery, right-click it to
+turn Bluetooth on or off, and click it for the devices: connected first, then
+paired, then those nearby, five at a time with the rest a scroll away. Click a
+nearby one to pair and connect it, confirming or typing a code if asked. Click a
+paired one to connect. A connected one, or the arrow of a paired one, opens its
+details, where you can connect, disconnect or forget it. It searches only while
+the popup is open, and closing it cancels a pairing. Pairing started from the
+other device is not accepted. It needs BlueZ and an adapter, and is hidden
+without them. On NixOS, set `hardware.bluetooth.enable = true`.
 
 ## Launcher
 
@@ -136,7 +150,7 @@ Widgets:
 - [x] Launcher, with category tabs and power options
 - [x] Volume: output, input, devices and apps
 - [x] Internet: Wi-Fi and wired
-- [ ] Bluetooth
+- [x] Bluetooth
 - [ ] Timer, clipboard and notifications
 - [ ] Battery, and volume and brightness pop-ups
 

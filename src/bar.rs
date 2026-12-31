@@ -43,6 +43,8 @@ pub struct Bar {
     pub launcher: Button,
     pub taskbar: Taskbar,
     pub network: Option<Button>,
+    /// Missing without an adapter.
+    pub bluetooth: Option<Button>,
     /// Missing without a sound output.
     pub volume: Option<Button>,
     /// Missing where windows cannot be minimized.
@@ -59,6 +61,7 @@ impl Bar {
             Tool::Launcher => Some(self.launcher.area()),
             Tool::More => self.taskbar.more_area(),
             Tool::Network => self.network.as_ref().map(Button::area),
+            Tool::Bluetooth => self.bluetooth.as_ref().map(Button::area),
             Tool::Volume => self.volume.as_ref().map(Button::area),
             Tool::Minimize => self.minimize.as_ref().map(Button::area),
         }
@@ -70,6 +73,7 @@ impl Bar {
             Tool::Launcher,
             Tool::More,
             Tool::Network,
+            Tool::Bluetooth,
             Tool::Volume,
             Tool::Minimize,
         ]
@@ -105,6 +109,7 @@ impl Coral {
             pointer: None,
             launcher,
             network: None,
+            bluetooth: None,
             volume: None,
             // Placed once the width is known.
             minimize: self
@@ -112,6 +117,7 @@ impl Coral {
                 .then(|| Button::tile(0, button_y, icon(Icon::Desktop))),
         });
         self.show_network(self.bars.len() - 1);
+        self.show_bluetooth(self.bars.len() - 1);
         self.show_volume(self.bars.len() - 1);
         self.update_taskbar(self.bars.len() - 1);
     }
@@ -139,9 +145,11 @@ impl Coral {
     fn widgets_x(&mut self, index: usize) -> u32 {
         let mut left = self.clock_x(index);
         let mut gap = CLOCK_GAP;
-        if let Some(network) = &mut self.bars[index].network {
-            left = left.saturating_sub(CLOCK_GAP + network.area().width);
-            network.set_x(left);
+        let bar = &mut self.bars[index];
+        // From the right.
+        for button in [&mut bar.bluetooth, &mut bar.network].into_iter().flatten() {
+            left = left.saturating_sub(gap + button.area().width);
+            button.set_x(left);
             gap = button::SPACING;
         }
         if let Some(volume) = &mut self.bars[index].volume {
@@ -207,7 +215,13 @@ impl Coral {
         let networking = self.popup.as_ref().is_some_and(|p| {
             p.kind == Kind::Network && &p.parent == self.bars[index].layer.wl_surface()
         });
+        let browsing = self.popup.as_ref().is_some_and(|p| {
+            p.kind == Kind::Bluetooth && &p.parent == self.bars[index].layer.wl_surface()
+        });
         let bar = &mut self.bars[index];
+        if let Some(bluetooth) = &mut bar.bluetooth {
+            bluetooth.state.set_active(browsing);
+        }
         if let Some(volume) = &mut bar.volume {
             volume.state.set_active(mixing);
         }
@@ -240,6 +254,9 @@ impl Coral {
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             if let Some(network) = &bar.network {
                 network.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            }
+            if let Some(bluetooth) = &bar.bluetooth {
+                bluetooth.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
             if let Some(volume) = &bar.volume {
                 volume.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
@@ -280,6 +297,7 @@ impl Coral {
             && (bar.launcher.animating(now)
                 || bar.taskbar.animating(now)
                 || bar.network.as_ref().is_some_and(|n| n.animating(now))
+                || bar.bluetooth.as_ref().is_some_and(|b| b.animating(now))
                 || bar.volume.as_ref().is_some_and(|v| v.animating(now))
                 || bar.minimize.as_ref().is_some_and(|m| m.animating(now)))
         {

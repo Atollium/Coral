@@ -78,6 +78,7 @@ pub struct Coral {
     pub time: String,
     pub volume: Option<crate::widgets::volume::Volume>,
     pub network: Option<crate::widgets::network::Widget>,
+    pub bluetooth: Option<crate::widgets::bluetooth::Widget>,
     pub assets: Assets,
     pub bars: Vec<Bar>,
 }

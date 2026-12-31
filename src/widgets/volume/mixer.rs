@@ -19,6 +19,7 @@ use crate::{
         layout::{icon, image, label, Element},
         motion::{self, Tween},
         popup::{fade_and_slide, Key, Popup, GAP, PADDING, SLIDE},
+        sheet::{BODY, INSET, MARGIN, SPLIT, WIDTH},
         slider::{self, Slider},
         state::{Input, Rect},
         theme::{self, Theme},
@@ -26,17 +27,10 @@ use crate::{
     },
 };
 
-pub const WIDTH: u32 = 320;
-/// At the sides of the panel's contents.
-pub const MARGIN: u32 = theme::PANEL_PADDING;
 /// A name above its slider, beside the mute button.
 const ROW: u32 = theme::ROW;
 /// One device in the menu.
 const CHOICE: u32 = theme::CONTROL;
-/// Between the devices and the apps.
-pub const SPLIT: u32 = theme::SPACE_S + 1;
-/// Where names and sliders start.
-pub const BODY: u32 = MARGIN + button::TILE + theme::SPACE_XS;
 pub const TITLE: u32 = theme::CONTROL_S;
 // shortcut: no scrolling, so only this many devices and apps are listed.
 const DEVICES: usize = 6;
@@ -810,9 +804,6 @@ impl Mixer {
         }
     }
 }
-
-/// Space inside a button, left of its text.
-pub const INSET: u32 = theme::ROW_INSET;
 
 /// Cuts a button's text to what fits in it.
 fn fit(button: &mut Button, text: &str, assets: &mut Assets) {

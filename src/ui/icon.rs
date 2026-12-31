@@ -45,6 +45,13 @@ pub enum Icon {
     WifiNone,
     WifiOff,
     Wired,
+    Bluetooth,
+    BluetoothConnected,
+    BluetoothOff,
+    Headphones,
+    Keyboard,
+    Mouse,
+    Phone,
     Lock,
     Back,
     Next,
@@ -118,6 +125,26 @@ impl Icon {
             (Icon::WifiOff, true) => include_str!("../../assets/icons/wifi-slash-fill.svg"),
             (Icon::Wired, false) => include_str!("../../assets/icons/network.svg"),
             (Icon::Wired, true) => include_str!("../../assets/icons/network-fill.svg"),
+            (Icon::Bluetooth, false) => include_str!("../../assets/icons/bluetooth.svg"),
+            (Icon::Bluetooth, true) => include_str!("../../assets/icons/bluetooth-fill.svg"),
+            (Icon::BluetoothConnected, false) => {
+                include_str!("../../assets/icons/bluetooth-connected.svg")
+            }
+            (Icon::BluetoothConnected, true) => {
+                include_str!("../../assets/icons/bluetooth-connected-fill.svg")
+            }
+            (Icon::BluetoothOff, false) => include_str!("../../assets/icons/bluetooth-slash.svg"),
+            (Icon::BluetoothOff, true) => {
+                include_str!("../../assets/icons/bluetooth-slash-fill.svg")
+            }
+            (Icon::Headphones, false) => include_str!("../../assets/icons/headphones.svg"),
+            (Icon::Headphones, true) => include_str!("../../assets/icons/headphones-fill.svg"),
+            (Icon::Keyboard, false) => include_str!("../../assets/icons/keyboard.svg"),
+            (Icon::Keyboard, true) => include_str!("../../assets/icons/keyboard-fill.svg"),
+            (Icon::Mouse, false) => include_str!("../../assets/icons/mouse.svg"),
+            (Icon::Mouse, true) => include_str!("../../assets/icons/mouse-fill.svg"),
+            (Icon::Phone, false) => include_str!("../../assets/icons/device-mobile.svg"),
+            (Icon::Phone, true) => include_str!("../../assets/icons/device-mobile-fill.svg"),
             (Icon::Lock, false) => include_str!("../../assets/icons/lock.svg"),
             (Icon::Lock, true) => include_str!("../../assets/icons/lock-fill.svg"),
             (Icon::Back, false) => include_str!("../../assets/icons/caret-left.svg"),
