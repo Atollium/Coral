@@ -4,18 +4,22 @@ use resvg::tiny_skia::PixmapMut;
 
 use super::{
     button::{self, Button},
-    divider,
+    divider, fill_rounded,
     icon::Icon,
     layout::{label, Element},
+    motion::{self, Tween},
     state::{Input, Rect},
     theme::{self, Theme},
     Assets,
 };
 
+const MARK_WIDTH: u32 = 16;
+
 pub struct Tabs {
     buttons: Vec<Button>,
     dividers: Vec<Rect>,
     top: u32,
+    mark: Option<Tween>,
 }
 
 impl Tabs {
@@ -54,6 +58,7 @@ impl Tabs {
             buttons,
             dividers,
             top: 0,
+            mark: None,
         }
     }
 
@@ -71,7 +76,6 @@ impl Tabs {
                     height: button::HEIGHT,
                 };
                 let mut tab = Button::sized(area, label(name));
-                tab.left = true;
                 tab.state.on_surface = true;
                 tab.state.row = true;
                 tab
@@ -87,9 +91,16 @@ impl Tabs {
             buttons,
             dividers: vec![line],
             top: 0,
+            mark: None,
         };
+        tabs.mark = tabs.mark_at(0).map(Tween::new);
         tabs.select(0);
         tabs
+    }
+
+    fn mark_at(&self, index: usize) -> Option<f32> {
+        let area = self.buttons.get(index)?.area();
+        Some((area.x + area.width.saturating_sub(MARK_WIDTH) / 2) as f32)
     }
 
     pub fn move_to(&mut self, top: u32) {
@@ -110,9 +121,14 @@ impl Tabs {
 
     pub fn select(&mut self, selected: usize) {
         let now = Instant::now();
+        let to = self.mark_at(selected);
+        if let Some((mark, to)) = self.mark.as_mut().zip(to) {
+            mark.go(to, motion::SLOW, now);
+        }
+        let marked = self.mark.is_some();
         for (i, tab) in self.buttons.iter_mut().enumerate() {
             tab.state.set_active(i == selected);
-            tab.cursor.set(i == selected, now);
+            tab.cursor.set(i == selected && !marked, now);
         }
     }
 
@@ -130,7 +146,8 @@ impl Tabs {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.buttons.iter().any(|tab| tab.animating(now))
+        self.mark.is_some_and(|mark| mark.animating(now))
+            || self.buttons.iter().any(|tab| tab.animating(now))
     }
 
     pub fn paint(
@@ -154,6 +171,16 @@ impl Tabs {
         }
         for tab in &self.buttons {
             tab.paint(canvas, theme, assets, scale, now);
+        }
+        if let Some((mark, tab)) = self.mark.zip(self.buttons.first()) {
+            let area = tab.area();
+            let pill = Rect {
+                x: mark.value(now).round() as u32,
+                y: area.y + area.height.saturating_sub(theme::STROKE_MARK),
+                width: MARK_WIDTH,
+                height: theme::STROKE_MARK,
+            };
+            fill_rounded(canvas, pill, theme::RADIUS_MARK, theme.accent_text, scale);
         }
     }
 }
