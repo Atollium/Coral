@@ -103,6 +103,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 ## Also in version 1
 
 - **Battery widget:** hidden on machines without a battery.
+- **Muted microphone:** marked on the volume icon.
 - **Volume and brightness pop-ups:** shown when media keys change them.
 - **Clock:** 24-hour with date by default; 12-hour is a config option.
 

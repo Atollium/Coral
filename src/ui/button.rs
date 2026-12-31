@@ -53,6 +53,10 @@ pub struct Button {
     pub cursor: Fade,
     /// Fades the content to the danger color, as for something muted.
     pub danger: Fade,
+    /// A small danger-colored icon in the bottom right corner, and whether it
+    /// shows.
+    pub badge: Option<Icon>,
+    pub badged: Fade,
     area: Rect,
     pub content: Element,
 }
@@ -82,6 +86,8 @@ impl Button {
             trailing: None,
             cursor: Fade::default(),
             danger: Fade::default(),
+            badge: None,
+            badged: Fade::default(),
             area,
             content,
         }
@@ -151,6 +157,7 @@ impl Button {
         self.state.animating(now)
             || self.cursor.animating(now)
             || self.danger.animating(now)
+            || self.badged.animating(now)
             || self.line.animating(now)
             || self.zoom.animating(now)
     }
@@ -186,6 +193,30 @@ impl Button {
         };
         let y = area.y + area.height.saturating_sub(height) / 2;
         self.content.paint(canvas, assets, &style, x, y);
+
+        let badged = self.badged.level(now);
+        if let Some(name) = self.badge.filter(|_| badged > 0.0) {
+            let side = theme::ICON_XS + theme::SPACE_XXS;
+            let corner = Rect {
+                x: area.x + area.width.saturating_sub(side + theme::SPACE_XXS),
+                y: area.y + area.height.saturating_sub(side + theme::SPACE_XXS),
+                width: side,
+                height: side,
+            };
+            // Cut out of the content, so the two do not run together.
+            let under = faded(background.unwrap_or(theme.bg), badged);
+            fill_rounded(canvas, corner, side / 2, under, scale);
+            let style = Style {
+                color: theme.danger,
+                muted: theme.muted,
+                fill: 1.0,
+                scale,
+                zoom: 1.0,
+                opacity: badged * self.presence,
+            };
+            let (x, y) = (corner.x + 1, corner.y + 1);
+            Element::Badge(name).paint(canvas, assets, &style, x, y);
+        }
 
         if let Some(name) = self.trailing {
             let style = Style {

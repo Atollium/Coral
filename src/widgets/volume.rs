@@ -82,6 +82,11 @@ impl Coral {
     /// Adds, updates or removes each bar's button to match the output.
     pub fn show_volume(&mut self, index: usize) {
         let output = self.volume.as_ref().and_then(|v| v.sound.output);
+        let mic_muted = self
+            .volume
+            .as_ref()
+            .and_then(|v| v.sound.input)
+            .is_some_and(|input| input.muted);
         let slot = &mut self.bars[index].volume;
         match output {
             Some(output) => {
@@ -89,6 +94,8 @@ impl Coral {
                 let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol(output))));
                 button.content = icon(symbol(output));
                 button.danger.set(output.muted, Instant::now());
+                button.badge = Some(Icon::MicrophoneMuted);
+                button.badged.set(mic_muted, Instant::now());
             }
             None => *slot = None,
         }
@@ -102,9 +109,12 @@ impl Coral {
         if volume.sound == sound {
             return;
         }
-        let output_changed = volume.sound.output != sound.output;
+        // The bar also marks a muted microphone.
+        let muted = |sound: &Sound| sound.input.is_some_and(|input| input.muted);
+        let bar_changed =
+            volume.sound.output != sound.output || muted(&volume.sound) != muted(&sound);
         volume.sound = sound;
-        if output_changed {
+        if bar_changed {
             self.show_output(qh);
         }
         self.refresh_volume_popup(qh);
