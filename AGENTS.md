@@ -26,6 +26,20 @@ for the layout. This file is about how the maintainer works.
 - **No comments, ever.** No `//`, `///`, `//!` or `/* */` in Rust, and no `#`
   comments in TOML or Nix. Make names and structure say it instead.
 
+## Style
+
+- Nest at most three levels. Return early on the unhappy case and drop the
+  `else`. Extract loop bodies and large branches into named functions.
+- No single-letter names or abbreviations. `x` and `y` for coordinates and the
+  existing `theme` tokens stay.
+- No type prefixes. Put units in a name when the type does not carry them.
+- No magic numbers. Name them as constants, and name complex conditions.
+- Let types carry meaning: `Option` and enums, not sentinel values.
+- Abstract only when it pays for its coupling. A little repetition is better
+  than a shared base or flag that joins things which may diverge.
+- No `Base`, `Abstract`, `utils` or `helper` names.
+- Bring older code into line as you work on it, in batches that can be built.
+
 ## Interface
 
 - Keep it dense and consistent: little rounding and padding, sizes and spacing

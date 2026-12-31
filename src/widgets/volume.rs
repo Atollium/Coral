@@ -8,11 +8,12 @@ use self::mixer::Change;
 use crate::{
     app::Coral,
     popup::{Kind, Tool},
-    services::volume::{Control, Level, Sound, Target},
+    services::volume::{Control, Level, Sound, Target, FULL_PERCENT},
     ui::{button, button::Button, icon::Icon, layout::icon, theme},
 };
 
 const STEP: u32 = 5;
+const QUIET_LIMIT: u32 = 49;
 
 pub struct Volume {
     control: Control,
@@ -34,7 +35,7 @@ fn symbol(output: Level) -> Icon {
     match output.percent() {
         _ if output.muted => Icon::VolumeMuted,
         0 => Icon::VolumeNone,
-        1..=49 => Icon::VolumeLow,
+        1..=QUIET_LIMIT => Icon::VolumeLow,
         _ => Icon::VolumeHigh,
     }
 }
@@ -52,26 +53,34 @@ fn wording(percent: u32, muted: bool) -> String {
 }
 
 pub fn texts() -> impl Iterator<Item = String> {
-    let levels = (0..=100).map(|percent| wording(percent, false));
+    let levels = (0..=FULL_PERCENT).map(|percent| wording(percent, false));
     levels.chain([wording(0, true)])
 }
 
 fn stepped(percent: u32, steps: i32) -> u32 {
     let change = steps.unsigned_abs() * STEP;
     if steps > 0 {
-        (percent + change).min(percent.max(100))
+        (percent + change).min(percent.max(FULL_PERCENT))
     } else {
         percent.saturating_sub(change)
     }
 }
 
+fn send_volume(control: &Control, target: Target, old: Level, new: Level) {
+    if old.muted && !new.muted {
+        control.set_muted(target, false, new);
+    } else if old.percent() != new.percent() {
+        control.set_volume(target, new);
+    }
+}
+
 impl Coral {
     pub fn show_volume(&mut self, index: usize) {
-        let output = self.volume.as_ref().and_then(|v| v.sound.output);
-        let mic_muted = self
+        let output = self.volume.as_ref().and_then(|volume| volume.sound.output);
+        let microphone_muted = self
             .volume
             .as_ref()
-            .and_then(|v| v.sound.input)
+            .and_then(|volume| volume.sound.input)
             .is_some_and(|input| input.muted);
         let slot = &mut self.bars[index].volume;
         match output {
@@ -81,7 +90,7 @@ impl Coral {
                 button.content = icon(symbol(output));
                 button.danger.set(output.muted, Instant::now());
                 button.badge = Some(Icon::MicrophoneMuted);
-                button.badged.set(mic_muted, Instant::now());
+                button.badged.set(microphone_muted, Instant::now());
             }
             None => *slot = None,
         }
@@ -161,19 +170,15 @@ impl Coral {
             Target::App(stream) => sound
                 .apps
                 .iter_mut()
-                .find(|a| a.stream == stream)
-                .map(|a| &mut a.level),
+                .find(|app| app.stream == stream)
+                .map(|app| &mut app.level),
         };
         let Some(level) = level else {
             return;
         };
         match change {
             Change::Volume(_, new) => {
-                if level.muted && !new.muted {
-                    volume.control.set_muted(target, false, new);
-                } else if level.percent() != new.percent() {
-                    volume.control.set_volume(target, new);
-                }
+                send_volume(&volume.control, target, *level, new);
                 *level = new;
             }
             Change::Mute(_, mute) => {
@@ -186,7 +191,7 @@ impl Coral {
     }
 
     pub fn toggle_mute(&mut self, qh: &QueueHandle<Self>) {
-        if let Some(output) = self.volume.as_ref().and_then(|v| v.sound.output) {
+        if let Some(output) = self.volume.as_ref().and_then(|volume| volume.sound.output) {
             self.apply_volume(qh, Change::Mute(Target::Output, !output.muted));
         }
     }
@@ -203,7 +208,7 @@ impl Coral {
 
     pub fn scroll_volume(&mut self, qh: &QueueHandle<Self>, notches: f64) {
         let steps = self.volume_steps(notches);
-        let Some(old) = self.volume.as_ref().and_then(|v| v.sound.output) else {
+        let Some(old) = self.volume.as_ref().and_then(|volume| volume.sound.output) else {
             return;
         };
         if steps == 0 {

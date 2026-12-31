@@ -27,8 +27,8 @@ impl Tabs {
         let mut buttons = Vec::new();
         let mut dividers = Vec::new();
         let mut top = y;
-        for (i, group) in groups.iter().enumerate() {
-            if i > 0 {
+        for (index, group) in groups.iter().enumerate() {
+            if index > 0 {
                 top += theme::SPACE_XXS;
                 dividers.push(Rect {
                     x,
@@ -68,9 +68,9 @@ impl Tabs {
         let each = (width - 2 * theme::PANEL_PADDING - gaps) / count;
         let buttons = (0..count)
             .zip(names)
-            .map(|(i, name)| {
+            .map(|(index, name)| {
                 let area = Rect {
-                    x: theme::PANEL_PADDING + i * (each + theme::SPACE_XXS),
+                    x: theme::PANEL_PADDING + index * (each + theme::SPACE_XXS),
                     y: theme::PANEL_PADDING,
                     width: each,
                     height: button::HEIGHT,
@@ -113,9 +113,9 @@ impl Tabs {
         self.top = top;
     }
 
-    pub fn focus(&mut self, index: Option<usize>) {
-        for (i, tab) in self.buttons.iter_mut().enumerate() {
-            tab.state.focused = index == Some(i);
+    pub fn focus(&mut self, selected_tab: Option<usize>) {
+        for (index, tab) in self.buttons.iter_mut().enumerate() {
+            tab.state.focused = Some(index) == selected_tab;
         }
     }
 
@@ -126,20 +126,20 @@ impl Tabs {
             mark.go(to, motion::SLOW, now);
         }
         let marked = self.mark.is_some();
-        for (i, tab) in self.buttons.iter_mut().enumerate() {
-            tab.state.set_active(i == selected);
-            tab.cursor.set(i == selected && !marked, now);
+        for (index, tab) in self.buttons.iter_mut().enumerate() {
+            tab.state.set_active(index == selected);
+            tab.cursor.set(index == selected && !marked, now);
         }
     }
 
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
         let mut redraw = false;
         let mut chosen = None;
-        for (i, tab) in self.buttons.iter_mut().enumerate() {
+        for (index, tab) in self.buttons.iter_mut().enumerate() {
             let response = tab.handle(input);
             redraw |= response.redraw;
             if response.clicked {
-                chosen = Some(i);
+                chosen = Some(index);
             }
         }
         (redraw, chosen)

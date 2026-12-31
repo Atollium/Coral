@@ -12,6 +12,7 @@ use smithay_client_toolkit::reexports::calloop::channel;
 
 const RAMP_GAP: Duration = Duration::from_millis(10);
 const RAMP_STEPS: u32 = 6;
+pub const FULL_PERCENT: u32 = 100;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Level {
@@ -21,16 +22,25 @@ pub struct Level {
 
 impl Level {
     pub fn percent(&self) -> u32 {
-        let loudest = self.channels.channels().iter().map(|v| v.as_u32()).max();
+        let loudest = self
+            .channels
+            .channels()
+            .iter()
+            .map(|volume| volume.as_u32())
+            .max();
         let full = u64::from(protocol::Volume::NORM.as_u32());
-        ((u64::from(loudest.unwrap_or(0)) * 100 + full / 2) / full) as u32
+        ((u64::from(loudest.unwrap_or(0)) * u64::from(FULL_PERCENT) + full / 2) / full) as u32
     }
 
     pub fn at(&self, percent: u32) -> Self {
         let full = u64::from(protocol::Volume::NORM.as_u32());
-        let target = u64::from(percent) * full / 100;
+        let target = u64::from(percent) * full / u64::from(FULL_PERCENT);
         let old = self.channels.channels();
-        let loudest = old.iter().map(|v| u64::from(v.as_u32())).max().unwrap_or(0);
+        let loudest = old
+            .iter()
+            .map(|volume| u64::from(volume.as_u32()))
+            .max()
+            .unwrap_or(0);
         let mut channels = protocol::ChannelVolume::empty();
         for volume in old {
             let raw = (u64::from(volume.as_u32()) * target)
@@ -177,9 +187,9 @@ impl Connection {
         let (_, reply) =
             protocol::read_reply_message::<protocol::AuthReply>(&mut this.socket, this.version)?;
         this.version = this.version.min(reply.version);
-        let mut props = protocol::Props::new();
-        props.set(protocol::Prop::ApplicationName, CString::from(c"Coral"));
-        this.send(&Command::SetClientName(props))?;
+        let mut properties = protocol::Props::new();
+        properties.set(protocol::Prop::ApplicationName, CString::from(c"Coral"));
+        this.send(&Command::SetClientName(properties))?;
         protocol::read_reply_message::<protocol::SetClientNameReply>(
             &mut this.socket,
             this.version,
@@ -212,13 +222,43 @@ impl Connection {
         from: protocol::ChannelVolume,
         to: protocol::ChannelVolume,
     ) -> Result<(), Failure> {
-        for (i, step) in ramp(from, to).into_iter().enumerate() {
-            if i > 0 {
+        for (number, step) in ramp(from, to).into_iter().enumerate() {
+            if number > 0 {
                 thread::sleep(RAMP_GAP);
             }
             self.change(Change::Volume(target, step))?;
         }
         Ok(())
+    }
+
+    fn apply(&mut self, change: Change) -> Result<(), Failure> {
+        match change {
+            Change::Mute(target, true, level) => self.mute(target, level),
+            Change::Mute(target, false, level) => self.unmute(target, level),
+            Change::Volume(..) | Change::Default(..) => self.change(change),
+        }
+    }
+
+    fn mute(&mut self, target: Target, level: protocol::ChannelVolume) -> Result<(), Failure> {
+        self.ramp(target, level, silent(level))?;
+        self.change(Change::Mute(target, true, level))?;
+        self.change(Change::Volume(target, level))
+    }
+
+    fn unmute(&mut self, target: Target, level: protocol::ChannelVolume) -> Result<(), Failure> {
+        let silence = silent(level);
+        self.change(Change::Volume(target, silence))?;
+        self.change(Change::Mute(target, false, level))?;
+        self.ramp(target, silence, level)
+    }
+
+    fn wait_for_event(&mut self) -> Result<(), Failure> {
+        loop {
+            protocol::read_command_message(&mut self.socket, self.version)?;
+            if self.socket.buffer().is_empty() {
+                return Ok(());
+            }
+        }
     }
 
     fn request<T: protocol::CommandReply>(
@@ -249,7 +289,7 @@ impl Connection {
             });
             sound.outputs = sinks
                 .into_iter()
-                .map(|s| device(s.name, s.description, &sink.name))
+                .map(|other| device(other.name, other.description, &sink.name))
                 .collect();
         }
         let source: Option<protocol::SourceInfo> =
@@ -260,15 +300,15 @@ impl Connection {
         let sources: Vec<protocol::SourceInfo> = self
             .request(Command::GetSourceInfoList)?
             .unwrap_or_default();
-        if let Some(source) = source.filter(|s| s.monitor_of_sink_index.is_none()) {
+        if let Some(source) = source.filter(|found| found.monitor_of_sink_index.is_none()) {
             sound.input = Some(Level {
                 channels: source.cvolume,
                 muted: source.muted,
             });
             sound.inputs = sources
                 .into_iter()
-                .filter(|s| s.monitor_of_sink_index.is_none())
-                .map(|s| device(s.name, s.description, &source.name))
+                .filter(|other| other.monitor_of_sink_index.is_none())
+                .map(|other| device(other.name, other.description, &source.name))
                 .collect();
         }
         sound.apps = self.apps()?;
@@ -283,38 +323,41 @@ impl Connection {
         )?;
         let mut apps: Vec<App> = streams
             .into_iter()
-            .filter(|s| s.has_volume && s.volume_writable)
-            .filter(|s| s.props.get_bytes(c"node.link-group").is_none())
-            .map(|stream| {
-                let text = |prop| {
-                    let bytes = stream.props.get(prop)?;
-                    let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
-                    Some(String::from_utf8_lossy(bytes).into_owned()).filter(|t| !t.is_empty())
-                };
-                let name = text(protocol::Prop::ApplicationName)
-                    .unwrap_or_else(|| stream.name.to_string_lossy().into_owned());
-                let ids = [
-                    text(protocol::Prop::ApplicationId),
-                    text(protocol::Prop::ApplicationIconName),
-                    text(protocol::Prop::ApplicationProcessBinary),
-                    Some(name.to_lowercase()),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                App {
-                    stream: stream.index,
-                    name,
-                    ids,
-                    level: Level {
-                        channels: stream.cvolume,
-                        muted: stream.muted,
-                    },
-                }
-            })
+            .filter(|stream| stream.has_volume && stream.volume_writable)
+            .filter(|stream| stream.props.get_bytes(c"node.link-group").is_none())
+            .map(app)
             .collect();
         apps.sort_by_key(|app| app.stream);
         Ok(apps)
+    }
+}
+
+fn property(stream: &protocol::SinkInputInfo, key: protocol::Prop) -> Option<String> {
+    let bytes = stream.props.get(key)?;
+    let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
+    Some(String::from_utf8_lossy(bytes).into_owned()).filter(|value| !value.is_empty())
+}
+
+fn app(stream: protocol::SinkInputInfo) -> App {
+    let name = property(&stream, protocol::Prop::ApplicationName)
+        .unwrap_or_else(|| stream.name.to_string_lossy().into_owned());
+    let ids = [
+        property(&stream, protocol::Prop::ApplicationId),
+        property(&stream, protocol::Prop::ApplicationIconName),
+        property(&stream, protocol::Prop::ApplicationProcessBinary),
+        Some(name.to_lowercase()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    App {
+        stream: stream.index,
+        name,
+        ids,
+        level: Level {
+            channels: stream.cvolume,
+            muted: stream.muted,
+        },
     }
 }
 
@@ -339,58 +382,49 @@ fn listen(updates: &channel::Sender<Sound>, changing: &Mutex<()>) -> Result<(), 
         | protocol::SubscriptionMask::SERVER;
     events.send(&Command::Subscribe(mask))?;
     protocol::read_ack_message(&mut events.socket)?;
-    loop {
-        {
-            let _held = changing.lock().unwrap_or_else(PoisonError::into_inner);
-            let sound = queries.sound()?;
-            if updates.send(sound).is_err() {
-                return Ok(());
-            }
-        }
-        loop {
-            protocol::read_command_message(&mut events.socket, events.version)?;
-            if events.socket.buffer().is_empty() {
-                break;
-            }
-        }
+    while report(&mut queries, updates, changing)? {
+        events.wait_for_event()?;
     }
+    Ok(())
+}
+
+fn report(
+    queries: &mut Connection,
+    updates: &channel::Sender<Sound>,
+    changing: &Mutex<()>,
+) -> Result<bool, Failure> {
+    let _held = changing.lock().unwrap_or_else(PoisonError::into_inner);
+    let sound = queries.sound()?;
+    Ok(updates.send(sound).is_ok())
 }
 
 fn write(changes: mpsc::Receiver<Change>, changing: &Mutex<()>) -> Result<(), Failure> {
     let mut server = None;
     while let Ok(first) = changes.recv() {
-        let mut batch = vec![first];
-        for change in changes.try_iter() {
-            match (batch.last_mut(), &change) {
-                (Some(Change::Volume(last, end)), Change::Volume(target, to)) if last == target => {
-                    *end = *to;
-                }
-                _ => batch.push(change),
-            }
-        }
+        let batch = merged(first, changes.try_iter());
         let server = match &mut server {
             Some(server) => server,
             None => server.insert(Connection::open()?),
         };
         let _held = changing.lock().unwrap_or_else(PoisonError::into_inner);
         for change in batch {
-            match change {
-                Change::Mute(target, true, level) => {
-                    server.ramp(target, level, silent(level))?;
-                    server.change(Change::Mute(target, true, level))?;
-                    server.change(Change::Volume(target, level))?;
-                }
-                Change::Mute(target, false, level) => {
-                    let silence = silent(level);
-                    server.change(Change::Volume(target, silence))?;
-                    server.change(Change::Mute(target, false, level))?;
-                    server.ramp(target, silence, level)?;
-                }
-                Change::Volume(..) | Change::Default(..) => server.change(change)?,
-            }
+            server.apply(change)?;
         }
     }
     Ok(())
+}
+
+fn merged(first: Change, rest: impl Iterator<Item = Change>) -> Vec<Change> {
+    let mut batch = vec![first];
+    for change in rest {
+        match (batch.last_mut(), &change) {
+            (Some(Change::Volume(last, end)), Change::Volume(target, to)) if last == target => {
+                *end = *to
+            }
+            _ => batch.push(change),
+        }
+    }
+    batch
 }
 
 fn silent(volume: protocol::ChannelVolume) -> protocol::ChannelVolume {
@@ -409,14 +443,18 @@ fn ramp(
     if old.len() != new.len() {
         return vec![to];
     }
-    let pairs = || old.iter().zip(new).map(|(a, b)| (a.as_u32(), b.as_u32()));
+    let pairs = || {
+        old.iter()
+            .zip(new)
+            .map(|(start, end)| (start.as_u32(), end.as_u32()))
+    };
     let count = if from == to { 1 } else { RAMP_STEPS };
     (1..=count)
-        .map(|i| {
+        .map(|number| {
             let mut step = protocol::ChannelVolume::empty();
-            for (a, b) in pairs() {
-                let (a, b) = (i64::from(a), i64::from(b));
-                let raw = a + (b - a) * i64::from(i) / i64::from(count);
+            for (start, end) in pairs() {
+                let (start, end) = (i64::from(start), i64::from(end));
+                let raw = start + (end - start) * i64::from(number) / i64::from(count);
                 step.push(protocol::Volume::from_u32_clamped(raw as u32));
             }
             step

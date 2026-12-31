@@ -79,20 +79,27 @@ impl Slider {
         let track = self.track();
         let redraw = self.state.handle(track, input).redraw;
         if self.dragging {
-            let start = f64::from(track.x + EDGE);
-            let length = f64::from(track.width.saturating_sub(2 * EDGE).max(1));
-            self.value = ((self.pointer - start) / length).clamp(0.0, 1.0) as f32;
-            let now = Instant::now();
-            if matches!(input, Input::Press) {
-                self.shown.go(self.value, motion::SLOW, now);
-            } else if self.value != self.shown.target() {
-                match self.shown.remaining(now) {
-                    Some(left) => self.shown.go(self.value, left, now),
-                    None => self.shown = Tween::new(self.value),
-                }
-            }
+            self.drag(track, input);
         }
         redraw || before != self.value
+    }
+
+    fn drag(&mut self, track: Rect, input: Input) {
+        let start = f64::from(track.x + EDGE);
+        let length = f64::from(track.width.saturating_sub(2 * EDGE).max(1));
+        self.value = ((self.pointer - start) / length).clamp(0.0, 1.0) as f32;
+        let now = Instant::now();
+        if matches!(input, Input::Press) {
+            self.shown.go(self.value, motion::SLOW, now);
+            return;
+        }
+        if self.value == self.shown.target() {
+            return;
+        }
+        match self.shown.remaining(now) {
+            Some(left) => self.shown.go(self.value, left, now),
+            None => self.shown = Tween::new(self.value),
+        }
     }
 
     pub fn animating(&self, now: Instant) -> bool {
@@ -123,14 +130,14 @@ impl Slider {
         let end = start + track.width.saturating_sub(2 * EDGE) as f32;
         let at = start + (end - start) * self.shown.value(now);
         let mut pill = |from: f32, to: f32, height: f32, color: u32| {
-            let s = scale as f32;
-            let (width, height) = ((to - from) * s, height * s);
-            if width < s {
+            let pixel = scale as f32;
+            let (width, height) = ((to - from) * pixel, height * pixel);
+            if width < pixel {
                 return;
             }
-            let radius = width.min(height).min(theme::RADIUS as f32 * s) / 2.0;
-            let top = middle * s - height / 2.0;
-            if let Some(path) = outline(from * s, top, width, height, radius) {
+            let radius = width.min(height).min(theme::RADIUS as f32 * pixel) / 2.0;
+            let top = middle * pixel - height / 2.0;
+            if let Some(path) = outline(from * pixel, top, width, height, radius) {
                 let same = Transform::identity();
                 canvas.fill_path(&path, &paint(color), FillRule::Winding, same, None);
             }
