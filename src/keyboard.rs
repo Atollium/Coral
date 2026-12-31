@@ -166,7 +166,7 @@ impl Keyboard {
 
 impl Coral {
     fn press(&mut self, qh: &QueueHandle<Self>, code: u32, serial: u32) {
-        if self.overlay.is_some() {
+        if self.overlay.is_some() || self.typing() {
             for edit in self.keyboard.edits(code) {
                 match edit {
                     Edit::Copy | Edit::Cut => {
@@ -205,7 +205,7 @@ impl Coral {
         let timer = self
             .handle
             .insert_source(Timer::from_duration(delay), move |_, _, coral| {
-                if coral.overlay.is_some() {
+                if coral.overlay.is_some() || coral.typing() {
                     coral.edit(&qh, edit);
                     TimeoutAction::ToDuration(interval)
                 } else {

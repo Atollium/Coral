@@ -24,6 +24,7 @@ use crate::{
         windows::{self, Click},
     },
     ui::{motion, popup::Key, state::Input},
+    widgets::network::Page,
 };
 
 /// Time to cross from a button to its popup.
@@ -305,6 +306,13 @@ impl Coral {
                 }
                 return;
             }
+            let networks = self.popup.as_ref().is_some_and(|p| {
+                p.kind == Kind::Network && p.surface.wl_surface() == &event.surface
+            });
+            if networks {
+                self.scroll_networks(qh, vertical.absolute);
+                return;
+            }
             self.scroll(qh, &event.surface, vertical.absolute);
             return;
         }
@@ -353,7 +361,10 @@ impl Coral {
             }
             return;
         }
-        let response = open.content.handle(input);
+        let typed = open.content.field.as_mut();
+        let typed = typed.is_some_and(|field| field.handle(input, &mut self.assets.text));
+        let mut response = open.content.handle(input);
+        response.redraw |= typed;
         let chosen = response.chosen.map(|i| open.actions[i].clone());
         if let Some(action) = chosen {
             self.choose(qh, action, self.control.popup_button, Some(serial));
@@ -380,9 +391,14 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Menu(app), serial);
             }
             (Action::Nothing, _) => {}
+            (Action::Station(ssid), _) => self.choose_station(qh, &ssid, button),
+            (Action::WiredRow, BTN_RIGHT) => self.show_network_page(qh, Page::Wired),
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
             (Action::ToggleWifi, _) => self.toggle_wifi(),
+            (Action::WiredRow, _) => {}
             (Action::Connect(ssid), _) => self.connect_network(ssid),
+            (Action::Submit, _) => self.submit_password(),
+            (Action::Forget(ssid), _) => self.forget_network(qh, ssid),
             (Action::Disconnect, _) => self.disconnect_network(),
             (Action::Show(page), _) => self.show_network_page(qh, page),
             (Action::Focus(window), _) => {
@@ -657,6 +673,10 @@ impl Coral {
                 return;
             }
             if open.grabbed || self.control.keys.is_some() {
+                self.scroll_for_key(qh, key);
+                let Some(open) = &mut self.popup else {
+                    return;
+                };
                 let response = open.content.key(key);
                 let chosen = response.chosen.map(|i| open.actions[i].clone());
                 if response.close {

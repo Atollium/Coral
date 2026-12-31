@@ -25,12 +25,28 @@ const SAE: u32 = 0x400;
 const PORTAL: u32 = 2;
 const LIMITED: u32 = 3;
 const SIGNAL_BAND: u8 = 34;
+const UNAVAILABLE: u32 = 20;
+const ACTIVATED: u32 = 100;
+const FAILED: u32 = 120;
+const NO_SECRETS: u32 = 7;
+const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+const PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Status {
     pub connection: Network,
     pub wifi: Option<Wifi>,
     pub link: Option<Link>,
+    /// The network being connected to.
+    pub joining: Option<Vec<u8>>,
+    /// The last one that could not be, until the list is closed.
+    pub failed: Option<(Vec<u8>, Failure)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Failure {
+    Password,
+    Other,
 }
 
 #[derive(Clone, PartialEq)]
@@ -43,6 +59,10 @@ pub struct Link {
 #[derive(Clone, PartialEq)]
 pub struct Wifi {
     pub enabled: bool,
+    /// Held off by a hardware switch.
+    pub blocked: bool,
+    /// Of the Wi-Fi device, which may not be the primary one.
+    pub link: Option<Link>,
     pub stations: Vec<Station>,
 }
 
@@ -97,9 +117,20 @@ enum Message {
     Changed,
     Lost,
     List(bool),
-    Connect(Vec<u8>),
+    Connect(Vec<u8>, Option<String>),
     Wifi(bool),
     Disconnect,
+    Forget(Vec<u8>),
+    /// A device's new state, and why.
+    Device(OwnedObjectPath, u32, u32),
+}
+
+/// A connection that was asked for and has not finished.
+struct Joining {
+    ssid: Vec<u8>,
+    device: OwnedObjectPath,
+    /// The profile made for it, removed again if it does not work.
+    added: Option<OwnedObjectPath>,
 }
 
 pub struct Control(Sender<Message>);
@@ -109,8 +140,12 @@ impl Control {
         let _ = self.0.send(Message::List(open));
     }
 
-    pub fn connect(&self, ssid: Vec<u8>) {
-        let _ = self.0.send(Message::Connect(ssid));
+    pub fn connect(&self, ssid: Vec<u8>, password: Option<String>) {
+        let _ = self.0.send(Message::Connect(ssid, password));
+    }
+
+    pub fn forget(&self, ssid: Vec<u8>) {
+        let _ = self.0.send(Message::Forget(ssid));
     }
 
     pub fn disconnect(&self) {
@@ -155,13 +190,39 @@ fn watch(sender: Sender<Message>) -> zbus::Result<()> {
             let Ok(message) = message else {
                 break;
             };
-            if message.message_type() == Type::Signal && sender.send(Message::Changed).is_err() {
+            if message.message_type() != Type::Signal {
+                continue;
+            }
+            let change = device_state(&message).unwrap_or(Message::Changed);
+            if sender.send(change).is_err() {
                 return;
             }
         }
         let _ = sender.send(Message::Lost);
     });
     Ok(())
+}
+
+fn device_state(message: &zbus::Message) -> Option<Message> {
+    let header = message.header();
+    if header.interface()?.as_str() != DEVICE || header.member()?.as_str() != "StateChanged" {
+        return None;
+    }
+    let (state, _, reason): (u32, u32, u32) = message.body().deserialize().ok()?;
+    Some(Message::Device(
+        header.path()?.clone().into(),
+        state,
+        reason,
+    ))
+}
+
+/// Gives up on a connection, with any profile made for it.
+fn abandon(connection: &Connection, joining: &mut Option<Joining>) {
+    if let Some(profile) = joining.take().and_then(|joining| joining.added) {
+        if let Err(error) = delete(connection, &profile) {
+            eprintln!("coral: network: {error}");
+        }
+    }
 }
 
 fn serve(
@@ -173,6 +234,8 @@ fn serve(
     let connection = Connection::system()?;
     let mut shown = Status::default();
     let mut listing = false;
+    let mut joining: Option<Joining> = None;
+    let mut failed = None;
     let mut next = Some(Message::Changed);
     while let Some(first) = next {
         for message in iter::once(first).chain(messages.try_iter()) {
@@ -183,12 +246,62 @@ fn serve(
                     listing = open;
                     if open {
                         let _ = scan(&connection);
+                    } else {
+                        failed = None;
                     }
                     Ok(())
                 }
-                Message::Connect(ssid) => connect(&connection, &ssid),
-                Message::Wifi(enabled) => set_wifi(&connection, enabled),
-                Message::Disconnect => disconnect(&connection),
+                Message::Connect(ssid, password) => {
+                    abandon(&connection, &mut joining);
+                    failed = None;
+                    match connect(&connection, &ssid, password.as_deref()) {
+                        Ok(started) => {
+                            joining = Some(started);
+                            Ok(())
+                        }
+                        Err(error) => {
+                            failed = Some((ssid, Failure::Other));
+                            Err(error)
+                        }
+                    }
+                }
+                Message::Wifi(enabled) => {
+                    if !enabled {
+                        abandon(&connection, &mut joining);
+                    }
+                    set_wifi(&connection, enabled)
+                }
+                Message::Disconnect => {
+                    abandon(&connection, &mut joining);
+                    disconnect(&connection)
+                }
+                Message::Forget(ssid) => {
+                    if joining.as_ref().is_some_and(|joining| joining.ssid == ssid) {
+                        joining = None;
+                    }
+                    failed = None;
+                    forget(&connection, &ssid)
+                }
+                Message::Device(device, state, reason) => {
+                    let ours = joining.as_ref().filter(|joining| joining.device == device);
+                    if let Some(ssid) = ours.map(|joining| joining.ssid.clone()) {
+                        match state {
+                            ACTIVATED => joining = None,
+                            UNAVAILABLE => abandon(&connection, &mut joining),
+                            FAILED => {
+                                let why = if reason == NO_SECRETS {
+                                    Failure::Password
+                                } else {
+                                    Failure::Other
+                                };
+                                failed = Some((ssid, why));
+                                abandon(&connection, &mut joining);
+                            }
+                            _ => {}
+                        }
+                    }
+                    Ok(())
+                }
             };
             if let Err(error) = done {
                 eprintln!("coral: network: {error}");
@@ -198,6 +311,8 @@ fn serve(
         if let (false, Some(wifi), Some(old)) = (listing, &mut status.wifi, &shown.wifi) {
             wifi.stations.clone_from(&old.stations);
         }
+        status.joining = joining.as_ref().map(|joining| joining.ssid.clone());
+        status.failed.clone_from(&failed);
         if status != shown {
             shown = status.clone();
             if updates.send(status).is_err() {
@@ -259,10 +374,12 @@ fn current(connection: &Connection, manager: &Properties) -> zbus::Result<Networ
 
 fn read(connection: &Connection, listing: bool) -> zbus::Result<Status> {
     let manager = properties(connection, ROOT, "")?;
-    let enabled = property::<bool>(&manager, "WirelessEnabled").unwrap_or(false)
-        && property::<bool>(&manager, "WirelessHardwareEnabled").unwrap_or(false);
+    let hardware = property::<bool>(&manager, "WirelessHardwareEnabled").unwrap_or(false);
+    let enabled = hardware && property::<bool>(&manager, "WirelessEnabled").unwrap_or(false);
     let wifi = wifi_device(connection, &manager).map(|device| Wifi {
         enabled,
+        blocked: !hardware,
+        link: link(connection, &device),
         stations: if listing && enabled {
             stations(connection, &device).unwrap_or_default()
         } else {
@@ -272,7 +389,8 @@ fn read(connection: &Connection, listing: bool) -> zbus::Result<Status> {
     Ok(Status {
         connection: current(connection, &manager)?,
         wifi,
-        link: link(connection, &manager),
+        link: primary_device(connection, &manager).and_then(|device| link(connection, &device)),
+        ..Status::default()
     })
 }
 
@@ -327,14 +445,17 @@ fn security(flags: u32, wpa: u32, rsn: u32) -> Security {
     }
 }
 
-fn link(connection: &Connection, manager: &Properties) -> Option<Link> {
+fn primary_device(connection: &Connection, manager: &Properties) -> Option<OwnedObjectPath> {
     let primary = object(manager, "PrimaryConnection")?;
     let active = properties(connection, primary.as_str(), ".Connection.Active").ok()?;
-    let device = property::<Vec<OwnedObjectPath>>(&active, "Devices")?
+    property::<Vec<OwnedObjectPath>>(&active, "Devices")?
         .into_iter()
-        .next()?;
+        .next()
+}
+
+fn link(connection: &Connection, device: &OwnedObjectPath) -> Option<Link> {
     let device = properties(connection, device.as_str(), ".Device").ok()?;
-    let config = object(&active, "Ip4Config")
+    let config = object(&device, "Ip4Config")
         .and_then(|path| properties(connection, path.as_str(), ".IP4Config").ok())
         .unwrap_or_default();
     Some(Link {
@@ -404,7 +525,7 @@ fn saved(connection: &Connection) -> zbus::Result<Saved> {
                 .call_method(
                     Some(SERVICE),
                     path.as_str(),
-                    Some("org.freedesktop.NetworkManager.Settings.Connection"),
+                    Some(PROFILE),
                     "GetSettings",
                     &(),
                 )
@@ -434,7 +555,8 @@ fn scan(connection: &Connection) -> zbus::Result<()> {
     Ok(())
 }
 
-fn connect(connection: &Connection, ssid: &[u8]) -> zbus::Result<()> {
+/// A password makes a new profile, and NetworkManager fills in the rest.
+fn connect(connection: &Connection, ssid: &[u8], password: Option<&str>) -> zbus::Result<Joining> {
     let device = device(connection)?;
     let saved = saved(connection)?;
     let point = access_points(connection, &device, &saved)?
@@ -442,9 +564,9 @@ fn connect(connection: &Connection, ssid: &[u8]) -> zbus::Result<()> {
         .filter(|point| point.station.ssid == ssid)
         .max_by_key(|point| point.station.signal)
         .ok_or_else(|| zbus::Error::Failure("the network is out of range".into()))?;
-    let device: &ObjectPath = &device;
+    let from: &ObjectPath = &device;
     let target: &ObjectPath = &point.path;
-    match saved.get(ssid) {
+    let added = match saved.get(ssid).filter(|_| password.is_none()) {
         Some(profile) => {
             let profile: &ObjectPath = profile;
             connection.call_method(
@@ -452,20 +574,55 @@ fn connect(connection: &Connection, ssid: &[u8]) -> zbus::Result<()> {
                 ROOT,
                 Some(SERVICE),
                 "ActivateConnection",
-                &(profile, device, target),
-            )?
+                &(profile, from, target),
+            )?;
+            None
         }
         None => {
-            let settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
-            connection.call_method(
+            let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+            if let Some(password) = password {
+                let key = if point.station.security == Security::Wep {
+                    "wep-key0"
+                } else {
+                    "psk"
+                };
+                let secret = HashMap::from([(key, Value::from(password))]);
+                settings.insert("802-11-wireless-security", secret);
+            }
+            let reply = connection.call_method(
                 Some(SERVICE),
                 ROOT,
                 Some(SERVICE),
                 "AddAndActivateConnection",
-                &(settings, device, target),
-            )?
+                &(settings, from, target),
+            )?;
+            let (profile, _): (OwnedObjectPath, OwnedObjectPath) = reply.body().deserialize()?;
+            Some(profile)
         }
     };
+    Ok(Joining {
+        ssid: ssid.to_vec(),
+        device,
+        added,
+    })
+}
+
+fn delete(connection: &Connection, profile: &OwnedObjectPath) -> zbus::Result<()> {
+    connection.call_method(
+        Some(SERVICE),
+        profile.as_str(),
+        Some(PROFILE),
+        "Delete",
+        &(),
+    )?;
+    Ok(())
+}
+
+/// Removes every profile of a network.
+fn forget(connection: &Connection, ssid: &[u8]) -> zbus::Result<()> {
+    while let Some(profile) = saved(connection)?.remove(ssid) {
+        delete(connection, &profile)?;
+    }
     Ok(())
 }
 

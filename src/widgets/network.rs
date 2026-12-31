@@ -1,37 +1,40 @@
-use std::{
-    mem,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use smithay_client_toolkit::{
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
         client::QueueHandle,
     },
+    seat::pointer::{BTN_LEFT, BTN_RIGHT},
     shell::wlr_layer::Anchor,
 };
 
 use crate::{
     app::Coral,
     popup::{Action, Kind, Tool},
-    services::network::{self, Control, Internet, Network, Security, Station, Status},
+    services::network::{self, Control, Failure, Internet, Network, Security, Station, Status},
     ui::{
         button,
-        button::{Button, Mark},
+        button::Button,
         icon::Icon,
         layout::{icon, label, Element},
-        popup::{Popup, PADDING},
-        state::{Fade, Rect},
+        popup::{Key, Popup, GAP, PADDING},
+        state::{Fade, Input, Rect},
+        text_input::{Edit, TextInput},
         theme,
     },
-    widgets::volume::mixer::{AIR, BODY, INSET, MARGIN, ROW, SPLIT, TITLE, WIDTH},
+    widgets::volume::mixer::{BODY, INSET, MARGIN, ROW, SPLIT, TITLE, WIDTH},
 };
 
 const STRONG_SIGNAL: u8 = 67;
 const FAIR_SIGNAL: u8 = 34;
+/// Networks in view. The rest are reached by scrolling.
 const LISTED: usize = 5;
+/// Scrolled distance that moves the list by one.
+const NOTCH: f64 = 15.0;
 const INNER: u32 = WIDTH - 2 * MARGIN;
-const HEIGHT: u32 = 2 * PADDING + theme::CONTROL + SPLIT + ROW * (LISTED as u32 + 1);
+/// The surface keeps this size: the switch, a wired row and the networks.
+const HEIGHT: u32 = 2 * PADDING + theme::CONTROL + SPLIT + (ROW + GAP) * (LISTED as u32 + 1);
 const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - TITLE - theme::SPACE_S;
 const DETAIL: u32 = INNER - 2 * INSET;
 const SAMPLE: Duration = Duration::from_secs(1);
@@ -43,6 +46,9 @@ pub enum Page {
     Networks,
     Wired,
     Station(Vec<u8>),
+    /// Asks before forgetting it.
+    Forget(Vec<u8>),
+    Password(Vec<u8>, Security),
 }
 
 pub struct Widget {
@@ -52,6 +58,9 @@ pub struct Widget {
     sample: Option<(Instant, u64, u64)>,
     rates: Option<(u64, u64)>,
     watching: bool,
+    /// The first network in view.
+    scroll: usize,
+    scrolled: f64,
 }
 
 impl Widget {
@@ -63,7 +72,43 @@ impl Widget {
             sample: None,
             rates: None,
             watching: false,
+            scroll: 0,
+            scrolled: 0.0,
         }
+    }
+
+    fn stations(&self) -> &[Station] {
+        let wifi = self.status.wifi.as_ref();
+        wifi.map_or(&[], |wifi| &wifi.stations)
+    }
+
+    fn station(&self, ssid: &[u8]) -> Option<&Station> {
+        self.stations().iter().find(|station| station.ssid == ssid)
+    }
+
+    /// The furthest the list scrolls.
+    fn furthest(&self) -> usize {
+        self.stations().len().saturating_sub(LISTED)
+    }
+
+    /// Leaves a page whose subject is gone.
+    fn settle(&mut self) {
+        let wired = matches!(
+            self.status.connection,
+            Network::Connected { signal: None, .. }
+        );
+        let keep = match &self.page {
+            Page::Networks => true,
+            Page::Wired => wired,
+            Page::Station(ssid) => self.station(ssid).is_some(),
+            Page::Forget(ssid) => self.station(ssid).is_some_and(|station| station.saved),
+            // A scan can miss it for a moment, and what is typed stays.
+            Page::Password(..) => self.status.wifi.as_ref().is_some_and(|wifi| wifi.enabled),
+        };
+        if !keep {
+            self.page = Page::Networks;
+        }
+        self.scroll = self.scroll.min(self.furthest());
     }
 
     fn measure(&mut self) {
@@ -110,9 +155,44 @@ fn joinable(station: &Station) -> bool {
     station.saved || station.security == Security::Open
 }
 
-fn summary(station: &Station) -> Option<&'static str> {
-    if station.current {
-        Some("Connected")
+fn reach(internet: Internet) -> &'static str {
+    match internet {
+        Internet::Reachable => "Connected",
+        Internet::SignInNeeded => "Sign-in needed",
+        Internet::Unreachable => "No internet",
+    }
+}
+
+fn failure(status: &Status, ssid: &[u8]) -> Option<&'static str> {
+    let (_, why) = status
+        .failed
+        .as_ref()
+        .filter(|(failed, _)| failed == ssid)?;
+    Some(match why {
+        Failure::Password => "Wrong password",
+        Failure::Other => "Could not connect",
+    })
+}
+
+fn joining(status: &Status, ssid: &[u8]) -> bool {
+    status.joining.as_deref() == Some(ssid)
+}
+
+fn summary(station: &Station, status: &Status) -> Option<&'static str> {
+    if joining(status, &station.ssid) {
+        Some("Connecting…")
+    } else if let Some(failed) = failure(status, &station.ssid) {
+        Some(failed)
+    } else if station.current {
+        // The internet check is about the primary connection.
+        Some(match status.connection {
+            Network::Connected {
+                signal: Some(_),
+                internet,
+                ..
+            } => reach(internet),
+            _ => "Connected",
+        })
     } else if station.saved {
         Some("Saved")
     } else if joinable(station) {
@@ -122,10 +202,34 @@ fn summary(station: &Station) -> Option<&'static str> {
     }
 }
 
+/// Enterprise networks can only be used once saved elsewhere.
+fn usable(station: &Station) -> bool {
+    station.current || station.saved || station.security != Security::Enterprise
+}
+
+/// The shortest password worth sending.
+fn shortest(security: Security) -> usize {
+    match security {
+        Security::Wpa | Security::Wpa2 => 8,
+        _ => 1,
+    }
+}
+
+/// The connected network, marked like the chosen device in the mixer.
+fn current(row: &mut Button) {
+    row.state.row = true;
+    row.state.set_active(true);
+    row.cursor = Fade::at(true);
+}
+
 struct Sheet {
     items: Vec<Button>,
     actions: Vec<Action>,
     bottom: u32,
+    divider: Option<u32>,
+    field: Option<(TextInput, u32)>,
+    /// Space is due before the next control.
+    spaced: bool,
 }
 
 impl Sheet {
@@ -134,10 +238,23 @@ impl Sheet {
             items: Vec::new(),
             actions: Vec::new(),
             bottom: PADDING,
+            divider: None,
+            field: None,
+            spaced: false,
         }
     }
 
+    fn divide(&mut self) {
+        self.divider = Some(self.bottom + SPLIT / 2);
+        self.bottom += SPLIT;
+        self.spaced = false;
+    }
+
     fn push(&mut self, content: Element, height: u32, action: Action) -> &mut Button {
+        if self.spaced {
+            self.bottom += GAP;
+        }
+        self.spaced = true;
         let area = Rect {
             x: MARGIN,
             y: self.bottom,
@@ -174,13 +291,15 @@ impl Sheet {
             return;
         };
         let area = Rect {
-            x: WIDTH - MARGIN - TITLE,
-            y: row.y + AIR + theme::SPACE_XXS,
+            // As far in from the row's end as the switch and the lock.
+            x: WIDTH - MARGIN - theme::SPACE_S - TITLE,
+            y: row.y + (row.height - TITLE) / 2,
             width: TITLE,
             height: TITLE,
         };
         let mut dots = Button::sized(area, Element::SmallIcon(Icon::More));
         dots.state.subtle = true;
+        dots.state.raised = true;
         self.items.push(dots);
         self.actions.push(Action::Show(page));
     }
@@ -256,6 +375,13 @@ impl Coral {
         let renamed = text(&widget.status.connection) != text(&status.connection);
         let marked = widget.status.connection != status.connection;
         widget.status = status;
+        // The password worked.
+        if let Page::Password(ssid, _) = &widget.page {
+            let settled = widget.status.joining.is_none() && widget.status.failed.is_none();
+            if settled && widget.station(ssid).is_some_and(|station| station.current) {
+                widget.page = Page::Networks;
+            }
+        }
         if marked {
             for index in 0..self.bars.len() {
                 self.show_network(index);
@@ -301,44 +427,64 @@ impl Coral {
         let Some(open) = &mut self.popup else {
             return;
         };
-        let old = open.content.items.iter_mut().zip(&open.actions);
-        for ((item, action), (old, old_action)) in content.items.iter_mut().zip(&actions).zip(old) {
-            if action != old_action {
+        let focused = open.content.focus().map(|i| open.actions[i].clone());
+        // Rows move, so they are matched by what they do.
+        for (item, action) in content.items.iter_mut().zip(&actions) {
+            let Some(at) = open.actions.iter().position(|old| old == action) else {
+                continue;
+            };
+            if *action == Action::Nothing {
                 continue;
             }
-            let disabled = item.state.disabled;
-            item.state = mem::take(&mut old.state);
-            item.state.disabled = disabled;
+            let old = &mut open.content.items[at];
+            item.state.carry(&old.state);
             if let (Some(switch), Some(mut kept)) = (item.switch, old.switch) {
                 kept.set(switch == Fade::at(true), Instant::now());
                 item.switch = Some(kept);
             }
         }
-        content.keep_focus(&open.content);
+        // What is typed stays.
+        if let (Some(new), Some(mut old)) = (&mut content.field, open.content.field.take()) {
+            old.set_y(new.area().y);
+            *new = old;
+        }
+        if let Some(focused) = focused {
+            let same = actions.iter().position(|action| *action == focused);
+            // A new page starts at its top, or in its field.
+            content.set_focus(same.or(content.field.is_none().then_some(0)));
+        }
+        if let Some((x, y)) = open.content.pointer {
+            content.handle(Input::At(x, y));
+        }
         open.content = content;
         open.actions = actions;
         self.draw_popup(qh);
     }
 
     pub fn network_panel(&mut self) -> Option<(Popup, Vec<Action>)> {
-        let widget = self.network.as_ref()?;
+        let typed = self.password().map_or(0, str::len);
+        let widget = self.network.as_mut()?;
+        widget.settle();
         let (status, page) = (widget.status.clone(), widget.page.clone());
+        let scroll = widget.scroll;
         if status.connection == Network::Unavailable {
             return None;
         }
         let station = match &page {
-            Page::Station(ssid) => status
-                .wifi
-                .iter()
-                .flat_map(|wifi| &wifi.stations)
-                .find(|station| &station.ssid == ssid),
-            _ => None,
+            Page::Station(ssid) | Page::Forget(ssid) | Page::Password(ssid, _) => {
+                widget.station(ssid).cloned()
+            }
+            Page::Networks | Page::Wired => None,
         };
         let mut sheet = Sheet::new();
-        match (&page, station) {
-            (Page::Wired, _) => self.details(&mut sheet, &status, None),
-            (_, Some(station)) => self.details(&mut sheet, &status, Some(station)),
-            _ => self.networks(&mut sheet, &status),
+        match &page {
+            Page::Networks => self.networks(&mut sheet, &status, scroll),
+            Page::Wired => self.details(&mut sheet, &status, None),
+            Page::Station(_) => self.details(&mut sheet, &status, station.as_ref()),
+            Page::Forget(ssid) => self.confirm_forget(&mut sheet, ssid),
+            Page::Password(ssid, security) => {
+                self.password_page(&mut sheet, &status, ssid, typed >= shortest(*security));
+            }
         }
         let used = sheet.bottom + PADDING;
         let top = if self.edge == Anchor::TOP {
@@ -350,6 +496,11 @@ impl Coral {
             item.set_y(item.area().y + top);
         }
         let mut content = Popup::placed(sheet.items, (WIDTH, HEIGHT));
+        content.divider = sheet.divider.map(|y| y + top);
+        content.field = sheet.field.map(|(mut field, y)| {
+            field.set_y(y + top);
+            field
+        });
         content.visible = Some(Rect {
             x: 0,
             y: top,
@@ -359,21 +510,28 @@ impl Coral {
         Some((content, sheet.actions))
     }
 
-    fn networks(&mut self, sheet: &mut Sheet, status: &Status) {
+    fn networks(&mut self, sheet: &mut Sheet, status: &Status, scroll: usize) {
         if let Some(wifi) = &status.wifi {
             let row = sheet.push(label("Wi-Fi"), theme::CONTROL, Action::ToggleWifi);
             row.switch = Some(Fade::at(wifi.enabled));
-            sheet.bottom += SPLIT;
+            row.state.disabled = wifi.blocked;
         }
-        if let Network::Connected {
-            name, signal: None, ..
-        } = &status.connection
-        {
+        let wired = match &status.connection {
+            Network::Connected {
+                name,
+                signal: None,
+                internet,
+            } => Some((name, *internet)),
+            _ => None,
+        };
+        let below = |wifi: &network::Wifi| wired.is_some() || wifi.enabled || wifi.blocked;
+        if status.wifi.as_ref().is_some_and(below) {
+            sheet.divide();
+        }
+        if let Some((name, internet)) = wired {
             let name = self.assets.text.truncate(name, NAME);
-            let action = Action::Show(Page::Wired);
-            let row = sheet.entry(Icon::Wired, name, Some("Connected"), action);
-            row.state.set_active(true);
-            row.set_mark(Mark::Focused, Instant::now());
+            let row = sheet.entry(Icon::Wired, name, Some(reach(internet)), Action::WiredRow);
+            current(row);
             sheet.more(Page::Wired);
         }
         let Some(wifi) = &status.wifi else {
@@ -382,39 +540,42 @@ impl Coral {
             }
             return;
         };
+        if wifi.blocked {
+            self.notice(sheet, "Turned off by a hardware switch", theme::CONTROL);
+        }
         if !wifi.enabled {
             return;
         }
-        for station in wifi.stations.iter().take(LISTED) {
-            self.station(sheet, station);
+        for station in wifi.stations.iter().skip(scroll).take(LISTED) {
+            self.station(sheet, status, station);
         }
         if wifi.stations.is_empty() {
             self.notice(sheet, "Searching…", theme::CONTROL);
         }
     }
 
-    fn station(&mut self, sheet: &mut Sheet, station: &Station) {
+    fn station(&mut self, sheet: &mut Sheet, status: &Status, station: &Station) {
         let name = String::from_utf8_lossy(&station.ssid);
         let name = self.assets.text.truncate(&name, NAME);
-        let page = Page::Station(station.ssid.clone());
-        let action = if station.current {
-            Action::Show(page.clone())
-        } else if joinable(station) {
-            Action::Connect(station.ssid.clone())
-        } else {
-            Action::Nothing
-        };
-        let row = sheet.entry(strength(station.signal), name, summary(station), action);
+        let action = Action::Station(station.ssid.clone());
+        let detail = summary(station, status);
+        let row = sheet.entry(strength(station.signal), name, detail, action);
         if station.current {
-            row.state.set_active(true);
-            row.set_mark(Mark::Focused, Instant::now());
+            current(row);
         }
         if !joinable(station) && !station.current {
             row.trailing = Some(Icon::Lock);
-            row.state.disabled = true;
+            row.state.disabled = !usable(station);
         } else if station.current || station.saved {
-            sheet.more(page);
+            sheet.more(Page::Station(station.ssid.clone()));
         }
+    }
+
+    /// The top row of a page, which goes back.
+    fn heading(&mut self, sheet: &mut Sheet, name: &str, to: Page) {
+        let name = self.assets.text.truncate(name, NAME);
+        let title = Element::Row(vec![Element::SmallIcon(Icon::Back), label(&name)]);
+        sheet.push(title, theme::CONTROL, Action::Show(to));
     }
 
     fn details(&mut self, sheet: &mut Sheet, status: &Status, station: Option<&Station>) {
@@ -422,17 +583,21 @@ impl Coral {
             Some(station) => String::from_utf8_lossy(&station.ssid).into_owned(),
             None => text(&status.connection),
         };
-        let name = self.assets.text.truncate(&name, NAME);
-        let title = Element::Row(vec![Element::SmallIcon(Icon::Back), label(&name)]);
-        sheet.push(title, theme::CONTROL, Action::Show(Page::Networks));
+        self.heading(sheet, &name, Page::Networks);
 
         let mut facts = Vec::new();
         if let Some(station) = station {
             facts.push(("Signal", format!("{}%", station.signal)));
             facts.push(("Security", security(station.security).into()));
         }
-        let current = station.is_none_or(|station| station.current);
-        if let Some(link) = status.link.as_ref().filter(|_| current) {
+        let link = match station {
+            Some(station) if station.current => {
+                status.wifi.as_ref().and_then(|wifi| wifi.link.as_ref())
+            }
+            Some(_) => None,
+            None => status.link.as_ref(),
+        };
+        if let Some(link) = link {
             if let Some(address) = &link.address {
                 facts.push(("IP address", address.clone()));
             }
@@ -441,32 +606,71 @@ impl Coral {
             }
         }
         for (key, value) in facts {
-            let fact = self
-                .assets
-                .text
-                .truncate(&format!("{key}: {value}"), DETAIL);
-            self.notice(sheet, &fact, theme::CONTROL_S);
+            self.notice(sheet, &format!("{key}: {value}"), theme::CONTROL_S);
         }
 
         let Some(station) = station else {
             return;
         };
+        if let Some(failed) = failure(status, &station.ssid) {
+            self.notice(sheet, failed, theme::CONTROL_S);
+        }
         if station.current {
             sheet.push(label("Disconnect"), theme::CONTROL, Action::Disconnect);
         } else if joinable(station) {
+            let busy = joining(status, &station.ssid);
+            let text = if busy { "Connecting…" } else { "Connect" };
             let action = Action::Connect(station.ssid.clone());
-            sheet.push(label("Connect"), theme::CONTROL, action);
+            sheet
+                .push(label(text), theme::CONTROL, action)
+                .state
+                .disabled = busy;
+        }
+        if station.saved {
+            let action = Action::Show(Page::Forget(station.ssid.clone()));
+            sheet.push(label("Forget"), theme::CONTROL, action);
         }
     }
 
+    fn confirm_forget(&mut self, sheet: &mut Sheet, ssid: &[u8]) {
+        let name = String::from_utf8_lossy(ssid);
+        self.heading(sheet, &name, Page::Station(ssid.to_vec()));
+        let warning = "Its saved settings will be removed.";
+        self.notice(sheet, warning, theme::CONTROL);
+        let action = Action::Forget(ssid.to_vec());
+        sheet.push(label("Forget network"), theme::CONTROL, action);
+    }
+
+    fn password_page(&mut self, sheet: &mut Sheet, status: &Status, ssid: &[u8], enough: bool) {
+        let name = String::from_utf8_lossy(ssid);
+        self.heading(sheet, &name, Page::Networks);
+        sheet.bottom += GAP;
+        let mut field = TextInput::new(MARGIN, 0, INNER, "Password", Some(Icon::Lock));
+        field.masked = true;
+        sheet.field = Some((field, sheet.bottom));
+        sheet.bottom += theme::CONTROL_L;
+        if let Some(failed) = failure(status, ssid) {
+            self.notice(sheet, failed, theme::CONTROL_S);
+        }
+        let busy = joining(status, ssid);
+        let text = if busy { "Connecting…" } else { "Connect" };
+        let button = sheet.push(label(text), theme::CONTROL, Action::Submit);
+        button.state.disabled = busy || !enough;
+    }
+
+    /// A line that only informs.
     fn notice(&mut self, sheet: &mut Sheet, message: &str, height: u32) {
         let message = self.assets.text.truncate(message, DETAIL);
+        sheet.spaced = false;
         let row = sheet.push(label(&message), height, Action::Nothing);
         row.state.disabled = true;
     }
 
     pub fn show_network_page(&mut self, qh: &QueueHandle<Self>, page: Page) {
         if let Some(widget) = &mut self.network {
+            if matches!(page, Page::Password(..)) {
+                self.keyboard.reset_compose();
+            }
             widget.page = page;
         }
         self.refresh_network_panel(qh);
@@ -477,14 +681,157 @@ impl Coral {
             .popup
             .as_ref()
             .is_some_and(|open| open.kind == Kind::Network);
-        let deeper = self
-            .network
-            .as_ref()
-            .is_some_and(|widget| widget.page != Page::Networks);
-        if open && deeper {
-            self.show_network_page(qh, Page::Networks);
+        let back = self.network.as_ref().and_then(|widget| match &widget.page {
+            Page::Networks => None,
+            Page::Forget(ssid) => Some(Page::Station(ssid.clone())),
+            _ => Some(Page::Networks),
+        });
+        let Some(page) = back.filter(|_| open) else {
+            return false;
+        };
+        self.show_network_page(qh, page);
+        true
+    }
+
+    /// A left click on a network connects or asks for its password. A right
+    /// click shows its details.
+    pub fn choose_station(&mut self, qh: &QueueHandle<Self>, ssid: &[u8], button: u32) {
+        let Some(widget) = &self.network else {
+            return;
+        };
+        let Some(station) = widget.station(ssid) else {
+            return;
+        };
+        let known = station.current || station.saved;
+        let page = match button {
+            BTN_RIGHT if known => Page::Station(ssid.to_vec()),
+            BTN_LEFT if station.current || joining(&widget.status, ssid) => return,
+            BTN_LEFT if joinable(station) => {
+                widget.control.connect(ssid.to_vec(), None);
+                return;
+            }
+            BTN_LEFT if station.security != Security::Enterprise => {
+                Page::Password(ssid.to_vec(), station.security)
+            }
+            _ => return,
+        };
+        self.show_network_page(qh, page);
+    }
+
+    fn password(&self) -> Option<&str> {
+        let open = self.popup.as_ref()?;
+        let field = open.content.field.as_ref()?;
+        (open.kind == Kind::Network).then(|| field.value())
+    }
+
+    /// Whether keys go to the password field.
+    pub fn typing(&self) -> bool {
+        self.password().is_some()
+    }
+
+    pub fn submit_password(&mut self) {
+        let (Some(widget), Some(password)) = (&self.network, self.password()) else {
+            return;
+        };
+        let Page::Password(ssid, security) = &widget.page else {
+            return;
+        };
+        if password.len() >= shortest(*security) && !joining(&widget.status, ssid) {
+            widget.control.connect(ssid.clone(), Some(password.into()));
         }
-        open && deeper
+    }
+
+    pub fn network_edit(&mut self, qh: &QueueHandle<Self>, edit: Edit) {
+        if !self.typing() {
+            return;
+        }
+        let key = match edit {
+            Edit::NextTab | Edit::Down => Key::Next,
+            Edit::PreviousTab | Edit::Up => Key::Previous,
+            Edit::Cancel => Key::Close,
+            Edit::Submit => Key::Activate,
+            // A password is not put on the clipboard.
+            Edit::Copy | Edit::Cut => return,
+            _ => {
+                self.change_password(qh, |field| field.edit(edit));
+                return;
+            }
+        };
+        let focused = self.popup.as_ref().and_then(|open| open.content.focus());
+        if key == Key::Activate && focused.is_none() {
+            self.submit_password();
+        } else {
+            // No popup opens from here, so the serial is not used.
+            self.key(qh, key, 0);
+        }
+    }
+
+    pub fn network_compose(&mut self, qh: &QueueHandle<Self>, commit: &str) {
+        if self.typing() {
+            self.change_password(qh, |field| field.compose(commit, String::new()));
+        }
+    }
+
+    fn change_password(&mut self, qh: &QueueHandle<Self>, change: impl FnOnce(&mut TextInput)) {
+        let Some(open) = &mut self.popup else {
+            return;
+        };
+        if let Some(field) = &mut open.content.field {
+            change(field);
+            open.content.set_focus(None);
+        }
+        self.refresh_network_panel(qh);
+    }
+
+    pub fn scroll_networks(&mut self, qh: &QueueHandle<Self>, amount: f64) {
+        let Some(widget) = &mut self.network else {
+            return;
+        };
+        if widget.page != Page::Networks {
+            return;
+        }
+        widget.scrolled += amount;
+        let steps = (widget.scrolled / NOTCH).trunc();
+        widget.scrolled -= steps * NOTCH;
+        let furthest = widget.furthest() as isize;
+        let scroll = (widget.scroll as isize + steps as isize).clamp(0, furthest) as usize;
+        if scroll != widget.scroll {
+            widget.scroll = scroll;
+            self.refresh_network_panel(qh);
+        }
+    }
+
+    /// Scrolls before the keyboard would step out of view.
+    pub fn scroll_for_key(&mut self, qh: &QueueHandle<Self>, key: Key) {
+        let (Some(open), Some(widget)) = (&self.popup, &mut self.network) else {
+            return;
+        };
+        if open.kind != Kind::Network || widget.page != Page::Networks {
+            return;
+        }
+        let Some(focus) = open.content.focus() else {
+            return;
+        };
+        let items = &open.content.items;
+        let first = items.iter().zip(&open.actions).position(|(item, action)| {
+            matches!(action, Action::Station(_)) && !item.state.disabled
+        });
+        let last = items.iter().rposition(|item| !item.state.disabled);
+        let (from, stations) = (widget.scroll, widget.stations());
+        // The nearest position that brings a usable network into view.
+        let scroll = match key {
+            Key::Next | Key::Right if Some(focus) == last => {
+                (from + 1..=widget.furthest()).find(|&at| usable(&stations[at + LISTED - 1]))
+            }
+            Key::Previous | Key::Left if Some(focus) == first => {
+                (0..from).rev().find(|&at| usable(&stations[at]))
+            }
+            _ => None,
+        };
+        if let Some(scroll) = scroll {
+            widget.scroll = scroll;
+            self.refresh_network_panel(qh);
+        }
     }
 
     pub fn network_tip(&self) -> Option<(String, String)> {
@@ -553,14 +900,23 @@ impl Coral {
     pub fn list_networks(&mut self, open: bool) {
         if let Some(widget) = &mut self.network {
             widget.page = Page::Networks;
+            widget.scroll = 0;
+            widget.scrolled = 0.0;
             widget.control.list(open);
         }
     }
 
     pub fn connect_network(&self, ssid: Vec<u8>) {
         if let Some(widget) = &self.network {
-            widget.control.connect(ssid);
+            widget.control.connect(ssid, None);
         }
+    }
+
+    pub fn forget_network(&mut self, qh: &QueueHandle<Self>, ssid: Vec<u8>) {
+        if let Some(widget) = &self.network {
+            widget.control.forget(ssid);
+        }
+        self.show_network_page(qh, Page::Networks);
     }
 
     pub fn disconnect_network(&self) {
@@ -573,7 +929,7 @@ impl Coral {
         let Some(widget) = &self.network else {
             return;
         };
-        if let Some(wifi) = &widget.status.wifi {
+        if let Some(wifi) = widget.status.wifi.as_ref().filter(|wifi| !wifi.blocked) {
             widget.control.set_wifi(!wifi.enabled);
         }
     }

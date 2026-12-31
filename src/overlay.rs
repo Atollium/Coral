@@ -364,6 +364,8 @@ impl Coral {
         if let Some(overlay) = &mut self.overlay {
             let outcome = overlay.launcher.edit(edit, &self.order, &mut self.assets);
             self.act(qh, outcome);
+        } else {
+            self.network_edit(qh, edit);
         }
     }
 
@@ -371,6 +373,8 @@ impl Coral {
         if let Some(overlay) = &mut self.overlay {
             overlay.launcher.compose(commit, preedit);
             self.act(qh, Outcome::Redraw);
+        } else {
+            self.network_compose(qh, commit);
         }
     }
 

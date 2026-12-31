@@ -69,8 +69,14 @@ impl Tool {
 pub enum Action {
     Nothing,
     ToggleWifi,
+    /// A network's row. What a click does depends on its state.
+    Station(Vec<u8>),
+    WiredRow,
     Connect(Vec<u8>),
+    /// Sends the typed password.
+    Submit,
     Disconnect,
+    Forget(Vec<u8>),
     Show(crate::widgets::network::Page),
     Launch(String),
     /// Pins the app, or unpins it.

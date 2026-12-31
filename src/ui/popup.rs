@@ -7,10 +7,11 @@ use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 use super::{
     border,
     button::{self, Button},
-    fill_rounded,
+    divider, fill_rounded,
     layout::{label, Element},
     motion::{self, Tween},
     state::{Input, Rect},
+    text_input::TextInput,
     theme::{self, Theme},
     Assets,
 };
@@ -50,6 +51,11 @@ pub struct Popup {
     /// The width of a panel that follows its text, centered in `size`.
     panel: Option<Tween>,
     pub visible: Option<Rect>,
+    /// A text field among the buttons.
+    pub field: Option<TextInput>,
+    /// The top of a dividing line.
+    pub divider: Option<u32>,
+    pub pointer: Option<(f64, f64)>,
 }
 
 impl Popup {
@@ -81,6 +87,9 @@ impl Popup {
             focus: None,
             panel: None,
             visible: None,
+            field: None,
+            divider: None,
+            pointer: None,
         }
     }
 
@@ -105,6 +114,11 @@ impl Popup {
 
     pub fn handle(&mut self, input: Input) -> Response {
         let mut response = Response::default();
+        match input {
+            Input::At(x, y) => self.pointer = Some((x, y)),
+            Input::Gone => self.pointer = None,
+            Input::Press | Input::Release => {}
+        }
         // Using the pointer hides the keyboard ring.
         if matches!(input, Input::Press) {
             response.redraw |= self.focus.is_some();
@@ -133,27 +147,27 @@ impl Popup {
             Key::Activate | Key::Menu => response.chosen = self.focus,
             _ if count > 0 => {
                 let back = matches!(key, Key::Previous | Key::Left);
-                let next = match (back, self.focus) {
-                    (false, Some(i)) => (i + 1) % count,
-                    (false, None) => 0,
-                    (true, Some(i)) => (i + count - 1) % count,
-                    (true, None) => count - 1,
-                };
-                self.set_focus(Some(next));
-                response.redraw = true;
+                let from = self.focus.unwrap_or(if back { 0 } else { count - 1 });
+                let step = if back { count - 1 } else { 1 };
+                // Disabled items are passed over.
+                let next = (1..=count)
+                    .map(|n| (from + n * step) % count)
+                    .find(|&i| !self.items[i].state.disabled);
+                if next.is_some() {
+                    self.set_focus(next);
+                    response.redraw = true;
+                }
             }
             _ => {}
         }
         response
     }
 
-    pub fn keep_focus(&mut self, old: &Popup) {
-        if let Some(focus) = old.focus {
-            self.set_focus(self.items.len().checked_sub(1).map(|last| focus.min(last)));
-        }
+    pub fn focus(&self) -> Option<usize> {
+        self.focus
     }
 
-    fn set_focus(&mut self, focus: Option<usize>) {
+    pub fn set_focus(&mut self, focus: Option<usize>) {
         self.focus = focus;
         for (i, item) in self.items.iter_mut().enumerate() {
             item.state.focused = focus == Some(i);
@@ -163,6 +177,7 @@ impl Popup {
     pub fn animating(&self, now: Instant) -> bool {
         self.panel.is_some_and(|panel| panel.animating(now))
             || self.items.iter().any(|item| item.animating(now))
+            || self.field.as_ref().is_some_and(|f| f.animating(now))
     }
 
     /// Paints onto a transparent canvas. `appear` goes from 0 to 1 as the
@@ -191,6 +206,14 @@ impl Popup {
         fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
         if self.panel.is_none() {
             border(canvas, panel, RADIUS, theme.border, scale);
+            if let Some(y) = self.divider {
+                let inset = theme::SPACE_S + theme::SPACE_XS;
+                let width = panel.width - 2 * inset;
+                divider(canvas, inset, y, width, false, theme.border, scale);
+            }
+            if let Some(field) = &self.field {
+                field.paint(canvas, theme, assets, scale, now);
+            }
             for item in &self.items {
                 item.paint(canvas, theme, assets, scale, now);
             }

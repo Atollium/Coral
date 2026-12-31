@@ -48,10 +48,12 @@ playing may stay on the old output.
 
 The icon right of the speaker shows the connection, in red when it has no
 internet. Rest on it to see the name and the current speeds, right-click it to turn Wi-Fi on or off,
-and click it for the networks in range, up to five. Click a saved or open one
-to connect. The three dots show a network's details and let you disconnect.
-New networks with a password cannot be joined yet. It needs
-NetworkManager, and is hidden without it.
+and click it for the networks in range: saved ones first, then the strongest,
+five at a time with the rest a scroll away. Click one to connect; a new secured
+one asks for its password. The three dots, a right-click or the Menu key show a
+network's details, where you can disconnect or forget it. Hidden and enterprise
+networks cannot be joined yet. It needs NetworkManager, and is hidden without
+it.
 
 ## Launcher
 

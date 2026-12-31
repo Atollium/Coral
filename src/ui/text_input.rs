@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     cell::Cell,
     time::{Duration, Instant},
 };
@@ -69,6 +70,8 @@ pub struct TextInput {
     state: State,
     /// Without a fill, as the header of a panel.
     pub bare: bool,
+    /// Draws dots in place of the text, as for a password.
+    pub masked: bool,
 }
 
 impl TextInput {
@@ -95,11 +98,29 @@ impl TextInput {
             preedit: String::new(),
             state,
             bare: false,
+            masked: false,
         }
     }
 
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    pub fn area(&self) -> Rect {
+        self.area
+    }
+
+    pub fn set_y(&mut self, y: u32) {
+        self.area.y = y;
+    }
+
+    /// What is drawn for a stretch of the value.
+    fn shown<'a>(&self, part: &'a str) -> Cow<'a, str> {
+        if self.masked {
+            "•".repeat(part.chars().count()).into()
+        } else {
+            part.into()
+        }
     }
 
     fn before(&self) -> usize {
@@ -217,7 +238,7 @@ impl TextInput {
             .chain([self.value.len()])
             .filter(|&i| i >= start)
             .map(|i| {
-                let at = left + text.measure(&self.value[start..i], TEXT).0 as f64;
+                let at = left + text.measure(&self.shown(&self.value[start..i]), TEXT).0 as f64;
                 (i, (at - x).abs())
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -294,14 +315,19 @@ impl TextInput {
         while !self.value.is_char_boundary(start) {
             start -= 1;
         }
-        while assets.text.measure(&self.value[start..self.cursor], TEXT).0 > room {
+        while assets
+            .text
+            .measure(&self.shown(&self.value[start..self.cursor]), TEXT)
+            .0
+            > room
+        {
             start += self.value[start..].chars().next().map_or(1, char::len_utf8);
         }
         // Scroll back when deleting leaves room.
         while let Some(c) = self.value[..start].chars().next_back() {
             if assets
                 .text
-                .measure(&self.value[start - c.len_utf8()..], TEXT)
+                .measure(&self.shown(&self.value[start - c.len_utf8()..]), TEXT)
                 .0
                 > room
             {
@@ -311,7 +337,13 @@ impl TextInput {
         }
         self.scroll.set(start);
         let mut end = self.value.len();
-        while end > self.cursor && assets.text.measure(&self.value[start..end], TEXT).0 > room {
+        while end > self.cursor
+            && assets
+                .text
+                .measure(&self.shown(&self.value[start..end]), TEXT)
+                .0
+                > room
+        {
             end -= self.value[..end]
                 .chars()
                 .next_back()
@@ -321,9 +353,10 @@ impl TextInput {
         let top = area.y + (area.height - height) / 2;
         let before = &self.value[start..self.cursor];
         let typed = if self.preedit.is_empty() {
-            self.value[start..end].to_string()
+            self.shown(&self.value[start..end]).into_owned()
         } else {
-            format!("{before}{}{}", self.preedit, &self.value[self.cursor..end])
+            let after = self.shown(&self.value[self.cursor..end]);
+            format!("{}{}{after}", self.shown(before), self.preedit)
         };
         let (shown, color) = if typed.is_empty() {
             (self.placeholder.to_string(), theme.muted)
@@ -333,8 +366,14 @@ impl TextInput {
         let (from, to) = self.range();
         let (from, to) = (from.max(start), to.min(end));
         if from < to {
-            let x = assets.text.measure(&self.value[start..from], TEXT).0;
-            let right = assets.text.measure(&self.value[start..to], TEXT).0;
+            let x = assets
+                .text
+                .measure(&self.shown(&self.value[start..from]), TEXT)
+                .0;
+            let right = assets
+                .text
+                .measure(&self.shown(&self.value[start..to]), TEXT)
+                .0;
             let selected = Rect {
                 x: left + x,
                 y: top,
@@ -353,7 +392,7 @@ impl TextInput {
             top * scale,
         );
 
-        let mut x = left + assets.text.measure(before, TEXT).0;
+        let mut x = left + assets.text.measure(&self.shown(before), TEXT).0;
         if !self.preedit.is_empty() {
             let width = assets.text.measure(&self.preedit, TEXT).0;
             let underline = Rect {
