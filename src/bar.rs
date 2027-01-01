@@ -165,7 +165,7 @@ impl Coral {
             volume: None,
             minimize: self
                 .can_minimize
-                .then(|| Button::tile(0, button_y, icon(Icon::Desktop))),
+                .then(|| Button::tray(0, icon(Icon::Desktop))),
         });
         self.show_network(self.bars.len() - 1);
         self.show_bluetooth(self.bars.len() - 1);

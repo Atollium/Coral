@@ -24,11 +24,11 @@ use crate::{
 
 const COLUMNS: u32 = 7;
 const WEEKS: u32 = 6;
-const CELL: u32 = theme::CONTROL_L;
+const CELL: u32 = theme::CONTROL;
 const DAY: u32 = theme::CONTROL_S;
 const DAY_MARGIN: u32 = (CELL - DAY) / 2;
 const INSET: u32 = theme::SPACE_S;
-const TEXT_INSET: u32 = theme::SPACE_S + theme::SPACE_XS;
+const TEXT_INSET: u32 = theme::SPACE_S;
 const GRID_WIDTH: u32 = COLUMNS * CELL;
 const TIME_HEIGHT: u32 = theme::CONTROL;
 const DATE_HEIGHT: u32 = theme::CONTROL_S;
@@ -166,13 +166,8 @@ impl Coral {
         }
         let mut content = Popup::placed(items, SIZE);
         content.fixed.extend(title);
-        content.radius = theme::RADIUS_SHEET;
-        content.cards.push(Rect {
-            x: INSET,
-            y: WEEKDAY_Y - theme::SPACE_XS,
-            width: GRID_WIDTH,
-            height: DAYS_Y + WEEKS * CELL - WEEKDAY_Y + theme::SPACE_XS,
-        });
+        content.inset = INSET;
+        content.dividers.push(DIVIDER_Y);
         content.fixed.extend(header(&now));
         let weekdays = (0..).zip(WEEKDAYS).map(|(column, name)| {
             let name = Element::Caption(name.into());

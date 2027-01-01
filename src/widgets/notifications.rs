@@ -32,10 +32,9 @@ use crate::{
         obex,
     },
     ui::{
-        button,
         button::Button,
         icon::Icon,
-        layout::{icon, label, titled, Element},
+        layout::{icon, label, Element},
         popup::{Key, Popup},
         sheet::{Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -218,8 +217,7 @@ impl Coral {
         } else {
             Icon::Bell
         };
-        let y = (theme::BAR_HEIGHT - button::TILE) / 2;
-        let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol)));
+        let button = slot.get_or_insert_with(|| Button::tray(0, icon(symbol)));
         button.content = icon(symbol);
         button.badge = Some(Icon::Dot);
         button.badged.set(widget.unread, Instant::now());
@@ -572,14 +570,14 @@ impl Coral {
             sheet.action(Icon::Close, "Cancel", Action::AskToClear(false));
             return Some(sheet.finish(self.edge == Anchor::TOP));
         }
-        let heading = titled(Icon::Bell, "Do not disturb");
+        let heading = Element::Title("Do not disturb".into());
         let row = sheet.push(heading, theme::CONTROL, Action::ToggleQuiet);
         row.switch = Some(Fade::at(widget.quiet));
         sheet.head();
         if widget.history().next().is_none() {
             sheet.notice(text, "No notifications", theme::CONTROL);
         } else {
-            sheet.section(Icon::Bell, "History");
+            sheet.section("History");
             sheet.start_list(widget.scroll.first);
             sheet.scrollable(widget.history().count());
             for entry in widget.history().skip(widget.scroll.first).take(LISTED) {
@@ -606,7 +604,7 @@ impl Coral {
             sheet.end_list();
             sheet.divide();
             let ask = Action::AskToClear(true);
-            sheet.action(Icon::Forget, "Clear all", ask).danger = Fade::at(true);
+            sheet.action(Icon::Forget, "Clear all…", ask).danger = Fade::at(true);
         }
         Some(sheet.finish(self.edge == Anchor::TOP))
     }

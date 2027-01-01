@@ -190,7 +190,6 @@ when working with an AI agent.
 
 ## Credits
 
-- [Evenlab](https://meetevenlab.vercel.app) color space ([license](licenses/Evenlab.txt))
 - [MingCute](https://www.mingcute.com) icons ([license](licenses/MingCute.txt))
 - [Geist](https://vercel.com/font) fonts ([Sans license](licenses/Geist.txt), [Mono license](licenses/GeistMono.txt))
 - [Clearstem](https://github.com/aurora-silicon/clearstem) text rendering ([license](licenses/Clearstem.txt))

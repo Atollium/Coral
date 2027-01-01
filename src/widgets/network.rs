@@ -17,10 +17,9 @@ use crate::{
     popup::{Action, Kind, Tool},
     services::network::{self, Control, Failure, Internet, Network, Security, Station, Status},
     ui::{
-        button,
         button::Button,
         icon::Icon,
-        layout::{icon, parted_alert, parted_caption, titled, Element},
+        layout::{icon, parted_alert, parted_caption, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -287,8 +286,7 @@ impl Coral {
             *slot = None;
             return;
         };
-        let y = (theme::BAR_HEIGHT - button::TILE) / 2;
-        let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol)));
+        let button = slot.get_or_insert_with(|| Button::tray(0, icon(symbol)));
         button.content = icon(symbol);
         let weak = matches!(
             connection,
@@ -390,7 +388,7 @@ impl Coral {
 
     fn networks(&mut self, sheet: &mut Sheet<Action>, status: &Status, scroll: usize) {
         if let Some(wifi) = &status.wifi {
-            let title = titled(Icon::WifiHigh, "Wi-Fi");
+            let title = Element::Title("Wi-Fi".into());
             let row = sheet.push(title, theme::CONTROL, Action::ToggleWifi);
             row.switch = Some(Fade::at(wifi.enabled));
             row.state.disabled = wifi.blocked;
@@ -424,7 +422,7 @@ impl Coral {
         if !wifi.enabled {
             return;
         }
-        sheet.section(Icon::WifiHigh, "Networks");
+        sheet.section("Networks");
         sheet.start_list(scroll);
         for station in wifi.stations.iter().skip(scroll).take(LISTED) {
             self.station(sheet, status, station);
@@ -511,7 +509,7 @@ impl Coral {
         }
         if station.saved {
             let action = Action::Show(Page::Forget(station.ssid.clone()));
-            sheet.action(Icon::Forget, "Forget", action).danger = Fade::at(true);
+            sheet.action(Icon::Forget, "Forget…", action).danger = Fade::at(true);
         }
     }
 
@@ -541,8 +539,7 @@ impl Coral {
         }
         let busy = joining(status, ssid);
         let text = if busy { "Connecting…" } else { "Connect" };
-        let button = sheet.action(Icon::Connect, text, Action::Submit);
-        button.state.disabled = busy || !enough;
+        sheet.primary(Icon::Connect, text, !busy && enough, Action::Submit);
     }
 
     pub fn show_network_page(&mut self, qh: &QueueHandle<Self>, page: Page) {

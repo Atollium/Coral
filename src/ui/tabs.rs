@@ -4,30 +4,16 @@ use resvg::tiny_skia::PixmapMut;
 
 use super::{
     button::{self, Button},
-    divider, fill_rounded, glow,
+    divider, fill_rounded,
     icon::Icon,
     layout::{label, Element},
     motion::{self, Tween},
     state::{Input, Rect},
     theme::{self, Theme},
-    Assets, Glow,
+    Assets,
 };
 
-const LINE_HEIGHT: u32 = 3;
-const LINE_INSET: u32 = 9;
-const PILL_HEIGHT: u32 = 16;
-const LINE_GLOW: Glow = Glow {
-    offset: -8.0,
-    blur: 20.0,
-    spread: 2.0,
-    strength: 0.6,
-};
-const PILL_GLOW: Glow = Glow {
-    offset: 0.0,
-    blur: 12.0,
-    spread: 1.0,
-    strength: 0.6,
-};
+const TRACK_PADDING: u32 = theme::SPACE_XXS;
 
 pub struct Tabs {
     buttons: Vec<Button>,
@@ -65,7 +51,7 @@ impl Tabs {
                 let mut tab = Button::sized(area, content);
                 tab.left = true;
                 tab.state.on_surface = true;
-                tab.state.row = true;
+                tab.state.subtle = true;
                 buttons.push(tab);
                 top += button::HEIGHT + theme::SPACE_XXS;
             }
@@ -80,23 +66,22 @@ impl Tabs {
         }
     }
 
-    pub fn row(width: u32, names: &[(Icon, &str)]) -> Self {
+    pub fn row(width: u32, names: &[&str]) -> Self {
         let count = names.len() as u32;
         let gaps = count.saturating_sub(1) * theme::SPACE_XXS;
-        let each = (width - 2 * theme::SHEET_EDGE - gaps) / count;
+        let each = (width - 2 * theme::SPACE_S - gaps) / count;
         let buttons = (0..count)
             .zip(names)
-            .map(|(index, &(symbol, name))| {
+            .map(|(index, &name)| {
                 let area = Rect {
-                    x: theme::SHEET_EDGE + index * (each + theme::SPACE_XXS),
-                    y: theme::SHEET_EDGE,
+                    x: theme::SPACE_S + index * (each + theme::SPACE_XXS),
+                    y: theme::SPACE_S,
                     width: each,
                     height: button::HEIGHT,
                 };
-                let content = Element::Row(vec![Element::SmallIcon(symbol), label(name)]);
-                let mut tab = Button::sized(area, content);
+                let mut tab = Button::sized(area, label(name));
                 tab.state.on_surface = true;
-                tab.state.row = true;
+                tab.state.subtle = true;
                 tab.bare = true;
                 tab
             })
@@ -181,29 +166,32 @@ impl Tabs {
             );
         }
         if self.across {
-            self.paint_rail(canvas, theme, scale);
+            self.paint_track(canvas, theme, scale, now);
         }
         for tab in &self.buttons {
             tab.paint(canvas, theme, assets, scale, now);
         }
-        self.paint_marker(canvas, theme, scale, now);
     }
 
-    fn paint_rail(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32) {
+    fn paint_track(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
         let (Some(first), Some(last)) = (self.buttons.first(), self.buttons.last()) else {
             return;
         };
         let (first, last) = (first.area(), last.area());
-        let x = first.x + LINE_INSET;
-        let length = (last.x + last.width).saturating_sub(x + LINE_INSET);
-        let y = first.y + first.height - theme::DIVIDER;
-        divider(canvas, x, y, length, false, theme.divider, scale);
+        let track = Rect {
+            x: first.x - TRACK_PADDING,
+            y: first.y - TRACK_PADDING,
+            width: last.x + last.width - first.x + 2 * TRACK_PADDING,
+            height: first.height + 2 * TRACK_PADDING,
+        };
+        let radius = theme::RADIUS + TRACK_PADDING;
+        fill_rounded(canvas, track, radius, theme.bg, scale);
+        if self.selected.is_some() {
+            self.paint_segment(canvas, theme, scale, now);
+        }
     }
 
-    fn paint_marker(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
-        if self.selected.is_none() {
-            return;
-        }
+    fn paint_segment(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
         let at = self.slide.value(now).max(0.0);
         let from = self.buttons.get(at.floor() as usize);
         let to = self.buttons.get(at.ceil() as usize);
@@ -211,28 +199,11 @@ impl Tabs {
             return;
         };
         let (from, to) = (from.area(), to.area());
-        let between = |start: u32, end: u32| {
-            (start as f32 + (end as f32 - start as f32) * at.fract()).round() as u32
+        let travel = to.x as f32 - from.x as f32;
+        let segment = Rect {
+            x: (from.x as f32 + travel * at.fract()).round() as u32,
+            ..from
         };
-        let (x, y) = (between(from.x, to.x), between(from.y, to.y));
-        let (marker, shadow, radius) = if self.across {
-            let line = Rect {
-                x: x + LINE_INSET,
-                y: y + from.height - LINE_HEIGHT,
-                width: from.width.saturating_sub(2 * LINE_INSET),
-                height: LINE_HEIGHT,
-            };
-            (line, LINE_GLOW, 0)
-        } else {
-            let pill = Rect {
-                x,
-                y: y + from.height.saturating_sub(PILL_HEIGHT) / 2,
-                width: theme::STROKE_MARK,
-                height: PILL_HEIGHT,
-            };
-            (pill, PILL_GLOW, theme::RADIUS_MARK)
-        };
-        glow(canvas, marker, theme.accent_text, shadow, scale);
-        fill_rounded(canvas, marker, radius, theme.accent_text, scale);
+        fill_rounded(canvas, segment, theme::RADIUS, theme.selected, scale);
     }
 }

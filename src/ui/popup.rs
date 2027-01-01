@@ -4,7 +4,7 @@ use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
 use super::{
     border,
-    button::{self, Button},
+    button::Button,
     divider, fill_rounded,
     layout::{parted, Element},
     motion::{self, Tween},
@@ -17,11 +17,11 @@ use super::{
 
 pub const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::PANEL_PADDING;
-pub const GAP: u32 = 1;
-const ITEM_HEIGHT: u32 = 26;
-const ITEM_INSET: u32 = 9;
+pub const GAP: u32 = theme::SPACE_XXS;
+const ITEM_HEIGHT: u32 = theme::CONTROL;
+const ITEM_INSET: u32 = theme::SPACE_S;
 pub const SLIDE: f32 = 4.0;
-const SEPARATOR: u32 = 5;
+const SEPARATOR: u32 = theme::SPACE_XS + theme::DIVIDER;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
@@ -68,9 +68,7 @@ pub struct Popup {
     pub visible: Option<Rect>,
     pub field: Option<TextInput>,
     pub dividers: Vec<u32>,
-    pub cards: Vec<Rect>,
     pub radius: u32,
-    menu: bool,
     pub inset: u32,
     pub list: Option<Listing>,
     pub scrollbar: Scrollbar,
@@ -100,12 +98,7 @@ impl Popup {
             .collect();
         let count = items.len() as u32;
         let height = count * ITEM_HEIGHT + count.saturating_sub(1) * GAP;
-        let mut popup = Self::placed(items, (WIDTH, height + 2 * PADDING));
-        popup.menu = true;
-        for item in &mut popup.items {
-            item.state.menu = true;
-        }
-        popup
+        Self::placed(items, (WIDTH, height + 2 * PADDING))
     }
 
     pub fn placed(mut items: Vec<Button>, size: (u32, u32)) -> Self {
@@ -120,9 +113,7 @@ impl Popup {
             visible: None,
             field: None,
             dividers: Vec::new(),
-            cards: Vec::new(),
             radius: theme::RADIUS_PANEL,
-            menu: false,
             inset: theme::DIVIDER_INSET,
             list: None,
             scrollbar: Scrollbar::default(),
@@ -163,7 +154,7 @@ impl Popup {
             Some(panel) => panel.go(width, motion::QUICK, Instant::now()),
             None => self.panel = Some(Tween::new(width)),
         }
-        self.radius = theme::RADIUS_TOOLTIP;
+        self.radius = theme::RADIUS;
         if let Some(item) = self.items.first_mut() {
             item.content = parted(text);
         }
@@ -293,11 +284,7 @@ impl Popup {
         appear: f32,
         toward: f32,
     ) {
-        let (back, edge) = if self.menu {
-            (theme.menu, theme.menu_border)
-        } else {
-            (theme.surface, theme.border)
-        };
+        let (back, edge) = (theme.surface, theme.border);
         let (width, height) = self.size;
         let shown = self
             .panel
@@ -402,13 +389,6 @@ impl Popup {
         scale: u32,
         now: Instant,
     ) {
-        let lifted = |card: &Rect| Rect {
-            y: card.y.saturating_add_signed(lift),
-            ..*card
-        };
-        for card in self.cards.iter().map(lifted) {
-            fill_rounded(canvas, card, theme::RADIUS_CARD, theme.group, scale);
-        }
         for item in &self.fixed {
             item.paint(canvas, theme, assets, scale, now);
         }
@@ -433,9 +413,6 @@ impl Popup {
             let y = y.saturating_add_signed(lift);
             divider(canvas, inset, y, width, false, theme.divider, scale);
         }
-        for card in self.cards.iter().map(lifted) {
-            border(canvas, card, theme::RADIUS_CARD, theme.divider, scale);
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -452,15 +429,6 @@ impl Popup {
         let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) else {
             return;
         };
-        let holds = |card: &&Rect| (card.y..card.y + card.height).contains(&list.top);
-        if let Some(card) = self.cards.iter().find(holds) {
-            let column = Rect {
-                y: list.top.saturating_add_signed(lift),
-                height: list.bottom.saturating_sub(list.top),
-                ..*card
-            };
-            fill_rounded(&mut layer.as_mut(), column, 0, theme.group, scale);
-        }
         for row in self.items[list.items.clone()].iter().chain(&self.leaving) {
             row.paint(&mut layer.as_mut(), theme, assets, scale, now);
         }

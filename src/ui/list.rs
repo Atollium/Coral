@@ -154,7 +154,7 @@ impl List {
                 let mut button = Button::sized(area, content);
                 button.trailing = trailing;
                 button.left = true;
-                button.state.row = true;
+                button.state.subtle = true;
                 button.state.on_surface = true;
                 button
             });
@@ -163,7 +163,6 @@ impl List {
             button
                 .state
                 .set_active(selected && (self.keyed || self.searching));
-            button.cursor.set(selected && self.keyed, now);
             self.rows.push(button);
         }
         let pointer = self.local(self.pointer);

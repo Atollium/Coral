@@ -2,10 +2,10 @@ use std::{path::PathBuf, rc::Rc};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{button, icon::Icon, state::Rect, text::Text, theme, Assets};
+use super::{icon::Icon, state::Rect, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
-const ICON_GAP: u32 = 6;
+const ICON_GAP: u32 = theme::SPACE_S;
 const LINE_GAP: u32 = 0;
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
@@ -14,7 +14,6 @@ pub enum Element {
     Icon(Icon),
     Leading(Icon),
     SmallIcon(Icon),
-    Slot(Icon),
     Badge(Icon),
     Label(String),
     Title(String),
@@ -60,13 +59,6 @@ pub fn icon(name: Icon) -> Element {
 
 pub fn label(text: &str) -> Element {
     Element::Label(text.into())
-}
-
-pub fn titled(symbol: Icon, text: &str) -> Element {
-    Element::Row(vec![
-        Element::SmallIcon(symbol),
-        Element::Title(text.into()),
-    ])
 }
 
 pub fn image(path: Option<PathBuf>) -> Element {
@@ -145,9 +137,8 @@ impl Element {
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
             Element::Icon(_) => (theme::ICON, theme::ICON),
-            Element::Leading(_) => (button::TILE + theme::SPACE_XS, theme::ICON),
+            Element::Leading(_) => (theme::ICON_S, theme::ICON_S),
             Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
-            Element::Slot(_) => (theme::ICON_APP, theme::ICON_S),
             Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
             Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
@@ -283,16 +274,7 @@ impl Element {
         let (width, height) = self.size(&mut assets.text);
         match self {
             Element::Leading(name) => {
-                let left = x + (button::TILE - theme::ICON) / 2;
-                let accented = Style {
-                    color: style.symbol,
-                    ..*style
-                };
-                Element::Icon(*name).paint(canvas, assets, &accented, left, y);
-            }
-            Element::Slot(name) => {
-                let left = x + (theme::ICON_APP - theme::ICON_S) / 2;
-                Element::SmallIcon(*name).paint(canvas, assets, style, left, y);
+                Element::SmallIcon(*name).paint(canvas, assets, style, x, y);
             }
             Element::Icon(name) | Element::SmallIcon(name) | Element::Badge(name) => {
                 for (filled, opacity) in [(false, 1.0 - style.fill), (true, style.fill)] {
@@ -446,7 +428,7 @@ mod tests {
     fn rows_and_columns_add_their_gaps() {
         let text = &mut Text::default();
         let two = || vec![icon(Icon::Launcher), icon(Icon::Launcher)];
-        assert_eq!(Element::Row(two()).size(text), (42, 18));
+        assert_eq!(Element::Row(two()).size(text), (44, 18));
         assert_eq!(Element::Column(two()).size(text), (18, 40));
         assert_eq!(Element::Row(Vec::new()).size(text), (0, 0));
     }

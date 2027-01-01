@@ -36,7 +36,7 @@ impl Footer {
                 };
                 let mut button = Button::sized(area, Element::SmallIcon(name));
                 button.state.on_surface = true;
-                button.state.row = true;
+                button.state.subtle = true;
                 button
             })
             .collect();

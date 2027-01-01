@@ -4,37 +4,28 @@ Written 2027-01-01. Read AGENTS.md first, then SPEC.md.
 
 ## Current state
 
-The restyle is in this commit: near-black surfaces with faint card borders, grouped
-cards, Hanken Grotesk, MingCute icons, chip tabs, new motion timings and a new footer
-for the Bluetooth pairing dialogs. The maintainer's reference is a set of screenshots,
-so ask for them again before further visual work.
+The design was refactored: fewer color tokens, flat panels, no shadows or glows,
+narrower panels, smaller status buttons and calendar, outlined and filled buttons,
+and launcher empty states. SPEC.md describes it.
 
-Nothing here was built, formatted or tested by the agent.
+Nothing here was built, formatted or tested by the agent. Contrast was calculated
+in a separate script.
 
 ## To check on screen
 
-- Tabs, hover and press: jitter was reported. Fixes went in from reading the code and
-  have not been confirmed.
-- Mixer tab switching, and adding or removing an app while the mixer is open.
-- Slider dragging and list scrolling with the 200 and 300 ms timings.
-- Light theme. The palette work was done on dark only.
+- Every surface in dark and light.
+- Panel heights: long Bluetooth details and notification history.
+- Long names in the launcher, notifications and device lists.
+- Status buttons at the bar's edge, and the muted microphone and unread marks on them.
 
 ## Not done
 
-- bleh match: popup drop shadows, card shadows, button and focus glows, medium
-  weight on the selected tab, bleh tab height and the light palette.
-
-- Launcher restyle.
-- Menu header and submenu arrows.
-- Chip tabs split the width equally instead of fitting their text.
-- The selected tab keeps the regular font weight.
-- Notification pop-ups still slide vertically.
 - Forget and Clear all keep stacked buttons, so a double click cannot land on the
-  destructive one. A side-by-side footer would need a click delay first.
+  destructive one.
 - The surface checklist in DESIGN_PASS.md is unticked.
 
 ## Decisions from the maintainer
 
 - Floating panels, not panels joined to the bar.
 - A visual identity comes from shape, layout and components, not only color.
-- Buttons, tabs, toggles, menus, lists and icons should closely follow the reference.
+- No shadows or glows. Modern, clean and functional, without oversized padding.

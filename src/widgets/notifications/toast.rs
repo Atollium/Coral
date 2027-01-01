@@ -119,7 +119,8 @@ impl Coral {
             }
             let note = &entry.note;
             let (start, first) = (y, items.len());
-            let mut lines = vec![label(&text.truncate(title(note), TITLE))];
+            let heading = text.truncate_at(title(note), TITLE, theme::TITLE);
+            let mut lines = vec![Element::Title(heading)];
             if note.critical {
                 lines.push(Element::Alert("Critical".into(), theme::CAPTION));
             }
@@ -184,6 +185,7 @@ impl Coral {
                     label(&name),
                 );
                 choice.state.subtle = true;
+                choice.outlined = true;
                 items.push(choice);
                 actions.push(Toasted::Invoke(note.id, key.clone()));
             }

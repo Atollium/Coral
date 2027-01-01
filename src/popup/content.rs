@@ -124,10 +124,6 @@ pub enum Action {
     Activate(String),
 }
 
-fn menu_row(symbol: Icon, text: &str) -> Element {
-    Element::Row(vec![Element::Slot(symbol), label(text)])
-}
-
 fn mark_focused(card: &mut Button, focused: bool) {
     card.state.set_active(focused);
     let mark = if focused { Mark::Focused } else { Mark::None };
@@ -197,7 +193,6 @@ impl Coral {
             };
             let mut card = Button::sized(area, content);
             card.state.subtle = true;
-            card.state.row = true;
             mark_focused(&mut card, window.focused);
             card.left = !cards;
             items.push(card);
@@ -225,44 +220,43 @@ impl Coral {
 
     fn menu(&mut self, index: usize, app: &str) -> Option<Built> {
         let info = self.bars[index].taskbar.info(app);
-        let name = info.map_or_else(|| app.to_string(), |i| i.name.clone());
-        let file = info.and_then(|i| i.icon.clone());
         let can_launch = info.is_some_and(|i| i.can_launch());
         let windows = self.windows.of(app).len();
         let pinned = self.order.pinned(app);
 
-        let mut rows = vec![self.title(image(file), &name)];
-        let mut actions = vec![if can_launch {
-            Action::Launch(app.into())
-        } else {
-            Action::Nothing
-        }];
-        rows.push(menu_row(Icon::Pin, if pinned { "Unpin" } else { "Pin" }));
+        let mut rows = Vec::new();
+        let mut actions = Vec::new();
+        if can_launch {
+            rows.push(label("New window"));
+            actions.push(Action::Launch(app.into()));
+        }
+        let launchers = rows.len();
+        rows.push(label(if pinned { "Unpin" } else { "Pin" }));
         actions.push(Action::Pin(app.into(), !pinned));
         if let Some((place, count)) = self.bars[index].taskbar.place_in_group(app) {
             if place > 0 {
-                rows.push(menu_row(Icon::Back, "Move left"));
+                rows.push(label("Move left"));
                 actions.push(Action::MoveApp(app.into(), place - 1));
             }
             if place + 1 < count {
-                rows.push(menu_row(Icon::Next, "Move right"));
+                rows.push(label("Move right"));
                 actions.push(Action::MoveApp(app.into(), place + 1));
             }
         }
         if windows == 1 {
-            rows.push(menu_row(Icon::Close, "Close window"));
+            rows.push(label("Close window"));
             actions.push(Action::CloseAll(app.into()));
         } else if windows > 1 {
-            rows.push(menu_row(Icon::Close, "Close all"));
+            rows.push(label("Close all…"));
             actions.push(Action::AskToClose(app.into()));
         }
         let mut content = Popup::new(rows, &mut self.assets);
         for item in &mut content.items {
             item.left = true;
         }
-        content.items[0].state.disabled = !can_launch;
-        content.items[0].state.readable = true;
-        content.separate(1);
+        if launchers > 0 {
+            content.separate(launchers);
+        }
         if windows > 0 {
             content.separate(content.items.len() - 1);
             if let Some(close) = content.items.last_mut() {

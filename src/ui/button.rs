@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    border, faded, fill_rounded, glow,
+    border, faded, fill_rounded,
     icon::Icon,
     layout::{Element, Style},
     motion::{self, Tween},
@@ -11,20 +11,18 @@ use super::{
     state::{mix, Fade, Input, Rect, Response, State},
     text::Text,
     theme::{self, Theme},
-    toggle, Assets, Glow,
+    toggle, Assets,
 };
 
 pub const HEIGHT: u32 = theme::CONTROL;
 pub const TILE: u32 = theme::CONTROL_L;
 const PADDING: u32 = theme::ROW_INSET;
-const RADIUS: u32 = theme::RADIUS;
 pub const SPACING: u32 = theme::SPACE_XS;
 const MARK_HEIGHT: u32 = theme::STROKE_MARK;
-const CURSOR_HEIGHT: u32 = 16;
+const PILL_HEIGHT: u32 = 16;
 const RUNNING_LENGTH: f32 = theme::STROKE_MARK as f32;
 const FOCUSED_LENGTH: f32 = 16.0;
 const GHOST: f32 = 0.35;
-const GLOW_STRENGTH: f32 = 0.32;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mark {
@@ -43,6 +41,7 @@ pub struct Drain {
 pub struct Button {
     pub drain: Option<Drain>,
     pub bare: bool,
+    pub outlined: bool,
     pub state: State,
     mark: Mark,
     line: Tween,
@@ -50,7 +49,6 @@ pub struct Button {
     pub left: bool,
     pub inset: u32,
     pub trailing: Option<Icon>,
-    pub cursor: Fade,
     pub danger: Fade,
     pub warns: bool,
     pub critical: bool,
@@ -82,6 +80,7 @@ impl Button {
         Self {
             drain: None,
             bare: false,
+            outlined: false,
             state: State::default(),
             mark: Mark::None,
             line: Tween::new(0.0),
@@ -89,7 +88,6 @@ impl Button {
             left: false,
             inset: PADDING,
             trailing: None,
-            cursor: Fade::default(),
             danger: Fade::default(),
             warns: false,
             critical: false,
@@ -110,6 +108,18 @@ impl Button {
             y,
             width: TILE,
             height: TILE,
+        };
+        let mut button = Self::sized(area, content);
+        button.state.subtle = true;
+        button
+    }
+
+    pub fn tray(x: u32, content: Element) -> Self {
+        let area = Rect {
+            x,
+            y: (theme::BAR_HEIGHT - theme::CONTROL) / 2,
+            width: theme::CONTROL,
+            height: theme::CONTROL,
         };
         let mut button = Self::sized(area, content);
         button.state.subtle = true;
@@ -147,14 +157,9 @@ impl Button {
 
     pub fn carry(&mut self, old: &Button, now: Instant) {
         self.state.carry(&old.state);
-        for (new, old) in [
-            (&mut self.cursor, old.cursor),
-            (&mut self.danger, old.danger),
-        ] {
-            let on = *new == Fade::at(true);
-            *new = old;
-            new.set(on, now);
-        }
+        let alarmed = self.danger == Fade::at(true);
+        self.danger = old.danger;
+        self.danger.set(alarmed, now);
         self.change = if self.content == old.content {
             old.change.clone()
         } else {
@@ -164,10 +169,6 @@ impl Button {
 
     pub fn arrive(&mut self, now: Instant) {
         self.change = Some((None, Tween::appear(now)));
-    }
-
-    pub fn set_width(&mut self, width: u32) {
-        self.area.width = width;
     }
 
     pub fn set_mark(&mut self, mark: Mark, now: Instant) -> bool {
@@ -188,7 +189,6 @@ impl Button {
 
     pub fn animating(&self, now: Instant) -> bool {
         self.state.animating(now)
-            || self.cursor.animating(now)
             || self.danger.animating(now)
             || self.badged.animating(now)
             || self.switch.is_some_and(|switch| switch.animating(now))
@@ -221,22 +221,28 @@ impl Button {
         now: Instant,
     ) {
         let (background, color) = self.state.colors(theme, now);
-        let heading = matches!(
-            &self.content,
-            Element::Row(parts) if parts.iter().any(|part| matches!(part, Element::Title(_)))
-        );
-        let symbol = if heading {
-            theme.accent_text
-        } else if self.state.on_surface {
-            let quiet = self.state.subtle || self.state.row || self.state.tinted;
-            let lit = if quiet { theme.accent_text } else { color };
+        let symbol = if self.state.on_surface {
+            let lit = if self.state.subtle {
+                theme.accent
+            } else {
+                color
+            };
             mix(theme.muted, lit, self.state.active_level(now))
         } else {
             color
         };
         let (background, color, symbol) = if self.bare {
-            let quiet = mix(theme.muted, theme.text, self.state.active_level(now));
-            (None, quiet, quiet)
+            let (hovered, pressed) = self.state.pointer_levels(now);
+            let chosen = self.state.active();
+            let (rest, over, down) = if chosen {
+                (theme.selected, theme.selected_hover, theme.selected_pressed)
+            } else {
+                (theme.bg, theme.hover, theme.pressed)
+            };
+            let wash = mix(mix(rest, over, hovered), down, pressed);
+            let lit = self.state.active_level(now).max(hovered);
+            let quiet = mix(theme.muted, theme.text, lit);
+            ((hovered.max(pressed) > 0.0).then_some(wash), quiet, quiet)
         } else {
             (background, color, symbol)
         };
@@ -246,29 +252,13 @@ impl Button {
         let mut area = self.area;
         let shift = self.shift.value(now).round() as i32;
         area.y = area.y.saturating_add_signed(shift);
-        let radius = if self.left {
-            theme::RADIUS_ITEM
-        } else {
-            RADIUS
-        };
-        let primary = !(self.state.row || self.state.subtle || self.state.tinted || self.bare);
-        let lit = self.state.active_level(now) * self.presence;
-        if primary && !self.state.disabled && lit > 0.0 {
-            let shadow = Glow {
-                offset: 3.0,
-                blur: 12.0,
-                spread: 0.0,
-                strength: GLOW_STRENGTH * lit,
-            };
-            glow(canvas, area, theme.glow, shadow, scale);
-        }
         if let Some(background) = background {
             let background = faded(background, self.presence);
-            fill_rounded(canvas, area, radius, background, scale);
-            if primary && lit > 0.0 {
-                let shine = mix(background, theme.highlight, 0.12 * lit);
-                border(canvas, area, radius, shine, scale);
-            }
+            fill_rounded(canvas, area, theme::RADIUS, background, scale);
+        }
+        if self.outlined {
+            let edge = faded(theme.border, self.presence);
+            border(canvas, area, theme::RADIUS, edge, scale);
         }
         let (width, height) = self.content.size(&mut assets.text);
         let style = Style {
@@ -295,8 +285,10 @@ impl Button {
         let y = area.y + area.height.saturating_sub(reserved + height) / 2;
         if let Some(name) = self.ghost {
             let under = background.unwrap_or(theme.bg);
+            let dim = mix(under, color, GHOST);
             let style = Style {
-                color: mix(under, color, GHOST),
+                color: dim,
+                symbol: dim,
                 ..style
             };
             let leading = matches!(
@@ -306,7 +298,7 @@ impl Button {
             let (under_icon, under_y) = if leading {
                 (
                     Element::Leading(name),
-                    y + height.saturating_sub(theme::ICON) / 2,
+                    y + height.saturating_sub(theme::ICON_S) / 2,
                 )
             } else {
                 (Element::Icon(name), y)
@@ -385,20 +377,14 @@ impl Button {
             let shown = (switch.level(now), self.state.disabled);
             toggle::paint(canvas, theme, area, shown, scale);
         }
-        let pill = Rect {
-            x: area.x,
-            y: area.y + area.height.saturating_sub(CURSOR_HEIGHT) / 2,
-            width: theme::STROKE_MARK,
-            height: CURSOR_HEIGHT,
-        };
         if self.critical {
+            let pill = Rect {
+                x: area.x,
+                y: area.y + area.height.saturating_sub(PILL_HEIGHT) / 2,
+                width: theme::STROKE_MARK,
+                height: PILL_HEIGHT,
+            };
             let color = faded(theme.danger, self.presence);
-            fill_rounded(canvas, pill, theme::RADIUS_MARK, color, scale);
-        }
-        let cursor = self.cursor.level(now);
-        if cursor > 0.0 {
-            let under = background.unwrap_or(theme.surface);
-            let color = mix(under, theme.accent_text, cursor);
             fill_rounded(canvas, pill, theme::RADIUS_MARK, color, scale);
         }
 
@@ -411,14 +397,14 @@ impl Button {
                 height: MARK_HEIGHT,
             };
             if bar.width > 2 * theme::RADIUS_MARK {
-                let color = mix(theme.accent_text, theme.muted, drain.held);
+                let color = mix(theme.accent, theme.muted, drain.held);
                 fill_rounded(canvas, bar, theme::RADIUS_MARK, color, scale);
             }
         }
 
         let length = self.line.value(now).round() as u32;
         if length > 0 {
-            let color = mix(theme.muted, theme.accent_text, self.state.active_level(now));
+            let color = mix(theme.muted, theme.accent, self.state.active_level(now));
             let line = Rect {
                 x: area.x + area.width.saturating_sub(length) / 2,
                 y: area.y + area.height - MARK_HEIGHT,
@@ -437,9 +423,9 @@ impl Button {
             let color = if self.state.active() {
                 theme.text
             } else {
-                theme.accent_text
+                theme.accent
             };
-            ring(canvas, area, radius, color, scale);
+            ring(canvas, area, theme::RADIUS, color, scale);
         }
     }
 }

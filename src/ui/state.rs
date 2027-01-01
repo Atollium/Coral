@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use super::{motion, theme::Theme};
 
 const FADE: Duration = motion::QUICK;
-const BRISK_FADE: Duration = Duration::from_millis(80);
+const BRISK_FADE: Duration = Duration::from_millis(60);
 
 #[derive(Clone, Copy, Default)]
 pub struct Rect {
@@ -83,15 +83,11 @@ pub struct State {
     pressed: Fade,
     held: bool,
     pub subtle: bool,
-    pub row: bool,
     pub on_surface: bool,
     pub focused: bool,
     pub disabled: bool,
     pub readable: bool,
     pub nested: bool,
-    pub tinted: bool,
-    pub carded: bool,
-    pub menu: bool,
 }
 
 pub fn mix(from: u32, to: u32, t: f32) -> u32 {
@@ -173,20 +169,6 @@ impl State {
                 .any(|fade| fade.animating(now))
     }
 
-    fn chip_colors(&self, theme: &Theme, now: Instant) -> (Option<u32>, u32) {
-        let active = self.active.level(now);
-        let hovered = self.hovered.level(now);
-        let pressed = self.pressed.level(now);
-        let idle = mix(theme.surface, theme.hover, hovered);
-        let chosen = mix(idle, theme.tint, active);
-        let background = mix(chosen, theme.pressed, pressed * (1.0 - active));
-        let resting = active == 0.0 && hovered == 0.0 && pressed == 0.0;
-        (
-            (!resting).then_some(background),
-            mix(theme.text, theme.accent_text, active),
-        )
-    }
-
     pub fn colors(&self, theme: &Theme, now: Instant) -> (Option<u32>, u32) {
         if self.disabled {
             let color = if self.readable {
@@ -196,33 +178,21 @@ impl State {
             };
             return (None, color);
         }
-        if self.tinted {
-            return self.chip_colors(theme, now);
-        }
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);
-        let base = if self.menu {
-            theme.menu
-        } else if self.carded {
-            theme.group
-        } else if self.on_surface {
+        let pressed = self.pressed.level(now);
+        let base = if self.on_surface {
             theme.surface
         } else {
             theme.bg
         };
-        let highlight = if self.menu {
-            theme.menu_hover
-        } else if self.nested {
-            theme.divider
+        let highlight = if self.nested {
+            theme.pressed
         } else {
             theme.hover
         };
         let idle = mix(base, highlight, hovered);
-        let (on, on_hover, on_pressed, on_text) = if self.row && self.carded {
-            (theme.tint, theme.tint, theme.row_pressed, theme.text)
-        } else if self.row {
-            (theme.row, theme.row_hover, theme.row_pressed, theme.text)
-        } else if self.subtle {
+        let (on, on_hover, on_pressed, on_text) = if self.subtle {
             (
                 theme.selected,
                 theme.selected_hover,
@@ -231,18 +201,18 @@ impl State {
             )
         } else {
             (
-                theme.accent_text,
-                theme.accent_line_hover,
-                theme.accent_line_pressed,
-                theme.on_accent_line,
+                theme.accent,
+                theme.accent_hover,
+                theme.accent_pressed,
+                theme.on_accent,
             )
         };
         let background = mix(
             mix(idle, mix(on, on_hover, hovered), active),
             mix(theme.pressed, on_pressed, active),
-            self.pressed.level(now),
+            pressed,
         );
-        let resting = active == 0.0 && hovered == 0.0 && self.pressed.level(now) == 0.0;
+        let resting = active == 0.0 && hovered == 0.0 && pressed == 0.0;
         (
             (!resting).then_some(background),
             mix(theme.text, on_text, active),

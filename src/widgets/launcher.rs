@@ -25,8 +25,8 @@ use crate::{
 };
 use menu::{Choice, Menu};
 
-const NAME: u32 = 280;
-const TABS: u32 = 144;
+const NAME: u32 = 256;
+const TABS: u32 = 136;
 
 const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
     (Icon::Pin, "Pinned", &[]),
@@ -59,6 +59,14 @@ fn in_tab(tab: usize, app: &App, order: &Order) -> bool {
             .categories
             .split(';')
             .any(|category| CATEGORIES[tab].2.contains(&category)),
+    }
+}
+
+fn empty_message(query: &str, tab: usize) -> &'static str {
+    match tab {
+        _ if !query.is_empty() => "No apps found",
+        PINNED => "Right-click an app to pin it",
+        _ => "No apps in this category",
     }
 }
 
@@ -168,6 +176,7 @@ impl Launcher {
             self.tab = ALL;
         }
         self.tabs.select(self.tab);
+        self.panel.empty = empty_message(&query, self.tab);
         let key = (query, self.tab);
         if self.query.as_ref() != Some(&key) {
             let mut ranked: Vec<_> = self

@@ -31,7 +31,7 @@ pub const TITLE: u32 = theme::CONTROL_S;
 const SMALL: u32 = theme::CONTROL_S;
 const PICK: u32 = theme::CONTROL;
 const ENTRY: u32 = TITLE + theme::SPACE_XS + SMALL;
-const HEAD: u32 = theme::SHEET_EDGE + button::HEIGHT + theme::SPACE_XS + theme::DIVIDER;
+const HEAD: u32 = theme::SPACE_S + button::HEIGHT + theme::SPACE_XS + theme::DIVIDER;
 const FRAME: u32 = HEAD + theme::SPACE_S + MARGIN;
 const TEXT_EDGE: u32 = MARGIN + theme::SPACE_S;
 const END: u32 = WIDTH - TEXT_EDGE;
@@ -63,29 +63,16 @@ struct Row {
     presence: Tween,
 }
 
-fn card_of(panel: Rect) -> Rect {
-    Rect {
-        x: theme::SHEET_EDGE,
-        y: panel.y + HEAD + theme::SPACE_XS,
-        width: WIDTH - 2 * theme::SHEET_EDGE,
-        height: panel
-            .height
-            .saturating_sub(HEAD + theme::SPACE_XS + theme::SHEET_EDGE),
-    }
-}
-
 impl Row {
     fn new(target: Target, name: String, level: Level, picture: Option<Element>) -> Self {
         let mut mute = Button::sized(Rect::default(), icon(Icon::App));
         mute.state.subtle = true;
         mute.state.on_surface = true;
-        mute.state.carded = true;
         let pick = (!matches!(target, Target::App(_))).then(|| {
             let mut pick = Button::sized(Rect::default(), label(""));
-            pick.state.row = true;
+            pick.state.subtle = true;
             pick.left = true;
             pick.state.on_surface = true;
-            pick.state.carded = true;
             pick
         });
         let mut row = Self {
@@ -193,10 +180,9 @@ impl Menu {
     }
 
     fn mark(&mut self) {
-        let now = Instant::now();
         for (button, device) in self.popup.items.iter_mut().zip(&self.devices) {
             button.state.set_active(device.current);
-            button.cursor.set(device.current, now);
+            button.trailing = device.current.then_some(Icon::Check);
         }
     }
 }
@@ -242,10 +228,7 @@ impl Mixer {
             outputs: Vec::new(),
             inputs: Vec::new(),
             top,
-            tabs: Tabs::row(
-                WIDTH,
-                &[(Icon::Headphones, "Devices"), (Icon::App, "Applications")],
-            ),
+            tabs: Tabs::row(WIDTH, &["Devices", "Applications"]),
             tab: 0,
             turn: None,
             focus: None,
@@ -394,7 +377,7 @@ impl Mixer {
                     height: CHOICE,
                 };
                 let mut item = Button::sized(area, label(""));
-                item.state.row = true;
+                item.state.subtle = true;
                 item.left = true;
                 item
             })
@@ -825,13 +808,13 @@ impl Mixer {
         self.prune(now);
         self.layout(now);
         let panel = self.panel(now);
-        fill_rounded(canvas, panel, theme::RADIUS_SHEET, theme.surface, scale);
+        fill_rounded(canvas, panel, theme::RADIUS_PANEL, theme.surface, scale);
         match self.turn {
             None => self.draw_body(canvas, theme, assets, scale, now),
             Some(turn) => self.draw_turning(turn, canvas, theme, assets, scale, now),
         }
         self.tabs.paint(canvas, theme, assets, scale, now);
-        border(canvas, panel, theme::RADIUS_SHEET, theme.border, scale);
+        border(canvas, panel, theme::RADIUS_PANEL, theme.border, scale);
         self.layout(now);
         self.draw_menu(canvas, theme, assets, scale, now);
         if appear < 1.0 {
@@ -855,15 +838,13 @@ impl Mixer {
         };
         let panel = self.panel(now);
         let into = &mut layer.as_mut();
-        fill_rounded(into, panel, theme::RADIUS_SHEET, theme.surface, scale);
+        fill_rounded(into, panel, theme::RADIUS_PANEL, theme.surface, scale);
         self.draw_body(into, theme, assets, scale, now);
         let paint = PixmapPaint {
             opacity: turn.value(now),
             ..PixmapPaint::default()
         };
         let same = Transform::identity();
-        let card = card_of(panel);
-        fill_rounded(canvas, card, theme::RADIUS_CARD, theme.group, scale);
         canvas.draw_pixmap(0, 0, layer.as_ref(), &paint, same, None);
     }
 
@@ -877,8 +858,6 @@ impl Mixer {
     ) {
         let panel = self.panel(now);
         let end = panel.y + panel.height - MARGIN;
-        let card = card_of(panel);
-        fill_rounded(canvas, card, theme::RADIUS_CARD, theme.group, scale);
         for (block, y, height, full) in self.placed(now) {
             if height == 0 {
                 continue;
@@ -894,7 +873,6 @@ impl Mixer {
             self.place(block, y, true);
             self.draw(block, y, canvas, theme, assets, scale, now);
         }
-        border(canvas, card, theme::RADIUS_CARD, theme.divider, scale);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1015,7 +993,8 @@ fn filled(level: Level) -> f32 {
 }
 
 fn fit(button: &mut Button, text: &str, assets: &mut Assets) {
-    let room = button.area().width.saturating_sub(2 * INSET);
+    let check = theme::ICON_XS + theme::SPACE_S;
+    let room = button.area().width.saturating_sub(2 * INSET + check);
     button.content = label(&assets.text.truncate(text, room));
 }
 

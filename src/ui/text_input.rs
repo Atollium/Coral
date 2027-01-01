@@ -7,21 +7,15 @@ use std::{
 use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
 
 use super::{
-    border, fill_rounded, glow,
+    border, fill_rounded,
     icon::Icon,
     state::{Input, Rect, State},
     text::Text,
     theme::{self, Theme},
-    Assets, Glow,
+    Assets,
 };
 
 const RADIUS: u32 = theme::RADIUS;
-const FOCUS_GLOW: Glow = Glow {
-    offset: 0.0,
-    blur: 4.0,
-    spread: 4.0,
-    strength: 0.06,
-};
 const PADDING: u32 = theme::SPACE_S;
 const ICON: u32 = theme::ICON_S;
 const GAP: u32 = theme::SPACE_S;
@@ -289,9 +283,8 @@ impl TextInput {
     ) {
         let area = self.area;
         if !self.bare {
-            glow(canvas, area, theme.focus_glow, FOCUS_GLOW, scale);
-            fill_rounded(canvas, area, RADIUS, theme.field, scale);
-            border(canvas, area, RADIUS, theme.field_focus, scale);
+            fill_rounded(canvas, area, RADIUS, theme.bg, scale);
+            border(canvas, area, RADIUS, theme.accent, scale);
         }
         let color = theme::BODY.color(theme);
         if let Some(name) = self.icon {
@@ -400,7 +393,7 @@ impl TextInput {
                 width: width.min(room),
                 height: theme::DIVIDER,
             };
-            fill_rounded(canvas, underline, 0, theme.accent_text, scale);
+            fill_rounded(canvas, underline, 0, theme.accent, scale);
             x += width;
         }
         let caret = Rect {
@@ -409,7 +402,7 @@ impl TextInput {
             width: CARET,
             height,
         };
-        fill_rounded(canvas, caret, CARET / 2, theme.accent_text, scale);
+        fill_rounded(canvas, caret, CARET / 2, theme.accent, scale);
     }
 }
 

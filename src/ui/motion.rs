@@ -3,8 +3,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const QUICK: Duration = Duration::from_millis(200);
-pub const SLOW: Duration = Duration::from_millis(300);
+pub const QUICK: Duration = Duration::from_millis(120);
+pub const SLOW: Duration = Duration::from_millis(180);
 
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(400);
 

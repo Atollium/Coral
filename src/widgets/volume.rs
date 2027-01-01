@@ -9,7 +9,7 @@ use crate::{
     app::Coral,
     popup::{Kind, Tool},
     services::volume::{Control, Level, Sound, Target, FULL_PERCENT},
-    ui::{button, button::Button, icon::Icon, layout::icon, theme},
+    ui::{button::Button, icon::Icon, layout::icon},
 };
 
 const STEP: u32 = 5;
@@ -85,8 +85,7 @@ impl Coral {
         let slot = &mut self.bars[index].volume;
         match output {
             Some(output) => {
-                let y = (theme::BAR_HEIGHT - button::TILE) / 2;
-                let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol(output))));
+                let button = slot.get_or_insert_with(|| Button::tray(0, icon(symbol(output))));
                 button.content = icon(symbol(output));
                 button.danger.set(output.muted, Instant::now());
                 button.badge = Some(Icon::MicrophoneMuted);

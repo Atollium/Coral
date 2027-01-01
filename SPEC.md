@@ -22,19 +22,20 @@ It is a shell only, not a compositor or window manager.
 
 ## Design language
 
-Taken as inspiration from [bleh](https://github.com/katelyynn/bleh). No code or assets are copied, as bleh is GPL and Coral is MIT.
+Flat, dense and quiet. A surface earns attention only through what it does.
 
-- Panels float, apart from the bar. Sheets are 344 wide with radius 16; their cards sit 12 in with radius 12, and rows sit 4 inside a card.
-- The text face is Hanken Grotesk: 14 and 12 in regular, headings 16 in medium.
-- Neutrals carry a clear tint of the accent, which is amber by default. Icons beside text are the accent color.
-- Panel titles and lists have a heading with an icon, above their card.
-- Rows that belong together sit in a bordered card, a shade above the panel, with hairlines between them. A panel's title row stays outside its cards.
-- Tabs in a row are outlined chips; the selected one is tinted, with accent text and icon.
-- Dark surfaces are near black; cards are set off by a faint border more than by fill.
-- Icons are muted. Accent marks headings and the selected item.
-- Lists have no hairlines between rows; groups of settings, actions and menu items do.
+- Panels float apart from the bar, with one 1 px edge. No shadows, glows, gradients or shine.
+- Panels are flat: no cards inside them. A hairline separates groups, spacing separates rows.
+- One filled accent control per surface, for its main action or today. On switches and sliders are filled too.
+- Open, current and selected things are tinted. Buttons that sit apart from a list have an outline.
+- Status icons on the bar are 32; apps and the launcher are 40.
+- Headings carry no icons. List headings are small muted captions.
+- Tabs in a row are a segmented control, text only. The selected side tab is tinted.
+- Context menus are text only, in at most three groups. An item that asks for more ends with an ellipsis. The power menu keeps an icon on every row.
+- The current choice in a menu has a check mark.
+- Icons are muted. Accent marks what is selected or on, never headings or decoration.
 - A dialog that destroys nothing ends under a hairline: Cancel at the left, a filled button at the right.
-- Switches are 32 by 20 pills; the accent fills them from the left. Sliders have a thin track and a pill handle that widens while pressed.
+- Switches are 32 by 20: outlined when off, filled when on. Sliders have a thin track and a round handle.
 
 ## Bar
 
@@ -70,7 +71,7 @@ Modelled on Windows 11. It is finished when everything below works.
 - **Left-click, several windows:** open the previews to pick one.
 - **Left-click, pinned and closed:** start the app.
 - **Middle-click or Shift+click:** start a new window.
-- **Right-click:** menu, each row with an icon so the text shares one left edge, with the app's name (new window), Pin or Unpin, Move left or right, and Close window or Close all (asks first).
+- **Right-click:** menu with New window, Pin or Unpin, Move left or right, and Close window or Close all (asks first).
 - **Drag:** reorder. The order of pinned apps is saved.
 
 ### Hover popup and window previews
@@ -87,13 +88,14 @@ Modelled on Windows 11. It is finished when everything below works.
 
 | What | Motion |
 |---|---|
-| Hover, press, focus highlight | 200 ms fade |
-| Indicator line | 200 ms change of length and color |
-| Tooltip text changes | 200 ms change of width |
-| App opens or closes | 300 ms: icon scales and fades, neighbors slide to re-center |
+| Hover and press | 60 ms fade |
+| On, open and selected | 120 ms fade |
+| Indicator line | 120 ms change of length and color |
+| Tooltip text changes | 120 ms change of width |
+| App opens or closes | 180 ms: icon scales and fades, neighbors slide to re-center |
 | Click | the fill darkens while held; nothing moves |
 | Drag | other icons slide out of the way |
-| Popup, menu and launcher | 300 ms fade and 4 px slide, in and out |
+| Popup, menu and launcher | 180 ms fade and 4 px slide, in and out |
 | Minimize and restore | the compositor is told where the button is, so its animation can aim there |
 
 The reduced motion option turns all of these off. No frames are requested when nothing moves.
@@ -166,8 +168,9 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 ## Interactions
 
-- **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 200 ms.
+- **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 120 ms.
 - **Headers:** a panel with a switch or a way back has it as a header, with a dividing line under it. The launcher and volume have none.
+- **Empty states:** an empty launcher list says why, and how to pin when nothing is pinned.
 - **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
 - **Reduced motion:** a config option turns animations off.
@@ -186,35 +189,49 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Token | Values |
 |---|---|
 | Spacing | 2, 4, 8 |
-| Radius | 8 controls and cards, 12 panels; a shape nested in another takes the outer radius less its inset |
-| Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 48, 4 apart |
-| Panel padding | 4 on every side; 8 in the calendar |
-| Stroke | 1 lines, 2 focus, 4 marks |
-| Shadows | none |
+| Radius | 6 controls, rows and tooltips; 10 panels |
+| Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 44, 2 apart |
+| Padding | 4 in menus and the launcher; 8 in panels |
+| Panel width | 320; 240 for the calendar |
+| Stroke | 1 lines, 2 focus and tab lines, 4 marks |
+| Shadows and glows | none |
 | Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
-| Text styles | 14 and 12, each as `text` or `muted`, in regular; 16 medium for headings; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
-| Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `accent_text`, `danger` |
-| Motion | 200 ms states, 300 ms popups; movement eases with cubic-bezier(.205, .06, .05, .965), switches and tab lines with (.59, .01, .1, 1) |
+| Text styles | 14 and 12, each as `text` or `muted`, in regular; 14 medium for titles; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
+| Motion | 60 ms hover and press, 120 ms states, 180 ms popups; movement eases with cubic-bezier(.205, .06, .05, .965), switches with (.59, .01, .1, 1) |
 
-- **Dense:** little rounding and padding, the same everywhere. Sizes are tokens in `ui/theme.rs`.
+### Color
+
+| Role | Use |
+|---|---|
+| `bg` | the bar and text fields |
+| `surface` | panels, menus and tooltips |
+| `hover`, `pressed` | pointer states |
+| `selected`, `selected_hover`, `selected_pressed` | open, current or selected things |
+| `border` | the edge of panels and outlined buttons |
+| `divider` | lines inside a panel |
+| `outline` | the edge of a control that is off |
+| `text`, `muted` | primary and secondary words |
+| `accent`, `accent_hover`, `accent_pressed`, `on_accent` | the main action, switches, sliders, focus and marks |
+| `danger` | destructive, failed or needing attention |
+| `selection` | selected text |
+
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
-- **Red:** `danger` marks what is destructive, failed or needs attention: Forget, Clear all, ending the session, closing windows (on hover and focus), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
+- **Contrast:** text is 4.5:1 or better on every ground, accent marks and control outlines 3:1, for all accents in both themes. A test in `ui/theme.rs` holds this.
+- **Red:** `danger` marks Forget, Clear all, ending the session, closing windows (on hover and focus), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
 - **Readable:** errors, facts, questions and codes use `text` or `danger`. `muted` is for secondary lines and empty states.
-- **Color:** Evenlab, ported to Rust and tested against the original's output. Keep its MIT notice.
-- **Theme:** dark (default) and light. Dark starts at a soft charcoal, not near black, and each layer above it is lighter.
-- **Edges:** the line around a panel or along the bar is stronger than the lines inside it.
-- **Small icons:** the accent color beside text, red where the row is destructive.
-- **Accent:** seven pastels, blue by default. Changeable once there are settings. Dark text on them; a deeper shade for accent text and lines in light mode, including slider and switch tracks. Grays take a faint tint of the accent.
+- **Theme:** dark (default) and light. Neutrals take a faint tint of the accent.
+- **Accent:** seven, blue by default. Changeable once there are settings. Dark uses the pastel with dark text; light uses a deeper shade with white text.
 
-| Accent | Color | Evenlab |
+| Accent | Color | Hue |
 |---|---|---|
-| Red | #FF9B94 | 0.74 0.30 30 |
-| Orange | #FFB28D | 0.79 0.28 52 |
-| Yellow | #FDD492 | 0.87 0.24 80 |
-| Green | #81DCA2 | 0.81 0.25 152 |
-| Blue (default) | #81BDFC | 0.75 0.26 255 |
-| Purple | #C0ADFF | 0.75 0.27 292 |
-| Pink | #FF9FC2 | 0.76 0.29 358 |
+| Red | #FF9B94 | 24 |
+| Orange | #FFB28D | 47 |
+| Yellow | #FDD492 | 79 |
+| Green | #81DCA2 | 155 |
+| Blue (default) | #81BDFC | 251 |
+| Purple | #C0ADFF | 294 |
+| Pink | #FF9FC2 | 357 |
+
 - **Fonts:** Hanken Grotesk (default) and Geist Mono, bundled with their license.
 - **Icons:** MingCute. Line by default, Fill for active. Embed only those used.
 
@@ -230,7 +247,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Active** means on, open, selected or focused, depending on the component (toggle on, popup open, focused app).
 - States are built into the shared components and color tokens, so widgets never define them.
 - Each of the six must be visibly distinct, in dark and light themes.
-- Hover, press and active changes use the 200 ms transition.
+- Hover and press answer in 60 ms, active changes in 120 ms.
 - A keyboard focus ring is drawn on top of any state. A text field shows its caret instead.
 
 **Exceptions:** disabled is a single dimmed style with no hover or press response. A text field keeps one fill, or none as the header of a panel, so selected text stays visible.

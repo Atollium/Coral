@@ -13,10 +13,9 @@ use crate::{
         obex,
     },
     ui::{
-        button,
         button::Button,
         icon::Icon,
-        layout::{icon, label, parted_alert, parted_caption, titled, Element},
+        layout::{icon, label, parted_alert, parted_caption, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -280,8 +279,7 @@ impl Coral {
         } else {
             Icon::Bluetooth
         };
-        let y = (theme::BAR_HEIGHT - button::TILE) / 2;
-        let button = slot.get_or_insert_with(|| Button::tile(0, y, icon(symbol)));
+        let button = slot.get_or_insert_with(|| Button::tray(0, icon(symbol)));
         button.content = icon(symbol);
     }
 
@@ -364,7 +362,7 @@ impl Coral {
             Page::Devices => {
                 widget.rows = widget.status.devices.len();
                 widget.scroll.clamp(widget.rows);
-                let title = titled(Icon::Bluetooth, "Bluetooth");
+                let title = Element::Title("Bluetooth".into());
                 let row = sheet.push(title, theme::CONTROL, Action::ToggleBluetooth);
                 row.switch = Some(Fade::at(adapter.powered));
                 row.state.disabled = adapter.blocked;
@@ -382,7 +380,7 @@ impl Coral {
                 }
                 if adapter.powered {
                     let devices = widget.status.devices.iter();
-                    sheet.section(Icon::Bluetooth, "Devices");
+                    sheet.section("Devices");
                     sheet.start_list(widget.scroll.first);
                     for device in devices.skip(widget.scroll.first).take(LISTED) {
                         let name = text.truncate(&device.name, NAME);
@@ -472,15 +470,15 @@ impl Coral {
                         }
                         _ => {
                             let send = Action::SendFile(path.clone(), None);
-                            let row = sheet.action(Icon::Send, "Send file", send);
+                            let row = sheet.action(Icon::Send, "Send file…", send);
                             row.state.disabled = running.is_some();
                         }
                     }
                 }
                 let rename = Action::ShowDevices(Page::Rename(path.clone()));
-                sheet.action(Icon::Rename, "Rename", rename);
+                sheet.action(Icon::Rename, "Rename…", rename);
                 let forget = Action::ShowDevices(Page::Forget(path.clone()));
-                sheet.action(Icon::Forget, "Forget", forget).danger = Fade::at(true);
+                sheet.action(Icon::Forget, "Forget…", forget).danger = Fade::at(true);
             }
             Page::Browse(path, folder) => {
                 let name = folder.file_name().unwrap_or("/".as_ref());
@@ -521,8 +519,8 @@ impl Coral {
                 let back = Action::ShowDevices(Page::Details(path.clone()));
                 sheet.heading(text, &device.name, back);
                 sheet.field("New name", Icon::Rename, false);
-                let button = sheet.action(Icon::Check, "Save", Action::SubmitName);
-                button.state.disabled = typed.trim().is_empty();
+                let named = !typed.trim().is_empty();
+                sheet.primary(Icon::Check, "Save", named, Action::SubmitName);
             }
             Page::Pairing(path) => {
                 let name = widget.device(path).map_or("Pairing", |device| &device.name);
@@ -569,8 +567,8 @@ impl Coral {
                     }
                     Ask::Pin { digits } => {
                         sheet.field("PIN", Icon::Lock, false);
-                        let button = sheet.action(Icon::Connect, "Pair", Action::SubmitPin);
-                        button.state.disabled = !valid(&typed, *digits);
+                        let ready = valid(&typed, *digits);
+                        sheet.primary(Icon::Connect, "Pair", ready, Action::SubmitPin);
                     }
                 }
             }

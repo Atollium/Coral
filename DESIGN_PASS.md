@@ -54,13 +54,14 @@ Breaking these is a blocker.
 
 - Text is 4.5:1 or better, muted text included, in both themes.
 - Focus rings, meaningful icons and state fills are 3:1 or better.
-- The accent marks what is selected or on. It is never decoration.
+- The accent marks what is selected or on, and the one main action. It is never
+  decoration.
 - State is never shown by color alone.
 - All seven accents must pass, not only blue.
 
 ## Motion
 
-- 200 ms for states, 300 ms for popups. No other durations without a reason in
+- 60 ms for hover and press, 120 ms for states, 180 ms for popups. No other durations without a reason in
   SPEC.md.
 - Nothing flickers, jumps or replays its entrance when content updates.
 - Reduced motion turns all of it off.

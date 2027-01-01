@@ -13,7 +13,7 @@ use super::{
 };
 
 const RADIUS: u32 = theme::RADIUS_PANEL;
-const WIDTH: u32 = 367;
+const WIDTH: u32 = 320;
 pub const PADDING: u32 = theme::PANEL_PADDING;
 const FIELD: u32 = theme::CONTROL_L;
 const LINE: u32 = FIELD + 2 * PADDING;
@@ -24,6 +24,7 @@ const FOOT: u32 = theme::DIVIDER + footer::HEIGHT + 2 * PADDING;
 pub struct SearchPanel {
     pub input: TextInput,
     pub list: List,
+    pub empty: &'static str,
     size: (u32, u32),
     side: u32,
 }
@@ -40,6 +41,7 @@ impl SearchPanel {
         Self {
             input,
             list,
+            empty: "",
             size: (full, height),
             side,
         }
@@ -94,9 +96,24 @@ impl SearchPanel {
         );
         self.input.paint(canvas, theme, assets, scale, now);
         self.list.paint(canvas, theme, assets, scale, now);
+        if self.list.selected().is_none() {
+            self.paint_empty(canvas, theme, assets, scale);
+        }
         for y in [LINE, height - FOOT] {
             divider(canvas, 1, y, width - 2, false, theme.divider, scale);
         }
         border(canvas, panel, RADIUS, theme.border, scale);
+    }
+
+    fn paint_empty(&self, canvas: &mut PixmapMut, theme: &Theme, assets: &mut Assets, scale: u32) {
+        let (left, span) = self.list_span();
+        let style = theme::BODY_MUTED;
+        let (width, _) = assets.text.measure(self.empty, style);
+        let x = (left + span.saturating_sub(width) / 2) * scale;
+        let y = (TOP + theme::CONTROL) * scale;
+        let color = style.color(theme);
+        assets
+            .text
+            .draw(canvas, self.empty, style, scale, color, x, y);
     }
 }
