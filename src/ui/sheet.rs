@@ -311,6 +311,10 @@ impl<A: Default> Sheet<A> {
         self.reading(Element::Live(key.into(), value, DETAIL), height);
     }
 
+    pub fn graph(&mut self, key: &str, levels: Vec<u8>, height: u32) {
+        self.reading(Element::Graph(key.into(), levels, DETAIL), height);
+    }
+
     pub fn reading(&mut self, content: Element, height: u32) {
         self.still(content, height).state.readable = true;
     }

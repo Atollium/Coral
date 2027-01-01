@@ -430,6 +430,7 @@ impl Coral {
                     let state = with_battery(label(state), device.battery, line);
                     sheet.reading(state, theme::CONTROL_S);
                 }
+                sheet.divide();
                 let trust = Action::ToggleTrust(path.clone());
                 let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
                 row.switch = Some(Fade::at(device.trusted));

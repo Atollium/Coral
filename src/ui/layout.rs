@@ -2,7 +2,7 @@ use std::{path::PathBuf, rc::Rc};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{icon::Icon, spinner, state::Rect, text::Text, theme, Assets};
+use super::{graph, icon::Icon, spinner, state::Rect, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
 const ICON_GAP: u32 = theme::SPACE_S;
@@ -32,6 +32,7 @@ pub enum Element {
     Spinner,
     Rolling(String),
     Live(String, Option<String>, u32),
+    Graph(String, Vec<u8>, u32),
     Row(Vec<Element>),
     Column(Vec<Element>),
 }
@@ -168,6 +169,7 @@ impl Element {
             Element::Spinner => (spinner::SIDE, spinner::SIDE),
             Element::Rolling(value) => text.measure(value, theme::BODY),
             Element::Live(key, _, width) => (*width, text.measure(key, theme::CAPTION_MUTED).1),
+            Element::Graph(_, _, width) => (*width, graph::HEIGHT),
             Element::Label(label) => text.measure(label, theme::BODY),
             Element::Title(title) => text.measure(title, theme::TITLE),
             Element::Row(children) => {
@@ -229,7 +231,12 @@ impl Element {
     }
 
     pub fn updates(&self, old: &Element) -> bool {
-        matches!((self, old), (Element::Live(key, ..), Element::Live(before, ..)) if key == before)
+        matches!(
+            (self, old),
+            (Element::Live(key, ..), Element::Live(before, ..))
+                | (Element::Graph(key, ..), Element::Graph(before, ..))
+                if key == before
+        )
     }
 
     fn paint_live_value(
@@ -279,6 +286,7 @@ impl Element {
         let between = |a: u32, b: u32| (a as f32 + (b as f32 - a as f32) * t).round() as u32;
         let (x, y) = (between(from.0, to.0), between(from.1, to.1));
         match (old, self) {
+            (Element::Graph(..), Element::Graph(..)) => self.paint(canvas, assets, style, x, y),
             (Element::Rolling(a), Element::Rolling(b)) if a != b => {
                 let color = super::faded(style.color, style.opacity);
                 let scale = style.scale;
@@ -518,6 +526,17 @@ impl Element {
             Element::Live(..) => {
                 self.paint_live_key(canvas, assets, style, x, y);
                 self.paint_live_value(canvas, assets, style, x, y);
+            }
+            Element::Graph(_, levels, _) => {
+                let area = Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                };
+                let line = super::faded(style.color, style.opacity);
+                let baseline = super::faded(style.line, style.opacity);
+                graph::paint(canvas, levels, area, line, baseline, style.scale);
             }
             Element::Pair(key, value, _) => {
                 let scale = style.scale;

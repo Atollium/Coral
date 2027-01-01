@@ -1,5 +1,6 @@
 use std::{
     cmp::Ordering,
+    collections::VecDeque,
     time::{Duration, Instant},
 };
 
@@ -18,6 +19,7 @@ use crate::{
     services::network::{self, Control, Failure, Internet, Network, Security, Station, Status},
     ui::{
         button::Button,
+        graph,
         icon::Icon,
         layout::{icon, label, parted_alert, parted_caption, Element},
         popup::{Key, Popup},
@@ -33,6 +35,14 @@ const SAMPLE: Duration = Duration::from_secs(1);
 const WIDEST_RATE: &str = "999.9 MB/s";
 const UNKNOWN_RATE: &str = "Unknown";
 const TIP_NAME: u32 = 128;
+const QUIET_RATE: u64 = 10_000;
+
+#[derive(Clone, Copy)]
+struct Sample {
+    signal: u8,
+    received: u64,
+    sent: u64,
+}
 
 #[derive(Clone, Default, PartialEq)]
 pub enum Page {
@@ -62,6 +72,7 @@ pub struct Widget {
     sample: Option<(String, Instant, u64, u64)>,
     rates: Option<(u64, u64)>,
     unreadable: bool,
+    history: VecDeque<Sample>,
     watching: bool,
     scroll: Scroll,
 }
@@ -76,6 +87,7 @@ impl Widget {
             sample: None,
             rates: None,
             unreadable: false,
+            history: VecDeque::new(),
             watching: false,
             scroll: Scroll::default(),
         }
@@ -116,6 +128,7 @@ impl Widget {
         let Some((received, sent)) = traffic else {
             self.sample = None;
             self.rates = None;
+            self.history.clear();
             return;
         };
         let before = self.sample.as_ref().filter(|sample| sample.0 == interface);
@@ -125,6 +138,37 @@ impl Widget {
             (rate(received, old_received), rate(sent, old_sent))
         });
         self.sample = Some((interface.into(), now, received, sent));
+        self.remember();
+    }
+
+    fn signal(&self) -> Option<u8> {
+        let current = self.stations().iter().find(|station| station.current);
+        current.map(|station| station.signal)
+    }
+
+    fn remember(&mut self) {
+        let Some((received, sent)) = self.rates else {
+            return;
+        };
+        if self.history.len() == graph::SAMPLES {
+            self.history.pop_front();
+        }
+        self.history.push_back(Sample {
+            signal: self.signal().unwrap_or(0),
+            received,
+            sent,
+        });
+    }
+
+    fn signal_levels(&self) -> Vec<u8> {
+        self.history.iter().map(|sample| sample.signal).collect()
+    }
+
+    fn rate_levels(&self, speed: fn(&Sample) -> u64) -> Vec<u8> {
+        let peak = self.history.iter().map(speed).max().unwrap_or(0);
+        let ceiling = peak.max(QUIET_RATE);
+        let level = |sample: &Sample| (speed(sample) * u64::from(graph::FULL) / ceiling) as u8;
+        self.history.iter().map(level).collect()
     }
 
     fn speeds(&self, interface: &str) -> Option<(String, String)> {
@@ -485,7 +529,9 @@ impl Coral {
 
         let mut facts = Vec::new();
         if let Some(station) = station {
-            facts.push(("Signal", format!("{}%", station.signal)));
+            if !station.current {
+                facts.push(("Signal", format!("{}%", station.signal)));
+            }
             facts.push(("Security", security(station.security).into()));
         }
         let link = match station {
@@ -503,15 +549,12 @@ impl Coral {
                 facts.push(("Router", router.clone()));
             }
         }
-        let speeds = link
-            .zip(self.network.as_ref())
-            .map(|(link, widget)| widget.speeds(&link.interface).unzip());
         for (key, value) in facts {
             sheet.pair(&mut self.assets.text, key, &value, theme::CONTROL_S);
         }
-        if let Some((received, sent)) = speeds {
-            sheet.live("Download", received, theme::CONTROL_S);
-            sheet.live("Upload", sent, theme::CONTROL_S);
+        if let Some(link) = link {
+            let signal = station.map(|station| station.signal);
+            self.meters(sheet, &link.interface, signal);
         }
 
         let Some(station) = station else {
@@ -533,6 +576,24 @@ impl Coral {
             let action = Action::Show(Page::Forget(station.ssid.clone()));
             sheet.action(Icon::Forget, "Forget", action).warns = true;
         }
+    }
+
+    fn meters(&self, sheet: &mut Sheet<Action>, interface: &str, signal: Option<u8>) {
+        let Some(widget) = &self.network else {
+            return;
+        };
+        let (received, sent) = widget.speeds(interface).unzip();
+        sheet.divide();
+        if let Some(signal) = signal {
+            sheet.live("Signal", Some(format!("{signal}%")), theme::CONTROL_S);
+            sheet.graph("Signal", widget.signal_levels(), theme::CONTROL_S);
+        }
+        sheet.live("Download", received, theme::CONTROL_S);
+        let levels = widget.rate_levels(|sample| sample.received);
+        sheet.graph("Download", levels, theme::CONTROL_S);
+        sheet.live("Upload", sent, theme::CONTROL_S);
+        let levels = widget.rate_levels(|sample| sample.sent);
+        sheet.graph("Upload", levels, theme::CONTROL_S);
     }
 
     fn confirm_forget(&mut self, sheet: &mut Sheet<Action>, ssid: &[u8]) {
@@ -704,6 +765,7 @@ impl Coral {
         widget.watching = true;
         widget.sample = None;
         widget.rates = None;
+        widget.history.clear();
         widget.measure(&interface);
         let qh = qh.clone();
         let timer = Timer::from_duration(SAMPLE);
