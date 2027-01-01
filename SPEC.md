@@ -27,13 +27,15 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Panels float apart from the bar, with one 1 px edge. No shadows, glows, gradients or shine.
 - Panels are flat: no cards inside them. A hairline separates groups, spacing separates rows.
 - One filled accent control per surface, for its main action or today. On switches and sliders are filled too.
-- Open, current and selected things are tinted. Buttons that sit apart from a list have an outline.
+- Open, current and selected things are a step of gray, never a tint. A connected network or device also has an accent icon. Buttons that sit apart from a list have an outline.
 - Status icons on the bar are 32; apps and the launcher are 40.
 - Headings carry no icons. List headings are small muted captions.
-- Tabs in a row are a segmented control, text only. The selected side tab is tinted.
+- Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover. The selected side tab is a step of gray.
+- Facts are a muted name at the left and the value at the right.
 - Context menus are text only, in at most three groups. An item that asks for more ends with an ellipsis. The power menu keeps an icon on every row.
 - The current choice in a menu has a check mark.
-- Icons are muted. Accent marks what is selected or on, never headings or decoration.
+- Icons are muted. Accent is only for what is on or connected, the main action, focus, the caret, the focused app's capsule and a menu's check mark. Never navigation, headings or decoration.
+- An action that asks first ends with an ellipsis and turns red only on hover or focus. The button that commits it is red.
 - A dialog that destroys nothing ends under a hairline: Cancel at the left, a filled button at the right.
 - Switches are 32 by 20: outlined when off, filled when on. Sliders have a thin track and a round handle.
 
@@ -48,7 +50,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Volume (output and 
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab, which also reach the foot row. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. A foot row has the user name and power options; options that end the session ask first, with Cancel focused. No shortcut hints are written in the interface.
+- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab, which also reach the foot row. Type to search all apps; arrows, Page Up and Page Down move; Enter starts. Escape clears the search, then closes; a click outside closes. Right-click pins to the taskbar. A foot row has the user name and power options; options that end the session ask first, with Cancel focused. No shortcut hints are written in the interface.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -122,8 +124,8 @@ Uses NetworkManager over the system D-Bus. It is finished when everything below 
 - **Tooltip:** the connection's name, what is wrong with it, and the download and upload speed, sampled once a second only while it is open.
 - **Signal:** each network in the list shows its strength over the same dim full-strength icon, connected or not.
 - **Click:** a popup, kept 8 px from the screen edge, with a Wi-Fi toggle and the networks in range: the current one first and marked, then saved ones, then the strongest. Five show at a time; scroll for more.
-- **Connecting:** a click connects to an open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
-- **Details:** connected and saved networks have a chevron, and a click shows signal, security, addresses and speeds, with Connect or Disconnect, and Forget in red (asks first).
+- **Connecting:** a click connects to a saved or open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
+- **Details:** opened by a click on the connected network or the chevron of a saved one. They show signal, security, addresses and speeds, with Connect or Disconnect, and Forget in red (asks first).
 - **Right-click:** turns Wi-Fi on or off.
 - **Keyboard:** arrows move, Enter chooses, Escape goes back, then closes.
 - **Not in version 1:** VPN, static addresses, hidden and enterprise networks.
@@ -137,7 +139,7 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 - **Click:** a popup, kept 8 px from the screen edge, with a Bluetooth toggle and devices: connected first and marked, then paired, then nearby, each by name. Five show at a time; scroll for more.
 - **Discovery:** only while the popup is open, paused while pairing or connecting.
 - **Connecting:** a click connects a paired device, or pairs, trusts and connects a new one. A code to confirm or type is shown in the popup, and a PIN is entered there. A failure is shown there. Closing the popup cancels a pairing.
-- **Details:** opened by a click on a connected device or the chevron of a paired one. A Trusted switch at the top, then state, battery, type, address, services, signal where known, Connect or Disconnect, Rename, and Forget in red (asks first).
+- **Details:** opened by a click on a connected device or the chevron of a paired one. State and battery, then type, address, services and signal where known, then Connect or Disconnect, Send file, a Trusted switch, Rename and Forget (asks first).
 - **Incoming pairing:** while the popup is open this machine can be found, and another device's request is confirmed there.
 - **Adapters:** with more than one, a row switches which one the toggle, list and icon follow.
 - **Right-click:** turns Bluetooth on or off.
@@ -201,36 +203,39 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 ### Color
 
-| Role | Use |
-|---|---|
-| `bg` | the bar and text fields |
-| `surface` | panels, menus and tooltips |
-| `hover`, `pressed` | pointer states |
-| `selected`, `selected_hover`, `selected_pressed` | open, current or selected things |
-| `border` | the edge of panels and outlined buttons |
-| `divider` | lines inside a panel |
-| `outline` | the edge of a control that is off |
-| `text`, `muted` | primary and secondary words |
-| `accent`, `accent_hover`, `accent_pressed`, `on_accent` | the main action, switches, sliders, focus and marks |
-| `danger` | destructive, failed or needing attention |
-| `selection` | selected text |
+Colors are EvenLab lightness, chroma and hue, converted in `ui/color.rs`. EvenLab lightness is CIE L*, so one lightness gives the same contrast at every hue. Surfaces and text are pure gray, with no chroma.
+
+| Role | Dark | Light | Use |
+|---|---|---|---|
+| `bg` | 0.11 | 0.955 | the bar, text fields and segmented tracks |
+| `surface` | 0.15 | 1.0 | panels, menus and tooltips |
+| `hover`, `pressed` | 0.21, 0.27 | 0.92, 0.84 | pointer states |
+| `selected`, `selected_hover`, `selected_pressed` | 0.25, 0.29, 0.31 | 0.875, 0.855, 0.82 | open, current or selected things |
+| `thumb` | 0.26 | 1.0 | the selected segment of tabs |
+| `divider`, `border` | 0.23, 0.28 | 0.905, 0.855 | lines inside a panel; the edge of panels and outlined buttons |
+| `outline` | 0.52 | 0.57 | the edge of a control that is off, and the scrollbar |
+| `faint` | 0.50 | 0.62 | disabled controls |
+| `muted`, `text` | 0.76, 0.94 | 0.35, 0.16 | secondary and primary words |
+| `accent`, `accent_hover`, `accent_pressed`, `on_accent` | 0.76 | 0.42 | the main action, switches, sliders, focus and marks |
+| `danger` | 0.75 | 0.355 | destructive, failed or needing attention |
+| `selection` | mixed | mixed | selected text |
 
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
-- **Contrast:** text is 4.5:1 or better on every ground, accent marks and control outlines 3:1, for all accents in both themes. A test in `ui/theme.rs` holds this.
-- **Red:** `danger` marks Forget, Clear all, ending the session, closing windows (on hover and focus), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
-- **Readable:** errors, facts, questions and codes use `text` or `danger`. `muted` is for secondary lines and empty states.
-- **Theme:** dark (default) and light. Neutrals take a faint tint of the accent.
-- **Accent:** seven, blue by default. Changeable once there are settings. Dark uses the pastel with dark text; light uses a deeper shade with white text.
+- **Contrast:** text, muted and danger are 4.5:1 or better on every ground, accent marks and control outlines 3:1, for all accents in both themes. A test in `ui/theme.rs` holds this.
+- **Red:** `danger` marks ending the session, Forget, Clear all and closing windows (on hover and focus, and on the button that commits), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
+- **Readable:** errors, facts, questions and codes use `text` or `danger`. `muted` is for secondary lines, fact names and empty states.
+- **Theme:** dark (default) and light.
+- **Accent:** seven, blue by default. Changeable once there are settings. Dark uses a light shade with dark text; light uses a deep shade with white text.
 
-| Accent | Color | Hue |
+| Accent | Chroma | Hue |
 |---|---|---|
-| Red | #FF9B94 | 24 |
-| Orange | #FFB28D | 47 |
-| Yellow | #FDD492 | 79 |
-| Green | #81DCA2 | 155 |
-| Blue (default) | #81BDFC | 251 |
-| Purple | #C0ADFF | 294 |
-| Pink | #FF9FC2 | 357 |
+| Red | 0.258 | 30.6 |
+| Orange | 0.244 | 52.4 |
+| Yellow | 0.239 | 80.0 |
+| Green | 0.250 | 152.2 |
+| Blue (default) | 0.261 | 255.1 |
+| Purple | 0.268 | 292.2 |
+| Pink | 0.247 | 358.3 |
 
 - **Fonts:** Hanken Grotesk (default) and Geist Mono, bundled with their license.
 - **Icons:** MingCute. Line by default, Fill for active. Embed only those used.

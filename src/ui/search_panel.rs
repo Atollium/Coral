@@ -24,7 +24,7 @@ const FOOT: u32 = theme::DIVIDER + footer::HEIGHT + 2 * PADDING;
 pub struct SearchPanel {
     pub input: TextInput,
     pub list: List,
-    pub empty: &'static str,
+    pub empty: (&'static str, &'static str),
     size: (u32, u32),
     side: u32,
 }
@@ -41,7 +41,7 @@ impl SearchPanel {
         Self {
             input,
             list,
-            empty: "",
+            empty: ("", ""),
             size: (full, height),
             side,
         }
@@ -107,13 +107,16 @@ impl SearchPanel {
 
     fn paint_empty(&self, canvas: &mut PixmapMut, theme: &Theme, assets: &mut Assets, scale: u32) {
         let (left, span) = self.list_span();
-        let style = theme::BODY_MUTED;
-        let (width, _) = assets.text.measure(self.empty, style);
-        let x = (left + span.saturating_sub(width) / 2) * scale;
-        let y = (TOP + theme::CONTROL) * scale;
-        let color = style.color(theme);
-        assets
-            .text
-            .draw(canvas, self.empty, style, scale, color, x, y);
+        let (title, hint) = self.empty;
+        let mut y = TOP + theme::CONTROL;
+        for (line, style) in [(title, theme::BODY), (hint, theme::CAPTION_MUTED)] {
+            let (width, height) = assets.text.measure(line, style);
+            let x = (left + span.saturating_sub(width) / 2) * scale;
+            let color = style.color(theme);
+            assets
+                .text
+                .draw(canvas, line, style, scale, color, x, y * scale);
+            y += height + theme::SPACE_XS;
+        }
     }
 }

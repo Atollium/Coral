@@ -1,4 +1,4 @@
-use super::{color::oklch, state::mix};
+use super::{color::lch, state::mix};
 
 pub const SPACE_XXS: u32 = 2;
 pub const SPACE_XS: u32 = 4;
@@ -104,29 +104,32 @@ pub enum Accent {
 }
 
 impl Accent {
-    fn pastel(self) -> u32 {
+    fn chroma_hue(self) -> (f64, f64) {
         match self {
-            Self::Red => 0xffff_9b94,
-            Self::Orange => 0xffff_b28d,
-            Self::Yellow => 0xfffd_d492,
-            Self::Green => 0xff81_dca2,
-            Self::Blue => 0xff81_bdfc,
-            Self::Purple => 0xffc0_adff,
-            Self::Pink => 0xffff_9fc2,
+            Self::Red => (0.258, 30.6),
+            Self::Orange => (0.244, 52.4),
+            Self::Yellow => (0.239, 80.0),
+            Self::Green => (0.250, 152.2),
+            Self::Blue => (0.261, 255.1),
+            Self::Purple => (0.268, 292.2),
+            Self::Pink => (0.247, 358.3),
         }
     }
+}
 
-    fn hue(self) -> f64 {
-        match self {
-            Self::Red => 24.0,
-            Self::Orange => 47.0,
-            Self::Yellow => 79.0,
-            Self::Green => 155.0,
-            Self::Blue => 251.0,
-            Self::Purple => 294.0,
-            Self::Pink => 357.0,
-        }
-    }
+const DARK_ACCENT: f64 = 0.76;
+const LIGHT_ACCENT: f64 = 0.42;
+const DANGER_CHROMA_DARK: f64 = 0.30;
+const DANGER_CHROMA_LIGHT: f64 = 0.34;
+const DANGER_HUE: f64 = 30.0;
+const ACCENT_HOVER: f32 = 0.12;
+const ACCENT_PRESS_DARK: f32 = 0.12;
+const ACCENT_PRESS_LIGHT: f32 = 0.24;
+const SELECTION_DARK: f32 = 0.30;
+const SELECTION_LIGHT: f32 = 0.22;
+
+fn gray(lightness: f64) -> u32 {
+    lch(lightness, 0.0, 0.0)
 }
 
 #[derive(Clone, Copy)]
@@ -138,9 +141,11 @@ pub struct Theme {
     pub selected: u32,
     pub selected_hover: u32,
     pub selected_pressed: u32,
+    pub thumb: u32,
     pub border: u32,
     pub divider: u32,
     pub outline: u32,
+    pub faint: u32,
     pub text: u32,
     pub muted: u32,
     pub accent: u32,
@@ -153,61 +158,61 @@ pub struct Theme {
 
 impl Theme {
     pub fn dark(accent: Accent) -> Self {
-        let hue = accent.hue();
-        let neutral = |lightness| oklch(lightness, 0.008, hue);
-        let bg = neutral(0.17);
-        let surface = neutral(0.21);
-        let text = neutral(0.93);
-        let fill = accent.pastel();
-        let tinted = |amount| mix(surface, fill, amount);
+        let (chroma, hue) = accent.chroma_hue();
+        let fill = lch(DARK_ACCENT, chroma, hue);
+        let bg = gray(0.11);
+        let surface = gray(0.15);
+        let text = gray(0.94);
         Self {
             bg,
             surface,
-            hover: neutral(0.26),
-            pressed: neutral(0.30),
-            selected: tinted(0.11),
-            selected_hover: tinted(0.15),
-            selected_pressed: tinted(0.19),
-            border: neutral(0.34),
-            divider: neutral(0.29),
-            outline: neutral(0.56),
+            hover: gray(0.21),
+            pressed: gray(0.27),
+            selected: gray(0.25),
+            selected_hover: gray(0.29),
+            selected_pressed: gray(0.31),
+            thumb: gray(0.26),
+            border: gray(0.28),
+            divider: gray(0.23),
+            outline: gray(0.52),
+            faint: gray(0.50),
             text,
-            muted: neutral(0.73),
+            muted: gray(0.76),
             accent: fill,
-            accent_hover: mix(fill, text, 0.12),
-            accent_pressed: mix(fill, bg, 0.12),
-            on_accent: oklch(0.20, 0.02, hue),
-            danger: oklch(0.74, 0.15, 25.0),
-            selection: tinted(0.30),
+            accent_hover: mix(fill, text, ACCENT_HOVER),
+            accent_pressed: mix(fill, bg, ACCENT_PRESS_DARK),
+            on_accent: gray(0.15),
+            danger: lch(0.75, DANGER_CHROMA_DARK, DANGER_HUE),
+            selection: mix(surface, fill, SELECTION_DARK),
         }
     }
 
     pub fn light(accent: Accent) -> Self {
-        let hue = accent.hue();
-        let neutral = |lightness, chroma| oklch(lightness, chroma, hue);
-        let surface = neutral(0.99, 0.003);
-        let text = neutral(0.24, 0.015);
-        let fill = oklch(0.48, 0.12, hue);
-        let tinted = |amount| mix(surface, accent.pastel(), amount);
+        let (chroma, hue) = accent.chroma_hue();
+        let fill = lch(LIGHT_ACCENT, chroma, hue);
+        let surface = gray(1.0);
+        let text = gray(0.16);
         Self {
-            bg: neutral(0.955, 0.006),
+            bg: gray(0.955),
             surface,
-            hover: neutral(0.93, 0.008),
-            pressed: neutral(0.90, 0.01),
-            selected: tinted(0.22),
-            selected_hover: tinted(0.32),
-            selected_pressed: tinted(0.42),
-            border: neutral(0.86, 0.008),
-            divider: neutral(0.915, 0.008),
-            outline: neutral(0.62, 0.008),
+            hover: gray(0.92),
+            pressed: gray(0.84),
+            selected: gray(0.875),
+            selected_hover: gray(0.855),
+            selected_pressed: gray(0.82),
+            thumb: surface,
+            border: gray(0.855),
+            divider: gray(0.905),
+            outline: gray(0.57),
+            faint: gray(0.62),
             text,
-            muted: neutral(0.47, 0.015),
+            muted: gray(0.35),
             accent: fill,
-            accent_hover: mix(fill, text, 0.12),
-            accent_pressed: mix(fill, text, 0.24),
+            accent_hover: mix(fill, text, ACCENT_HOVER),
+            accent_pressed: mix(fill, text, ACCENT_PRESS_LIGHT),
             on_accent: surface,
-            danger: oklch(0.51, 0.18, 27.0),
-            selection: tinted(0.50),
+            danger: lch(0.355, DANGER_CHROMA_LIGHT, DANGER_HUE),
+            selection: mix(surface, fill, SELECTION_LIGHT),
         }
     }
 }
@@ -260,9 +265,10 @@ mod tests {
                 theme.selected,
                 theme.selected_hover,
                 theme.selected_pressed,
+                theme.thumb,
             ];
             for ground in grounds {
-                for color in [theme.text, theme.muted] {
+                for color in [theme.text, theme.muted, theme.danger] {
                     assert!(contrast(color, ground) >= READABLE);
                 }
                 assert!(contrast(theme.accent, ground) >= VISIBLE);
@@ -270,7 +276,6 @@ mod tests {
             for fill in [theme.accent, theme.accent_hover, theme.accent_pressed] {
                 assert!(contrast(theme.on_accent, fill) >= READABLE);
             }
-            assert!(contrast(theme.danger, theme.surface) >= READABLE);
             assert!(contrast(theme.outline, theme.surface) >= VISIBLE);
         }
     }

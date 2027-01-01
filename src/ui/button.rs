@@ -222,7 +222,7 @@ impl Button {
     ) {
         let (background, color) = self.state.colors(theme, now);
         let symbol = if self.state.on_surface {
-            let lit = if self.state.subtle {
+            let lit = if self.state.marked {
                 theme.accent
             } else {
                 color
@@ -234,15 +234,11 @@ impl Button {
         let (background, color, symbol) = if self.bare {
             let (hovered, pressed) = self.state.pointer_levels(now);
             let chosen = self.state.active();
-            let (rest, over, down) = if chosen {
-                (theme.selected, theme.selected_hover, theme.selected_pressed)
-            } else {
-                (theme.bg, theme.hover, theme.pressed)
-            };
-            let wash = mix(mix(rest, over, hovered), down, pressed);
+            let wash = mix(mix(theme.bg, theme.hover, hovered), theme.pressed, pressed);
             let lit = self.state.active_level(now).max(hovered);
             let quiet = mix(theme.muted, theme.text, lit);
-            ((hovered.max(pressed) > 0.0).then_some(wash), quiet, quiet)
+            let washed = !chosen && hovered.max(pressed) > 0.0;
+            (washed.then_some(wash), quiet, quiet)
         } else {
             (background, color, symbol)
         };
@@ -358,9 +354,14 @@ impl Button {
         }
 
         if let Some(name) = self.trailing {
+            let tone = if name == Icon::Check {
+                theme.accent
+            } else {
+                theme.muted
+            };
             let style = Style {
-                color: theme.muted,
-                symbol: theme.muted,
+                color: tone,
+                symbol: tone,
                 muted: theme.muted,
                 line: theme.divider,
                 danger: theme.danger,
@@ -397,7 +398,7 @@ impl Button {
                 height: MARK_HEIGHT,
             };
             if bar.width > 2 * theme::RADIUS_MARK {
-                let color = mix(theme.accent, theme.muted, drain.held);
+                let color = mix(theme.outline, theme.border, drain.held);
                 fill_rounded(canvas, bar, theme::RADIUS_MARK, color, scale);
             }
         }
@@ -420,7 +421,7 @@ impl Button {
             );
         }
         if self.state.focused {
-            let color = if self.state.active() {
+            let color = if self.state.active() && !self.state.subtle {
                 theme.text
             } else {
                 theme.accent

@@ -442,12 +442,13 @@ impl Coral {
         row.ghost = (station.signal < STRONG_SIGNAL).then_some(Icon::WifiHigh);
         if station.current {
             current(row);
-        }
-        if !joinable(station) && !station.current {
+            row.trailing = Some(Icon::Next);
+        } else if !joinable(station) {
             row.trailing = Some(Icon::Lock);
             row.state.disabled = !usable(station);
-        } else if station.current || station.saved {
-            row.trailing = Some(Icon::Next);
+        } else if station.saved {
+            let details = Action::Show(Page::Station(station.ssid.clone()));
+            sheet.corner(Icon::Next, details);
         }
     }
 
@@ -488,8 +489,7 @@ impl Coral {
             facts.push(("Upload", sent));
         }
         for (key, value) in facts {
-            let fact = format!("{key}: {value}");
-            sheet.fact(&mut self.assets.text, &fact, theme::CONTROL_S);
+            sheet.pair(&mut self.assets.text, key, &value, theme::CONTROL_S);
         }
 
         let Some(station) = station else {
@@ -509,7 +509,7 @@ impl Coral {
         }
         if station.saved {
             let action = Action::Show(Page::Forget(station.ssid.clone()));
-            sheet.action(Icon::Forget, "Forget…", action).danger = Fade::at(true);
+            sheet.action(Icon::Forget, "Forget…", action).warns = true;
         }
     }
 
@@ -577,7 +577,7 @@ impl Coral {
         let Some(station) = station.filter(|_| button == BTN_LEFT) else {
             return;
         };
-        let page = if station.current || station.saved {
+        let page = if station.current {
             Page::Station(ssid.to_vec())
         } else if joinable(station) {
             if !joining(&widget.status, ssid) {

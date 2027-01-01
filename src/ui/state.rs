@@ -88,6 +88,7 @@ pub struct State {
     pub disabled: bool,
     pub readable: bool,
     pub nested: bool,
+    pub marked: bool,
 }
 
 pub fn mix(from: u32, to: u32, t: f32) -> u32 {
@@ -174,7 +175,7 @@ impl State {
             let color = if self.readable {
                 theme.text
             } else {
-                theme.muted
+                theme.faint
             };
             return (None, color);
         }

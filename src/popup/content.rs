@@ -157,7 +157,7 @@ impl Coral {
 
         let count = windows.len() as u32;
         let wide = count * (CARD_WIDTH + GAP) - GAP + 2 * PADDING;
-        let cards = self.captures.available() && wide + 16 <= width;
+        let cards = self.captures.available() && wide + 2 * theme::SCREEN_GAP <= width;
         let mut items = Vec::new();
         let mut actions = Vec::new();
         for (i, window) in windows.iter().enumerate() {
@@ -231,7 +231,12 @@ impl Coral {
             actions.push(Action::Launch(app.into()));
         }
         let launchers = rows.len();
-        rows.push(label(if pinned { "Unpin" } else { "Pin" }));
+        let pin = if pinned {
+            "Unpin from taskbar"
+        } else {
+            "Pin to taskbar"
+        };
+        rows.push(label(pin));
         actions.push(Action::Pin(app.into(), !pinned));
         if let Some((place, count)) = self.bars[index].taskbar.place_in_group(app) {
             if place > 0 {

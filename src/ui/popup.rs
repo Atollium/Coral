@@ -260,6 +260,9 @@ impl Popup {
 
     pub fn set_focus(&mut self, focus: Option<usize>) {
         self.focus = focus;
+        if let Some(field) = &mut self.field {
+            field.resting = focus.is_some();
+        }
         for (i, item) in self.items.iter_mut().enumerate() {
             item.state.focused = focus == Some(i);
         }

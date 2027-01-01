@@ -4,24 +4,26 @@ Written 2027-01-01. Read AGENTS.md first, then SPEC.md.
 
 ## Current state
 
-The design was refactored: fewer color tokens, flat panels, no shadows or glows,
-narrower panels, smaller status buttons and calendar, outlined and filled buttons,
-and launcher empty states. SPEC.md describes it.
+A second design pass: colors are EvenLab again, surfaces are pure gray, accent
+and red are kept for where they matter, and several flows changed (see SPEC.md).
 
 Nothing here was built, formatted or tested by the agent. Contrast was calculated
 in a separate script.
 
 ## To check on screen
 
-- Every surface in dark and light.
-- Panel heights: long Bluetooth details and notification history.
-- Long names in the launcher, notifications and device lists.
-- Status buttons at the bar's edge, and the muted microphone and unread marks on them.
+- Every surface in dark and light, and hover against selected on the bar.
+- Wi-Fi: click a saved network, open its details with the arrow, and move through
+  a scrolled list with the keyboard.
+- Launcher: the empty Pinned tab, and Escape with and without a search.
+- Fact rows with long values in network and Bluetooth details.
+- The password field when the keyboard moves to Connect.
 
 ## Not done
 
 - Forget and Clear all keep stacked buttons, so a double click cannot land on the
   destructive one.
+- Right-click on the network and Bluetooth icons still switches them off at once.
 - The surface checklist in DESIGN_PASS.md is unticked.
 
 ## Decisions from the maintainer
@@ -29,3 +31,4 @@ in a separate script.
 - Floating panels, not panels joined to the bar.
 - A visual identity comes from shape, layout and components, not only color.
 - No shadows or glows. Modern, clean and functional, without oversized padding.
+- Neutral gray surfaces, accent only where it matters, EvenLab colors.

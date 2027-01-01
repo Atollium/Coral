@@ -23,6 +23,7 @@ pub enum Element {
     Display(String),
     Alert(String, theme::Type),
     Stack(Vec<Element>),
+    Pair(String, String, u32),
     Image(Option<PathBuf>, u32),
     Thumbnail(Option<Rc<Pixmap>>),
     Rule,
@@ -146,6 +147,7 @@ impl Element {
             Element::Muted(muted) => text.measure(muted, theme::BODY_MUTED),
             Element::Display(display) => text.measure(display, theme::DISPLAY),
             Element::Alert(alert, size) => text.measure(alert, *size),
+            Element::Pair(key, _, width) => (*width, text.measure(key, theme::CAPTION_MUTED).1),
             Element::Stack(children) => {
                 children
                     .iter()
@@ -252,6 +254,11 @@ impl Element {
             | (Element::Detail(a), Element::Detail(b))
             | (Element::Alert(a, _), Element::Alert(b, _))
                 if words(a).eq(words(b)) =>
+            {
+                self.paint(canvas, assets, style, x, y)
+            }
+            (Element::Pair(a, before, _), Element::Pair(b, after, _))
+                if a == b && words(before).eq(words(after)) =>
             {
                 self.paint(canvas, assets, style, x, y)
             }
@@ -390,6 +397,28 @@ impl Element {
                     scale,
                     super::faded(style.danger, style.opacity),
                     x * scale,
+                    y * scale,
+                );
+            }
+            Element::Pair(key, value, _) => {
+                let scale = style.scale;
+                let end = x + width - assets.text.measure(value, theme::CAPTION).0.min(width);
+                assets.text.draw(
+                    canvas,
+                    key,
+                    theme::CAPTION_MUTED,
+                    scale,
+                    super::faded(style.muted, style.opacity),
+                    x * scale,
+                    y * scale,
+                );
+                assets.text.draw(
+                    canvas,
+                    value,
+                    theme::CAPTION,
+                    scale,
+                    super::faded(style.color, style.opacity),
+                    end * scale,
                     y * scale,
                 );
             }

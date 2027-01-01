@@ -301,6 +301,12 @@ impl<A: Default> Sheet<A> {
         self.fact(text, message, height).danger = Fade::at(true);
     }
 
+    pub fn pair(&mut self, text: &mut Text, key: &str, value: &str, height: u32) {
+        let taken = text.measure(key, theme::CAPTION).0 + theme::SPACE_S;
+        let value = text.truncate_at(value, DETAIL.saturating_sub(taken), theme::CAPTION);
+        self.reading(Element::Pair(key.into(), value, DETAIL), height);
+    }
+
     pub fn reading(&mut self, content: Element, height: u32) {
         self.still(content, height).state.readable = true;
     }
@@ -357,6 +363,7 @@ impl<A: Default> Sheet<A> {
 
 pub fn current(row: &mut Button) {
     row.state.set_active(true);
+    row.state.marked = true;
 }
 
 #[derive(Default)]

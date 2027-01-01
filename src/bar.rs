@@ -303,20 +303,15 @@ impl Coral {
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             bar.taskbar
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
-            if let Some(network) = &bar.network {
-                network.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
-            }
-            if let Some(bluetooth) = &bar.bluetooth {
-                bluetooth.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
-            }
-            if let Some(volume) = &bar.volume {
-                volume.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
-            }
-            if let Some(bell) = &bar.bell {
-                bell.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
-            }
-            if let Some(minimize) = &bar.minimize {
-                minimize.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            let widgets = [
+                &bar.network,
+                &bar.bluetooth,
+                &bar.volume,
+                &bar.bell,
+                &bar.minimize,
+            ];
+            for button in widgets.into_iter().flatten() {
+                button.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
             bar.clock
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
@@ -348,16 +343,21 @@ impl Coral {
         }
 
         let surface = bar.layer.wl_surface();
-        if !bar.frame_pending
-            && (bar.launcher.animating(now)
-                || bar.taskbar.animating(now)
-                || bar.clock.animating(now)
-                || bar.network.as_ref().is_some_and(|n| n.animating(now))
-                || bar.bluetooth.as_ref().is_some_and(|b| b.animating(now))
-                || bar.volume.as_ref().is_some_and(|v| v.animating(now))
-                || bar.bell.as_ref().is_some_and(|b| b.animating(now))
-                || bar.minimize.as_ref().is_some_and(|m| m.animating(now)))
-        {
+        let widgets = [
+            &bar.network,
+            &bar.bluetooth,
+            &bar.volume,
+            &bar.bell,
+            &bar.minimize,
+        ];
+        let moving = bar.launcher.animating(now)
+            || bar.taskbar.animating(now)
+            || bar.clock.animating(now)
+            || widgets
+                .into_iter()
+                .flatten()
+                .any(|button| button.animating(now));
+        if !bar.frame_pending && moving {
             surface.frame(qh, surface.clone());
             bar.frame_pending = true;
         }

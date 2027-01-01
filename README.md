@@ -51,9 +51,9 @@ The icon right of the speaker shows the connection, in red when it has no
 internet, with the missing signal dimmed behind it. Rest on it to see the name
 and the current speeds, right-click it to turn Wi-Fi on or off, and click it for
 the networks in range: saved ones first, then the strongest, five at a time with
-the rest a scroll away. Click an open one to connect; a new secured one asks for
-its password. A connected or saved one opens its details and speeds, where you
-can connect, disconnect or forget it. Hidden and enterprise networks cannot be
+the rest a scroll away. Click a saved or open one to connect; a new secured one
+asks for its password. The connected one, or the arrow of a saved one, opens its
+details and speeds, where you can connect, disconnect or forget it. Hidden and enterprise networks cannot be
 joined yet. It needs NetworkManager, and is hidden without it.
 
 ## Bluetooth
@@ -96,12 +96,13 @@ Page Down and Home do the same from the keyboard, and Escape closes.
 
 Click the launcher button and type to search all apps. Tabs at the side list
 pinned apps, all apps or one category. Tab and Shift+Tab switch tabs and reach
-the settings and power buttons. Arrows and Page Up and Page Down move, Enter
-starts the app, and Escape or a click outside closes. The list also scrolls with
+the power button. Arrows and Page Up and Page Down move, Enter
+starts the app. Escape clears the search, then closes, and a click outside
+closes. The list also scrolls with
 the wheel. Right-click an app, or press the Menu key or Shift+F10, to open or
 pin it. Ctrl+P pins or unpins the selected app.
 
-The bar at the bottom shows your name, a settings button (disabled until there are settings)
+The bar at the bottom shows your name
 and a power button with Restart, Shut down, Suspend and, when `XDG_SESSION_ID`
 is set, Log out. All but Suspend ask first. These use `systemctl` and
 `loginctl`, and act on the real machine even from a nested labwc.

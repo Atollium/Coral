@@ -412,10 +412,6 @@ impl Coral {
                 let device = widget.device(path)?;
                 let back = Action::ShowDevices(Page::Devices);
                 sheet.heading(text, &device.name, back);
-                let trust = Action::ToggleTrust(path.clone());
-                let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
-                row.switch = Some(Fade::at(device.trusted));
-                sheet.divide();
                 if let Some(failed) = widget.failure(path) {
                     sheet.warning(text, failed, theme::CONTROL_S);
                 } else if let Some(transfer) = widget.transfer(path) {
@@ -435,17 +431,17 @@ impl Coral {
                     sheet.reading(state, theme::CONTROL_S);
                 }
                 let mut facts = vec![
-                    format!("Type: {}", describe(device.kind)),
-                    format!("Address: {}", device.address),
+                    ("Type", describe(device.kind).to_string()),
+                    ("Address", device.address.clone()),
                 ];
                 if !device.services.is_empty() {
-                    facts.push(format!("Services: {}", device.services.join(", ")));
+                    facts.push(("Services", device.services.join(", ")));
                 }
                 if let Some(signal) = device.signal {
-                    facts.push(format!("Signal: {signal} dBm"));
+                    facts.push(("Signal", format!("{signal} dBm")));
                 }
-                for fact in facts {
-                    sheet.fact(text, &fact, theme::CONTROL_S);
+                for (key, value) in facts {
+                    sheet.pair(text, key, &value, theme::CONTROL_S);
                 }
                 sheet.divide();
                 let doing = widget.doing(path);
@@ -475,10 +471,13 @@ impl Coral {
                         }
                     }
                 }
+                let trust = Action::ToggleTrust(path.clone());
+                let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
+                row.switch = Some(Fade::at(device.trusted));
                 let rename = Action::ShowDevices(Page::Rename(path.clone()));
                 sheet.action(Icon::Rename, "Rename…", rename);
                 let forget = Action::ShowDevices(Page::Forget(path.clone()));
-                sheet.action(Icon::Forget, "Forget…", forget).danger = Fade::at(true);
+                sheet.action(Icon::Forget, "Forget…", forget).warns = true;
             }
             Page::Browse(path, folder) => {
                 let name = folder.file_name().unwrap_or("/".as_ref());

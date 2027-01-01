@@ -66,6 +66,7 @@ pub struct TextInput {
     state: State,
     pub bare: bool,
     pub masked: bool,
+    pub resting: bool,
 }
 
 impl TextInput {
@@ -92,6 +93,7 @@ impl TextInput {
             state,
             bare: false,
             masked: false,
+            resting: false,
         }
     }
 
@@ -284,7 +286,12 @@ impl TextInput {
         let area = self.area;
         if !self.bare {
             fill_rounded(canvas, area, RADIUS, theme.bg, scale);
-            border(canvas, area, RADIUS, theme.accent, scale);
+            let edge = if self.resting {
+                theme.outline
+            } else {
+                theme.accent
+            };
+            border(canvas, area, RADIUS, edge, scale);
         }
         let color = theme::BODY.color(theme);
         if let Some(name) = self.icon {
@@ -402,7 +409,9 @@ impl TextInput {
             width: CARET,
             height,
         };
-        fill_rounded(canvas, caret, CARET / 2, theme.accent, scale);
+        if !self.resting {
+            fill_rounded(canvas, caret, CARET / 2, theme.accent, scale);
+        }
     }
 }
 

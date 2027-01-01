@@ -3,6 +3,7 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
+    border,
     button::{self, Button},
     divider, fill_rounded,
     icon::Icon,
@@ -204,6 +205,7 @@ impl Tabs {
             x: (from.x as f32 + travel * at.fract()).round() as u32,
             ..from
         };
-        fill_rounded(canvas, segment, theme::RADIUS, theme.selected, scale);
+        fill_rounded(canvas, segment, theme::RADIUS, theme.thumb, scale);
+        border(canvas, segment, theme::RADIUS, theme.border, scale);
     }
 }

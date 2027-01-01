@@ -62,11 +62,11 @@ fn in_tab(tab: usize, app: &App, order: &Order) -> bool {
     }
 }
 
-fn empty_message(query: &str, tab: usize) -> &'static str {
+fn empty_message(query: &str, tab: usize) -> (&'static str, &'static str) {
     match tab {
-        _ if !query.is_empty() => "No apps found",
-        PINNED => "Right-click an app to pin it",
-        _ => "No apps in this category",
+        _ if !query.is_empty() => ("No apps found", ""),
+        PINNED => ("No pinned apps", "Right-click an app to pin it"),
+        _ => ("No apps in this category", ""),
     }
 }
 
@@ -250,8 +250,8 @@ impl Launcher {
         let mut menu = Menu::app(result, pinned(order, app), assets);
         let (width, height) = menu.popup.size();
         let (most_x, most_y) = self.panel.size();
-        menu.x = x.min(most_x.saturating_sub(width + 8));
-        menu.y = y.min(most_y.saturating_sub(height + 8));
+        menu.x = x.min(most_x.saturating_sub(width + theme::SCREEN_GAP));
+        menu.y = y.min(most_y.saturating_sub(height + theme::SCREEN_GAP));
         self.show_menu(menu);
     }
 
@@ -418,7 +418,12 @@ impl Launcher {
                     return Outcome::Redraw;
                 }
             }
-            Edit::Cancel => return Outcome::Close,
+            Edit::Cancel if self.panel.input.value().is_empty() => return Outcome::Close,
+            Edit::Cancel => {
+                self.focus_button(None);
+                self.panel.input.edit(Edit::Clear);
+                return Outcome::Redraw;
+            }
             _ => self.focus_button(None),
         }
         let list = &mut self.panel.list;
@@ -433,7 +438,8 @@ impl Launcher {
                 self.refresh(order, assets);
                 let list = &self.panel.list;
                 if let (Some(result), Some(area)) = (list.selected(), list.selected_area()) {
-                    self.open_menu(result, area.x + 40, area.y + area.height, order, assets);
+                    let x = area.x + theme::CONTROL_L;
+                    self.open_menu(result, x, area.y + area.height, order, assets);
                 }
             }
             _ => self.panel.input.edit(edit),
@@ -463,26 +469,6 @@ impl Launcher {
         self.panel.paint(canvas, theme, assets, scale, now);
         self.tabs.paint(canvas, theme, assets, scale, now);
         self.footer.paint(canvas, theme, assets, scale, now);
-        if self.matches.is_empty() {
-            let searching = !self.panel.input.value().is_empty();
-            let empty = if self.tab == PINNED && !searching {
-                "No pinned apps"
-            } else {
-                "No apps found"
-            };
-            let width = assets.text.measure(empty, theme::BODY_MUTED).0;
-            let (left, room) = self.panel.list_span();
-            let x = left + room.saturating_sub(width) / 2;
-            assets.text.draw(
-                canvas,
-                empty,
-                theme::BODY_MUTED,
-                scale,
-                theme::BODY_MUTED.color(theme),
-                x * scale,
-                (search_panel::TOP + theme::CONTROL_S) * scale,
-            );
-        }
         for menu in self.closing_menu.iter().chain(&self.menu) {
             menu.paint(canvas, theme, assets, scale, now);
         }

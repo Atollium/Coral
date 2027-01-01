@@ -70,7 +70,7 @@ impl Scrollbar {
             height,
             ..track
         };
-        let color = faded(theme.border, shown);
+        let color = faded(theme.outline, shown);
         fill_rounded(canvas, thumb, WIDTH / 2, color, scale);
     }
 }

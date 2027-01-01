@@ -110,7 +110,7 @@ impl Menu {
         let destructive: Vec<_> = actions.iter().map(|action| action.ends_session()).collect();
         let mut menu = Self::new(rows, Target::Power(actions), 1.0, assets);
         for (item, destroys) in menu.popup.items.iter_mut().zip(destructive) {
-            item.danger = Fade::at(destroys);
+            item.warns = destroys;
         }
         menu
     }

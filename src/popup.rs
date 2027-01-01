@@ -218,11 +218,7 @@ impl Coral {
             .as_ref()
             .filter(|_| kind == Kind::Mixer)
             .map(|v| Mixer::new(&v.sound, top));
-        let kind_is_network = kind == Kind::Network;
-        let kind_is_tip = kind == Kind::Tooltip(Tool::Network);
-        let kind_is_bluetooth = kind == Kind::Bluetooth;
-        let kind_is_notes = kind == Kind::Notifications;
-        let kind_is_calendar = kind == Kind::Calendar;
+        let opened = kind.clone();
         let open = OpenPopup {
             mixer,
             surface,
@@ -241,20 +237,13 @@ impl Coral {
         };
         self.start_captures(qh, &open);
         self.popup = Some(open);
-        if kind_is_network {
-            self.list_networks(true);
-        }
-        if kind_is_bluetooth {
-            self.list_bluetooth(true);
-        }
-        if kind_is_notes {
-            self.read_notes(qh);
-        }
-        if kind_is_calendar {
-            self.watch_time(qh);
-        }
-        if kind_is_tip {
-            self.watch_traffic(qh);
+        match opened {
+            Kind::Network => self.list_networks(true),
+            Kind::Bluetooth => self.list_bluetooth(true),
+            Kind::Notifications => self.read_notes(qh),
+            Kind::Calendar => self.watch_time(qh),
+            Kind::Tooltip(Tool::Network) => self.watch_traffic(qh),
+            _ => {}
         }
         self.update_keyboard(index);
         self.draw(qh, index);

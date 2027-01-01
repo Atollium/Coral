@@ -604,7 +604,7 @@ impl Coral {
             sheet.end_list();
             sheet.divide();
             let ask = Action::AskToClear(true);
-            sheet.action(Icon::Forget, "Clear all…", ask).danger = Fade::at(true);
+            sheet.action(Icon::Forget, "Clear all…", ask).warns = true;
         }
         Some(sheet.finish(self.edge == Anchor::TOP))
     }

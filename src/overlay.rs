@@ -7,6 +7,7 @@ use smithay_client_toolkit::{
         protocol::{wl_shm, wl_subsurface::WlSubsurface, wl_surface},
         QueueHandle,
     },
+    seat::pointer::{BTN_LEFT, BTN_RIGHT},
     shell::{
         wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerSurface},
         WaylandSurface,
@@ -18,6 +19,7 @@ use crate::{
     app::Coral,
     ui::{
         motion::{self, Tween},
+        popup::SLIDE,
         state::{Input, Rect},
         text_input::Edit,
         theme::{self, Theme},
@@ -27,9 +29,7 @@ use crate::{
 };
 
 const MARGIN: u32 = theme::SCREEN_GAP;
-const SLIDE: f32 = 4.0;
-const BTN_RIGHT: u32 = 0x111;
-const BTN_LEFT: u32 = 0x110;
+const TYPING_OFFSET: u32 = 36;
 
 struct Shade {
     layer: LayerSurface,
@@ -372,7 +372,7 @@ impl Coral {
     pub fn cursor_area(&self) -> Option<(i32, i32)> {
         let overlay = self.overlay.as_ref()?;
         let (x, y) = overlay.origin(self.edge == Anchor::TOP);
-        Some((x as i32 + 36, y as i32))
+        Some(((x + TYPING_OFFSET) as i32, y as i32))
     }
 
     pub fn scroll(&mut self, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, amount: f64) {

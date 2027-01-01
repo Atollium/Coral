@@ -19,7 +19,8 @@ Breaking these is a blocker.
 - The pointer and the keyboard reach the same actions.
 - Focus is always visible once the keyboard is in use, and never starts on a
   control where Enter would surprise.
-- Destructive actions use `danger` and ask first.
+- Destructive actions ask first. The entry ends with an ellipsis and is `danger`
+  on hover and focus; the button that commits is `danger`.
 - A panel never moves a control out from under the pointer.
 
 ## Size
@@ -52,10 +53,11 @@ Breaking these is a blocker.
 
 ## Color
 
+- Surfaces and text are pure gray. Colors are EvenLab.
 - Text is 4.5:1 or better, muted text included, in both themes.
 - Focus rings, meaningful icons and state fills are 3:1 or better.
-- The accent marks what is selected or on, and the one main action. It is never
-  decoration.
+- The accent marks what is on or connected, focus and the one main action.
+  Selection and navigation are gray. It is never decoration.
 - State is never shown by color alone.
 - All seven accents must pass, not only blue.
 
