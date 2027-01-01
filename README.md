@@ -49,7 +49,7 @@ playing may stay on the old output.
 
 The icon right of the speaker shows the connection, in red when it has no
 internet, with the missing signal dimmed behind it. Rest on it to see the name
-and the current speeds, right-click it to turn Wi-Fi on or off, and click it for
+and the current speeds, with a spinner until they are measured, right-click it to turn Wi-Fi on or off, and click it for
 the networks in range: saved ones first, then the strongest, five at a time with
 the rest a scroll away. Click a saved or open one to connect; a new secured one
 asks for its password. The connected one, or the arrow of a saved one, opens its
@@ -156,6 +156,7 @@ Components:
 - [x] `list`, `text_input`, `tabs`
 - [x] `slider`
 - [x] `toggle`
+- [x] `spinner`
 
 Taskbar ([what finished means](SPEC.md#taskbar)):
 
@@ -177,7 +178,8 @@ Widgets:
 - [x] Volume: output, input, devices and apps
 - [x] Internet: Wi-Fi and wired
 - [x] Bluetooth
-- [ ] Timer, clipboard and notifications
+- [x] Notifications
+- [ ] Timer and clipboard
 - [ ] Battery, and volume and brightness pop-ups
 
 Also:

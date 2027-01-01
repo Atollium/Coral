@@ -24,13 +24,14 @@ It is a shell only, not a compositor or window manager.
 
 Flat, dense and quiet. A surface earns attention only through what it does.
 
+- A visual identity comes from shape, layout and components, not only color.
 - Panels float apart from the bar, with one 1 px edge. No shadows, glows, gradients or shine.
 - Panels are flat: no cards inside them. A hairline separates groups, spacing separates rows.
 - One filled accent control per surface, for its main action or today. On switches and sliders are filled too.
 - Open, current and selected things are a step of gray, never a tint. A connected network or device also has an accent icon. Buttons that sit apart from a list have an outline.
 - Status icons on the bar are 32; apps and the launcher are 40.
 - Headings carry no icons. List headings are small muted captions.
-- Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover. The selected side tab is a step of gray. A short 2 px line in the accent color slides to the selected tab in 120 ms, under a row tab and at the left of a side tab.
+- Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover, which fades between tabs. The selected side tab is a step of gray. A short 2 px line in the accent color slides to the selected tab in 120 ms, under a row tab and at the left of a side tab.
 - Facts are a muted name at the left and the value at the right.
 - Context menus are text only, in at most three groups. No action ends with an ellipsis. The power menu keeps an icon on every row.
 - The current choice in a menu has a check mark.
@@ -123,7 +124,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 Uses NetworkManager over the system D-Bus. It is finished when everything below works.
 
 - **Icon:** right of volume. Wi-Fi strength over a dim full-strength icon, wired, connecting or not connected. Red when there is no internet or a sign-in is needed. Hidden without NetworkManager.
-- **Tooltip:** the connection's name, what is wrong with it, and the download and upload speed, sampled once a second only while it is open.
+- **Tooltip:** the connection's name, what is wrong with it, and the download and upload speed, sampled once a second only while it is open. A spinner stands in until the first speed is measured, and a speed that cannot be read says Unknown.
 - **Signal:** each network in the list shows its strength over the same dim full-strength icon, connected or not.
 - **Click:** a popup, kept 8 px from the screen edge, with a Wi-Fi toggle and the networks in range: the current one first and marked, then saved ones, then the strongest. Five show at a time; scroll for more.
 - **Connecting:** a click connects to a saved or open network. A new secured one asks for its password in the popup, hidden as it is typed. A failure is shown there.
@@ -178,7 +179,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
 - **Reduced motion:** a config option turns animations off.
-- **Confirming:** Cancel sits where the click that asked was, and the power menu ignores clicks on its confirmation for 400 ms.
+- **Confirming:** Cancel sits where the click that asked was, so Forget and Clear all stack their buttons and a double click cannot land on the destructive one, and the power menu ignores clicks on its confirmation for 400 ms.
 - **Lists under the pointer:** networks and devices keep their order while the pointer is over them.
 
 ## Also in version 1
@@ -201,7 +202,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Shadows and glows | none |
 | Icon size | 12 marks, 16 chevrons and beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
 | Text styles | 14 and 12, each as `text` or `muted`, in regular; 14 medium for titles; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
-| Motion | 60 ms hover and press, 120 ms states, 180 ms popups; movement eases with cubic-bezier(.205, .06, .05, .965), switches with (.59, .01, .1, 1) |
+| Motion | 60 ms hover and press, 120 ms states, 180 ms popups, tab switches and live values, one spinner turn in 800 ms; movement eases with cubic-bezier(.205, .06, .05, .965), switches with (.59, .01, .1, 1) |
 
 ### Color
 

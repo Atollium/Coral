@@ -10,9 +10,14 @@ Read [SPEC.md](SPEC.md) first. It holds the decisions and rules.
       bar.rs       the bar surface and drawing
       popup.rs     popup surfaces; popup/ holds what goes in them
       overlay.rs   the launcher's surfaces
-      ui/          design system: colors, tokens, then components
+      control.rs   actions across the bar and popups
+      keyboard.rs  key handling
+      ime.rs       input methods
+      ipc.rs       the `coral` commands
+      ui/          design system: colors, tokens, motion and components
       widgets/     one file per bar widget, with a folder for its parts
-      services/    system access: windows, apps, clipboard, later volume
+      services/    system access: apps and windows, network, Bluetooth, volume,
+                   notifications and the session
     licenses/      licenses of ported and bundled work
 
 ## Where things go
