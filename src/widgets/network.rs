@@ -31,11 +31,12 @@ use crate::{
 
 const STRONG_SIGNAL: u8 = 67;
 const FAIR_SIGNAL: u8 = 34;
-const SAMPLE: Duration = Duration::from_secs(1);
+const SAMPLE: Duration = graph::PERIOD;
 const WIDEST_RATE: &str = "999.9 MB/s";
 const UNKNOWN_RATE: &str = "Unknown";
 const TIP_NAME: u32 = 128;
 const QUIET_RATE: u64 = 10_000;
+const FULL_SIGNAL: u64 = 100;
 
 #[derive(Clone, Copy)]
 struct Sample {
@@ -121,6 +122,12 @@ impl Widget {
         self.scroll.clamp(count);
     }
 
+    fn discard_readings(&mut self) {
+        self.sample = None;
+        self.rates = None;
+        self.history.clear();
+    }
+
     fn measure(&mut self, interface: &str) {
         let now = Instant::now();
         let traffic = network::traffic(interface);
@@ -150,7 +157,7 @@ impl Widget {
         let Some((received, sent)) = self.rates else {
             return;
         };
-        if self.history.len() == graph::SAMPLES {
+        if self.history.len() > graph::SAMPLES {
             self.history.pop_front();
         }
         self.history.push_back(Sample {
@@ -160,15 +167,15 @@ impl Widget {
         });
     }
 
-    fn signal_levels(&self) -> Vec<u8> {
-        self.history.iter().map(|sample| sample.signal).collect()
-    }
-
-    fn rate_levels(&self, speed: fn(&Sample) -> u64) -> Vec<u8> {
-        let peak = self.history.iter().map(speed).max().unwrap_or(0);
-        let ceiling = peak.max(QUIET_RATE);
-        let level = |sample: &Sample| (speed(sample) * u64::from(graph::FULL) / ceiling) as u8;
-        self.history.iter().map(level).collect()
+    fn trace(&self, reading: fn(&Sample) -> u64, least_ceiling: u64) -> graph::Trace {
+        let values: Vec<u64> = self.history.iter().map(reading).collect();
+        let peak = values.iter().copied().max().unwrap_or(0);
+        let sampled = self.sample.as_ref().map(|sample| sample.1);
+        graph::Trace {
+            values,
+            ceiling: peak.max(least_ceiling),
+            taken: sampled.unwrap_or_else(Instant::now),
+        }
     }
 
     fn speeds(&self, interface: &str) -> Option<(String, String)> {
@@ -586,14 +593,15 @@ impl Coral {
         sheet.divide();
         if let Some(signal) = signal {
             sheet.live("Signal", Some(format!("{signal}%")), theme::CONTROL_S);
-            sheet.graph("Signal", widget.signal_levels(), theme::CONTROL_S);
+            let trace = widget.trace(|sample| u64::from(sample.signal), FULL_SIGNAL);
+            sheet.graph("Signal", trace, theme::CONTROL_S);
         }
         sheet.live("Download", received, theme::CONTROL_S);
-        let levels = widget.rate_levels(|sample| sample.received);
-        sheet.graph("Download", levels, theme::CONTROL_S);
+        let trace = widget.trace(|sample| sample.received, QUIET_RATE);
+        sheet.graph("Download", trace, theme::CONTROL_S);
         sheet.live("Upload", sent, theme::CONTROL_S);
-        let levels = widget.rate_levels(|sample| sample.sent);
-        sheet.graph("Upload", levels, theme::CONTROL_S);
+        let trace = widget.trace(|sample| sample.sent, QUIET_RATE);
+        sheet.graph("Upload", trace, theme::CONTROL_S);
     }
 
     fn confirm_forget(&mut self, sheet: &mut Sheet<Action>, ssid: &[u8]) {
@@ -631,6 +639,7 @@ impl Coral {
                 self.keyboard.reset_compose();
             }
             widget.page = page;
+            widget.discard_readings();
         }
         self.refresh_network_panel(qh);
     }
@@ -760,12 +769,13 @@ impl Coral {
             return;
         };
         if widget.watching {
+            if widget.sample.is_none() {
+                widget.measure(&interface);
+            }
             return;
         }
         widget.watching = true;
-        widget.sample = None;
-        widget.rates = None;
-        widget.history.clear();
+        widget.discard_readings();
         widget.measure(&interface);
         let qh = qh.clone();
         let timer = Timer::from_duration(SAMPLE);
@@ -790,7 +800,7 @@ impl Coral {
         };
         let Some(interface) = watched else {
             widget.watching = false;
-            widget.rates = None;
+            widget.discard_readings();
             return false;
         };
         widget.measure(&interface);
@@ -810,6 +820,7 @@ impl Coral {
         if let Some(widget) = &mut self.network {
             widget.page = Page::Networks;
             widget.scroll = Scroll::default();
+            widget.discard_readings();
             widget.control.list(open);
         }
     }

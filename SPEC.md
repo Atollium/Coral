@@ -98,8 +98,9 @@ Modelled on Windows 11. It is finished when everything below works.
 | App opens or closes | 180 ms: icon scales and fades, neighbors slide to re-center |
 | Click | the fill darkens while held; nothing moves |
 | Drag | other icons slide out of the way |
-| Tab switch | 180 ms: the new page fades in and slides 16 px from the side of its tab |
-| Live value | 180 ms: a spinner fades into the first value; later only the characters that change roll up 8 px |
+| Tab switch | 180 ms: the new page fades in and slides 16 px, from the side of its tab in a row and always from below beside side tabs |
+| Graph | A smooth line over a shaded area, scrolling left one sample a second |
+| Live value | 250 ms: a spinner fades into the first value; later each changed character rolls a few pixels with a very brief fade, up when the value rises and down when it falls. Tooltip percentages roll too |
 | Popup, menu and launcher | 180 ms fade and 4 px slide, in and out |
 | Minimize and restore | the compositor is told where the button is, so its animation can aim there |
 
@@ -142,7 +143,7 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 - **Click:** a popup, kept 8 px from the screen edge, with a Bluetooth toggle and devices: connected first and marked, then paired, then nearby, each by name. Five show at a time; scroll for more.
 - **Discovery:** only while the popup is open, paused while pairing or connecting.
 - **Connecting:** a click connects a paired device, or pairs, trusts and connects a new one. A code to confirm or type is shown in the popup, and a PIN is entered there. A failure is shown there. Closing the popup cancels a pairing.
-- **Details:** opened by a click on a connected device or the chevron of a paired one. State and battery with a Trusted switch under them, divided from them by a line, then type, address, services and signal where known, then Connect or Disconnect, Send file, Rename and Forget (asks first).
+- **Details:** opened by a click on a connected device or the chevron of a paired one. State and battery, then type, address, services and signal where known, then Connect or Disconnect, Send file, Rename and Forget (asks first), and a Trusted switch at the bottom.
 - **Incoming pairing:** while the popup is open this machine can be found, and another device's request is confirmed there.
 - **Adapters:** with more than one, a row switches which one the toggle, list and icon follow.
 - **Right-click:** turns Bluetooth on or off.

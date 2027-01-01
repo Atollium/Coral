@@ -1,13 +1,12 @@
-use std::{path::PathBuf, rc::Rc};
+use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{graph, icon::Icon, spinner, state::Rect, text::Text, theme, Assets};
+use super::{graph, icon::Icon, motion, spinner, state::Rect, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
 const ICON_GAP: u32 = theme::SPACE_S;
 const LINE_GAP: u32 = 0;
-const ROLL: u32 = theme::SPACE_S;
 const LIVE_SPINNER_DROP: u32 = theme::SPACE_XXS;
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
@@ -32,13 +31,20 @@ pub enum Element {
     Spinner,
     Rolling(String),
     Live(String, Option<String>, u32),
-    Graph(String, Vec<u8>, u32),
+    Graph(String, graph::Trace, u32),
     Row(Vec<Element>),
+    Spread(Box<Element>, Box<Element>, u32),
     Column(Vec<Element>),
 }
 
 pub fn parted(text: &str) -> Element {
-    lines(text, label)
+    lines(text, |part| {
+        if part.ends_with('%') {
+            Element::Rolling(part.into())
+        } else {
+            label(part)
+        }
+    })
 }
 
 pub fn parted_caption(text: &str) -> Element {
@@ -82,6 +88,7 @@ pub struct Style {
     pub symbol: u32,
     pub muted: u32,
     pub line: u32,
+    pub shade: u32,
     pub danger: u32,
     pub fill: f32,
     pub scale: u32,
@@ -140,6 +147,18 @@ fn paint_thumbnail(canvas: &mut PixmapMut, image: Option<&Pixmap>, style: &Style
     super::border(canvas, frame, 0, color, scale);
 }
 
+fn paint_graph(
+    canvas: &mut PixmapMut,
+    trace: &graph::Trace,
+    ceiling: f32,
+    area: Rect,
+    style: &Style,
+) {
+    let line = super::faded(style.color, style.opacity);
+    let shade = super::faded(style.shade, style.opacity);
+    graph::paint(canvas, trace, ceiling, area, line, shade, style.scale);
+}
+
 impl Element {
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
@@ -172,6 +191,9 @@ impl Element {
             Element::Graph(_, _, width) => (*width, graph::HEIGHT),
             Element::Label(label) => text.measure(label, theme::BODY),
             Element::Title(title) => text.measure(title, theme::TITLE),
+            Element::Spread(left, right, width) => {
+                (*width, left.size(text).1.max(right.size(text).1))
+            }
             Element::Row(children) => {
                 children
                     .iter()
@@ -208,6 +230,17 @@ impl Element {
                     at
                 })
                 .collect(),
+            Element::Spread(left, right, width) => {
+                let (left_height, (right_width, right_height)) =
+                    (left.size(text).1, right.size(text));
+                vec![
+                    (x, y + (height - left_height) / 2),
+                    (
+                        x + width.saturating_sub(right_width),
+                        y + (height - right_height) / 2,
+                    ),
+                ]
+            }
             Element::Stack(children) => children
                 .iter()
                 .map(|child| {
@@ -220,11 +253,31 @@ impl Element {
         }
     }
 
-    pub fn spins(&self) -> bool {
+    pub fn change_length(&self) -> Duration {
+        if self.rolls() {
+            motion::ROLL
+        } else {
+            motion::SLOW
+        }
+    }
+
+    fn rolls(&self) -> bool {
         match self {
-            Element::Spinner | Element::Live(_, None, _) => true,
+            Element::Rolling(_) | Element::Live(..) => true,
             Element::Row(children) | Element::Stack(children) | Element::Column(children) => {
-                children.iter().any(Element::spins)
+                children.iter().any(Element::rolls)
+            }
+            _ => false,
+        }
+    }
+
+    pub fn animates(&self) -> bool {
+        match self {
+            Element::Graph(_, trace, _) => trace.scrolling(),
+            Element::Spinner | Element::Live(_, None, _) => true,
+            Element::Spread(left, right, _) => left.animates() || right.animates(),
+            Element::Row(children) | Element::Stack(children) | Element::Column(children) => {
+                children.iter().any(Element::animates)
             }
             _ => false,
         }
@@ -286,7 +339,16 @@ impl Element {
         let between = |a: u32, b: u32| (a as f32 + (b as f32 - a as f32) * t).round() as u32;
         let (x, y) = (between(from.0, to.0), between(from.1, to.1));
         match (old, self) {
-            (Element::Graph(..), Element::Graph(..)) => self.paint(canvas, assets, style, x, y),
+            (Element::Graph(_, before, _), Element::Graph(_, after, width)) => {
+                let (from, to) = (before.ceiling as f32, after.ceiling as f32);
+                let area = Rect {
+                    x,
+                    y,
+                    width: *width,
+                    height: graph::HEIGHT,
+                };
+                paint_graph(canvas, after, from + (to - from) * t, area, style);
+            }
             (Element::Rolling(a), Element::Rolling(b)) if a != b => {
                 let color = super::faded(style.color, style.opacity);
                 let scale = style.scale;
@@ -294,7 +356,7 @@ impl Element {
                 let after = (b.as_str(), (to.0 * scale, y * scale));
                 assets
                     .text
-                    .draw_change(canvas, before, after, theme::BODY, scale, color, t, ROLL);
+                    .draw_change(canvas, before, after, theme::BODY, scale, color, t);
             }
             (Element::Live(a, Some(before), width), Element::Live(b, Some(after), _))
                 if a == b && before != after =>
@@ -315,7 +377,6 @@ impl Element {
                     scale,
                     color,
                     t,
-                    ROLL,
                 );
             }
             (Element::Live(a, before, _), Element::Live(b, after, _))
@@ -324,6 +385,12 @@ impl Element {
                 self.paint_live_key(canvas, assets, style, x, y);
                 old.paint_live_value(canvas, assets, &faded(1.0 - t), x, y);
                 self.paint_live_value(canvas, assets, &faded(t), x, y);
+            }
+            (Element::Spread(old_left, old_right, _), Element::Spread(left, right, _)) => {
+                let before = old.places(&mut assets.text, from.0, from.1);
+                let after = self.places(&mut assets.text, to.0, to.1);
+                left.paint_change(old_left, canvas, assets, style, t, before[0], after[0]);
+                right.paint_change(old_right, canvas, assets, style, t, before[1], after[1]);
             }
             (Element::Row(a), Element::Row(b)) | (Element::Stack(a), Element::Stack(b)) => {
                 let before = old.places(&mut assets.text, from.0, from.1);
@@ -527,16 +594,14 @@ impl Element {
                 self.paint_live_key(canvas, assets, style, x, y);
                 self.paint_live_value(canvas, assets, style, x, y);
             }
-            Element::Graph(_, levels, _) => {
+            Element::Graph(_, trace, _) => {
                 let area = Rect {
                     x,
                     y,
                     width,
                     height,
                 };
-                let line = super::faded(style.color, style.opacity);
-                let baseline = super::faded(style.line, style.opacity);
-                graph::paint(canvas, levels, area, line, baseline, style.scale);
+                paint_graph(canvas, trace, trace.ceiling as f32, area, style);
             }
             Element::Pair(key, value, _) => {
                 let scale = style.scale;
@@ -565,6 +630,12 @@ impl Element {
                 for child in children {
                     child.paint(canvas, assets, style, x, top);
                     top += child.size(&mut assets.text).1 + LINE_GAP;
+                }
+            }
+            Element::Spread(left, right, _) => {
+                let places = self.places(&mut assets.text, x, y);
+                for (child, (x, y)) in [left, right].into_iter().zip(places) {
+                    child.paint(canvas, assets, style, x, y);
                 }
             }
             Element::Row(children) => {

@@ -189,13 +189,17 @@ fn with_battery(
     let Some(battery) = battery else {
         return Element::Row(vec![state]);
     };
+    let percent = charge(battery, (plain, size));
+    Element::Row(vec![state, Element::Rule, percent])
+}
+
+fn charge(battery: u8, (plain, size): (fn(String) -> Element, theme::Type)) -> Element {
     let percent = format!("{battery}%");
-    let percent = if battery <= LOW_BATTERY {
+    if battery <= LOW_BATTERY {
         Element::Alert(percent, size)
     } else {
         plain(percent)
-    };
-    Element::Row(vec![state, Element::Rule, percent])
+    }
 }
 
 fn progress(doing: Doing) -> &'static str {
@@ -413,12 +417,12 @@ impl Coral {
                 let back = Action::ShowDevices(Page::Devices);
                 sheet.heading(text, &device.name, back);
                 if let Some(failed) = widget.failure(path) {
-                    sheet.warning(text, failed, theme::CONTROL_S);
+                    sheet.warning(text, failed, theme::CONTROL);
                 } else if let Some(transfer) = widget.transfer(path) {
                     if widget.transfer_failed(path) {
-                        sheet.warning(text, &transfer, theme::CONTROL_S);
+                        sheet.warning(text, &transfer, theme::CONTROL);
                     } else {
-                        sheet.fact(text, &transfer, theme::CONTROL_S);
+                        sheet.fact(text, &transfer, theme::CONTROL);
                     }
                 } else {
                     let state = if device.connected {
@@ -426,14 +430,15 @@ impl Coral {
                     } else {
                         "Not connected"
                     };
-                    let line = (Element::Label as fn(String) -> Element, theme::BODY);
-                    let state = with_battery(label(state), device.battery, line);
-                    sheet.reading(state, theme::CONTROL_S);
+                    let line = (Element::Detail as fn(String) -> Element, theme::CAPTION);
+                    match device.battery {
+                        Some(battery) => {
+                            let percent = charge(battery, line);
+                            sheet.spread(label(state), percent, theme::CONTROL);
+                        }
+                        None => sheet.reading(label(state), theme::CONTROL),
+                    }
                 }
-                sheet.divide();
-                let trust = Action::ToggleTrust(path.clone());
-                let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
-                row.switch = Some(Fade::at(device.trusted));
                 sheet.divide();
                 let mut facts = vec![
                     ("Type", describe(device.kind).to_string()),
@@ -480,6 +485,10 @@ impl Coral {
                 sheet.action(Icon::Rename, "Rename", rename);
                 let forget = Action::ShowDevices(Page::Forget(path.clone()));
                 sheet.action(Icon::Forget, "Forget", forget).warns = true;
+                sheet.divide();
+                let trust = Action::ToggleTrust(path.clone());
+                let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
+                row.switch = Some(Fade::at(device.trusted));
             }
             Page::Browse(path, folder) => {
                 let name = folder.file_name().unwrap_or("/".as_ref());
@@ -750,7 +759,7 @@ impl Coral {
             .map(|device| {
                 let name = text.truncate(&device.name, SHORT);
                 match device.battery {
-                    Some(battery) => format!("{name} {battery}%"),
+                    Some(battery) => format!("{name}\n{battery}%"),
                     None => name,
                 }
             })

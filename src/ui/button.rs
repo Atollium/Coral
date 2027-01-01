@@ -62,6 +62,12 @@ pub struct Button {
     pub content: Element,
 }
 
+fn changing(length: Duration, now: Instant) -> Tween {
+    let mut tween = Tween::new(0.0);
+    tween.go(1.0, length, now);
+    tween
+}
+
 impl Button {
     pub fn new(x: u32, y: u32, content: Element, text: &mut Text) -> Self {
         let width = (content.size(text).0 + 2 * PADDING).max(HEIGHT);
@@ -163,14 +169,16 @@ impl Button {
         self.change = if self.content == old.content {
             old.change.clone()
         } else {
-            Some((Some(old.content.clone()), Tween::appear(now)))
+            let length = self.content.change_length();
+            Some((Some(old.content.clone()), changing(length, now)))
         };
     }
 
     pub fn swap(&mut self, content: Element, now: Instant) {
         if self.content != content {
             let old = std::mem::replace(&mut self.content, content);
-            self.change = Some((Some(old), Tween::appear(now)));
+            let length = self.content.change_length();
+            self.change = Some((Some(old), changing(length, now)));
         }
     }
 
@@ -197,7 +205,7 @@ impl Button {
     pub fn animating(&self, now: Instant) -> bool {
         self.state.animating(now)
             || self.danger.animating(now)
-            || (self.content.spins() && !motion::reduced())
+            || (self.content.animates() && !motion::reduced())
             || self.badged.animating(now)
             || self.switch.is_some_and(|switch| switch.animating(now))
             || self.line.animating(now)
@@ -280,6 +288,7 @@ impl Button {
             symbol,
             muted: theme.muted,
             line: theme.divider,
+            shade: theme.hover,
             danger: theme.danger,
             fill: self.state.active_level(now),
             scale,
@@ -361,6 +370,7 @@ impl Button {
                 symbol: theme.danger,
                 muted: theme.muted,
                 line: theme.divider,
+                shade: theme.hover,
                 danger: theme.danger,
                 fill: 1.0,
                 scale,
@@ -382,6 +392,7 @@ impl Button {
                 symbol: tone,
                 muted: theme.muted,
                 line: theme.divider,
+                shade: theme.hover,
                 danger: theme.danger,
                 fill: 1.0,
                 scale,

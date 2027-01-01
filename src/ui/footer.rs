@@ -93,6 +93,7 @@ impl Footer {
             symbol: theme.muted,
             muted: theme.muted,
             line: theme.divider,
+            shade: theme.hover,
             danger: theme.danger,
             fill: 0.0,
             scale,

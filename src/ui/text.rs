@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use super::theme;
 
@@ -24,6 +24,8 @@ const SANS: &[u8] = include_bytes!("../../assets/fonts/HankenGrotesk-Regular.ttf
 const HEADING: &[u8] = include_bytes!("../../assets/fonts/HankenGrotesk-Medium.ttf");
 const MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
 const LINES: usize = 256;
+const ROLL_TRAVEL: f32 = 0.25;
+const ROLL_FADE_SHARE: f32 = 0.35;
 const TABULAR_FIGURES: FeatureTag = FeatureTag::new(b"tnum");
 
 fn fonts() -> FontSystem {
@@ -178,7 +180,8 @@ impl Text {
         y: u32,
     ) {
         let still = |_: &LayoutGlyph| Some(Shift::NONE);
-        self.draw_glyphs(canvas, text, style, scale, color, (x, y), still);
+        let rows = 0..canvas.height() as i32;
+        self.draw_glyphs(canvas, text, style, scale, color, (x, y), rows, still);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -191,7 +194,6 @@ impl Text {
         scale: u32,
         color: u32,
         progress: f32,
-        travel: u32,
     ) {
         let key = style.key();
         let old: Vec<_> = self
@@ -204,35 +206,75 @@ impl Text {
             .shape(after, key)
             .glyphs
             .iter()
-            .map(|glyph| from_end(after, glyph.start))
+            .map(|glyph| (glyph.start, from_end(after, glyph.start), glyph.x))
             .collect();
-        let travel = (travel * scale) as f32;
+        let (ascent, descent) = line_box((style.size * scale) as f32);
+        let height = (ascent + descent).ceil();
+        let travel = height * ROLL_TRAVEL;
+        let top = after_origin.1 as i32;
+        let rows = top..top + height as i32;
+        let rising = amount(after) >= amount(before);
+        let toward = if rising { 1.0 } else { -1.0 };
         let apart = before_origin.0 as f32 - after_origin.0 as f32;
-        let arriving = |glyph: &LayoutGlyph| {
-            let place = from_end(after, glyph.start);
-            let kept = old.iter().find(|(other, _)| *other == place);
-            Some(match kept {
-                Some(&(_, x)) => Shift {
-                    right: (apart + (x - glyph.x) * scale as f32) * (1.0 - progress),
-                    ..Shift::NONE
-                },
-                None => Shift {
-                    right: 0.0,
-                    down: travel * (1.0 - progress),
-                    opacity: progress,
-                },
-            })
-        };
-        self.draw_glyphs(canvas, after, style, scale, color, after_origin, arriving);
+        let faded_in = (progress / ROLL_FADE_SHARE).min(1.0);
+
+        for &(start, place, x) in &new {
+            let only = |right: f32, down: f32, opacity: f32| {
+                move |glyph: &LayoutGlyph| {
+                    (glyph.start == start).then_some(Shift {
+                        right,
+                        down,
+                        opacity,
+                    })
+                }
+            };
+            if let Some(&(_, old_x)) = old.iter().find(|(other, _)| *other == place) {
+                let right = (apart + (old_x - x) * scale as f32) * (1.0 - progress);
+                let kept = only(right, 0.0, 1.0);
+                self.draw_glyphs(
+                    canvas,
+                    after,
+                    style,
+                    scale,
+                    color,
+                    after_origin,
+                    rows.clone(),
+                    kept,
+                );
+                continue;
+            }
+            let entering = only(0.0, toward * travel * (1.0 - progress), faded_in);
+            self.draw_glyphs(
+                canvas,
+                after,
+                style,
+                scale,
+                color,
+                after_origin,
+                rows.clone(),
+                entering,
+            );
+        }
+
         let leaving = |glyph: &LayoutGlyph| {
             let place = from_end(before, glyph.start);
-            (!new.contains(&place)).then_some(Shift {
+            let stays = new.iter().any(|(_, other, _)| *other == place);
+            (!stays).then_some(Shift {
                 right: 0.0,
-                down: -travel * progress,
-                opacity: 1.0 - progress,
+                down: -toward * travel * progress,
+                opacity: 1.0 - faded_in,
             })
         };
-        self.draw_glyphs(canvas, before, style, scale, color, before_origin, leaving);
+        self.draw_glyphs(
+            canvas,
+            before,
+            style,
+            scale,
+            color,
+            before_origin,
+            rows,
+            leaving,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -244,6 +286,7 @@ impl Text {
         scale: u32,
         color: u32,
         origin: (u32, u32),
+        rows: Range<i32>,
         place: impl Fn(&LayoutGlyph) -> Option<Shift>,
     ) {
         let size = style.size;
@@ -284,7 +327,7 @@ impl Text {
             for row in 0..image.placement.height {
                 for column in 0..image.placement.width {
                     let (px, py) = (left + column as i32, top + row as i32);
-                    if px < 0 || py < 0 || px >= width || py >= height {
+                    if px < 0 || py < 0 || px >= width || py >= height || !rows.contains(&py) {
                         continue;
                     }
                     let i = (row * image.placement.width + column) as usize;
@@ -330,6 +373,15 @@ impl Shift {
 fn from_end(text: &str, start: usize) -> (usize, Option<char>) {
     let rest = &text[start..];
     (rest.chars().count(), rest.chars().next())
+}
+
+fn amount(text: &str) -> f64 {
+    let number: String = text
+        .chars()
+        .skip_while(|character| !character.is_ascii_digit())
+        .take_while(|character| character.is_ascii_digit() || *character == '.')
+        .collect();
+    number.parse().unwrap_or(0.0)
 }
 
 fn rasterize(

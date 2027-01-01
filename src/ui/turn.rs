@@ -28,9 +28,10 @@ impl Turn {
     pub fn new(from: usize, to: usize, axis: Axis, now: Instant) -> Self {
         let mut at = Tween::new(0.0);
         at.go(1.0, motion::SLOW, now);
+        let backward = matches!(axis, Axis::Across) && to < from;
         Self {
             axis,
-            direction: if to > from { 1.0 } else { -1.0 },
+            direction: if backward { -1.0 } else { 1.0 },
             at,
         }
     }
