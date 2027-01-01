@@ -166,9 +166,9 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 ## Calendar
 
-- **Click the clock:** a popup with the time including seconds in large text, the full date under it and one month.
+- **Click the clock:** a popup with a header holding the short date and, smaller and muted at the right, the time including seconds, which rolls as it changes. One month sits under it.
 - **Month:** starts on Monday, always six weeks. Today is filled with the accent, in its deeper shade in light mode, and days of other months are muted. Days are display only.
-- **Moving:** the arrows or scrolling change the month, and the month name, clickable only while another month is shown, returns to today.
+- **Moving:** the arrows or scrolling change the month, and the days fade and slide in from that side. While another month is shown, a Today button beside the arrows returns to this one.
 - **Keyboard:** `coral calendar` opens or closes it. Page Up and Page Down change the month, Home returns to today, Escape closes.
 - **Idle:** it updates once a second only while open.
 
@@ -202,7 +202,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Stroke | 1 lines, 2 focus and tab lines, 4 marks |
 | Shadows and glows | none |
 | Icon size | 12 marks, 16 chevrons and beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
-| Text styles | 14 and 12, each as `text` or `muted`, in regular; 14 medium for titles; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
+| Text styles | 14 and 12, each as `text` or `muted`, in regular; 14 medium for titles; 22 medium for a pairing code. Digits are tabular |
 | Motion | 60 ms hover and press, 120 ms states, 180 ms popups, tab switches and live values, one spinner turn in 800 ms; movement eases with cubic-bezier(.205, .06, .05, .965), switches with (.59, .01, .1, 1) |
 
 ### Color

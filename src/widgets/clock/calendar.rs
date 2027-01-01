@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jiff::{civil::Date, ToSpan, ZonedDateTime};
 use smithay_client_toolkit::reexports::{
@@ -16,9 +16,10 @@ use crate::{
         button::Button,
         icon::Icon,
         layout::{icon, label, Element},
-        popup::{Key, Popup},
+        popup::{Key, Paged, Popup},
         state::Rect,
         theme,
+        turn::{Axis, Turn},
     },
 };
 
@@ -30,15 +31,14 @@ const DAY_MARGIN: u32 = (CELL - DAY) / 2;
 const INSET: u32 = theme::SPACE_S;
 const TEXT_INSET: u32 = theme::SPACE_S;
 const GRID_WIDTH: u32 = COLUMNS * CELL;
-const TIME_HEIGHT: u32 = theme::CONTROL;
-const DATE_HEIGHT: u32 = theme::CONTROL_S;
-const DATE_Y: u32 = INSET + TIME_HEIGHT;
+const HEADER_HEIGHT: u32 = theme::CONTROL;
+const TODAY_WIDTH: u32 = 48;
 const MONTH_HEIGHT: u32 = theme::CONTROL;
 const ARROW: u32 = MONTH_HEIGHT;
 const ARROW_MARGIN: u32 = (CELL - ARROW) / 2;
 const WEEKDAY_HEIGHT: u32 = theme::CONTROL_S;
-const DIVIDER_Y: u32 = DATE_Y + DATE_HEIGHT + theme::SPACE_S;
-const MONTH_Y: u32 = DIVIDER_Y + theme::DIVIDER + theme::SPACE_S;
+const DIVIDER_Y: u32 = INSET + HEADER_HEIGHT + theme::SPACE_XS;
+const MONTH_Y: u32 = DIVIDER_Y + theme::DIVIDER + theme::SPACE_XS;
 const WEEKDAY_Y: u32 = MONTH_Y + MONTH_HEIGHT;
 const DAYS_Y: u32 = WEEKDAY_Y + WEEKDAY_HEIGHT;
 const SIZE: (u32, u32) = (GRID_WIDTH + 2 * INSET, DAYS_Y + WEEKS * CELL + INSET);
@@ -48,6 +48,7 @@ const WEEKDAYS: [&str; COLUMNS as usize] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", 
 pub struct Calendar {
     browsed: Option<Date>,
     scrolled: f64,
+    turn: Option<Turn>,
     tick: Option<RegistrationToken>,
 }
 
@@ -73,26 +74,21 @@ fn cell(column: u32, y: u32, height: u32, content: Element) -> Button {
     Button::sized(area, content)
 }
 
-fn header_line(y: u32, height: u32, content: Element) -> Button {
+fn header(now: &ZonedDateTime) -> Button {
     let area = Rect {
         x: INSET,
-        y,
+        y: INSET,
         width: GRID_WIDTH,
-        height,
+        height: HEADER_HEIGHT,
     };
+    let date = Element::Title(now.strftime("%a, %-d %B").to_string());
+    let time = Element::RollingCaption(now.strftime("%H:%M:%S").to_string());
+    let width = GRID_WIDTH - 2 * TEXT_INSET;
+    let content = Element::Spread(Box::new(date), Box::new(time), width);
     let mut line = Button::sized(area, content);
     line.left = true;
     line.inset = TEXT_INSET;
     line
-}
-
-fn header(now: &ZonedDateTime) -> [Button; 2] {
-    let time = now.strftime("%H:%M:%S").to_string();
-    let date = now.strftime("%A, %-d %B %Y").to_string();
-    [
-        header_line(INSET, TIME_HEIGHT, Element::Display(time)),
-        header_line(DATE_Y, DATE_HEIGHT, Element::Muted(date)),
-    ]
 }
 
 fn day_cell(position: u32, day: Date, month: Date, today: Date) -> Button {
@@ -120,10 +116,10 @@ fn month_title(month: Date) -> Button {
     let area = Rect {
         x: INSET,
         y: MONTH_Y,
-        width: GRID_WIDTH - 2 * CELL,
+        width: GRID_WIDTH - 2 * CELL - TODAY_WIDTH,
         height: MONTH_HEIGHT,
     };
-    let name = Element::Title(month.strftime("%B %Y").to_string());
+    let name = Element::Title(month.strftime("%b %Y").to_string());
     let mut title = Button::sized(area, name);
     title.left = true;
     title.inset = TEXT_INSET;
@@ -138,6 +134,18 @@ fn arrow(column: u32, symbol: Icon) -> Button {
         height: ARROW,
     };
     Button::sized(area, icon(symbol))
+}
+
+fn today_button() -> Button {
+    let area = Rect {
+        x: INSET + (COLUMNS - 2) * CELL - TODAY_WIDTH,
+        y: MONTH_Y + (MONTH_HEIGHT - DAY) / 2,
+        width: TODAY_WIDTH,
+        height: DAY,
+    };
+    let mut button = Button::sized(area, label("Today"));
+    button.outlined = true;
+    button
 }
 
 fn month_arrows() -> (Vec<Button>, Vec<Action>) {
@@ -159,21 +167,30 @@ impl Coral {
         let now = ZonedDateTime::now();
         let month = self.shown_month();
         let (mut items, mut actions) = month_arrows();
-        let mut title = Some(month_title(month));
         if month != now.date().first_of_month() {
-            items.extend(title.take());
+            items.push(today_button());
             actions.push(Action::ThisMonth);
         }
         let mut content = Popup::placed(items, SIZE);
-        content.fixed.extend(title);
+        content.fixed.push(header(&now));
+        content.fixed.push(month_title(month));
         content.inset = INSET;
         content.dividers.push(DIVIDER_Y);
-        content.fixed.extend(header(&now));
         let weekdays = (0..).zip(WEEKDAYS).map(|(column, name)| {
             let name = Element::Caption(name.into());
             cell(column, WEEKDAY_Y, WEEKDAY_HEIGHT, name)
         });
         content.fixed.extend(weekdays);
+        content.paged = self.calendar.turn.map(|turn| Paged {
+            turn,
+            first: content.fixed.len(),
+            area: Rect {
+                x: INSET,
+                y: DAYS_Y,
+                width: GRID_WIDTH,
+                height: WEEKS * CELL,
+            },
+        });
         let days = (0..)
             .zip(grid_days(month))
             .map(|(position, day)| day_cell(position, day, month, now.date()));
@@ -185,12 +202,24 @@ impl Coral {
         if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Calendar) {
             return;
         }
-        let (content, actions) = self.calendar_panel();
+        let (mut content, actions) = self.calendar_panel();
+        let shown = self
+            .popup
+            .as_ref()
+            .and_then(|open| open.content.fixed.first());
+        if let (Some(header), Some(old)) = (content.fixed.first_mut(), shown) {
+            header.carry(old, Instant::now());
+        }
         self.replace_panel(qh, content, actions, 0.0);
     }
 
     fn browse(&mut self, qh: &QueueHandle<Self>, month: Date) {
         let current = ZonedDateTime::now().date().first_of_month();
+        let shown = self.shown_month();
+        if month != shown {
+            let (from, to) = (usize::from(month < shown), usize::from(month > shown));
+            self.calendar.turn = Some(Turn::new(from, to, Axis::Across, Instant::now()));
+        }
         self.calendar.browsed = Some(month).filter(|&month| month != current);
         self.refresh_calendar(qh);
     }

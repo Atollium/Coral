@@ -45,7 +45,7 @@ impl Coral {
         };
         let resized =
             content.visible.map(|area| area.height) != open.content.visible.map(|area| area.height);
-        if moving {
+        if moving && content.paged.is_none() {
             for heading in &mut content.fixed {
                 let shown = open.content.fixed.iter();
                 let mut alike = shown.filter(|old| old.content == heading.content);

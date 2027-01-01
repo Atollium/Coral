@@ -12,7 +12,7 @@ use super::{
     state::{Fade, Input, Rect},
     text_input::TextInput,
     theme::{self, Theme},
-    Assets,
+    turn, Assets,
 };
 
 pub const WIDTH: u32 = 220;
@@ -60,6 +60,13 @@ pub struct Listing {
     pub count: usize,
 }
 
+#[derive(Clone, Copy)]
+pub struct Paged {
+    pub turn: turn::Turn,
+    pub first: usize,
+    pub area: Rect,
+}
+
 pub struct Popup {
     pub items: Vec<Button>,
     size: (u32, u32),
@@ -74,6 +81,7 @@ pub struct Popup {
     pub scrollbar: Scrollbar,
     pub leaving: Vec<Button>,
     pub fixed: Vec<Button>,
+    pub paged: Option<Paged>,
     pub pointer: Option<(f64, f64)>,
     turn: Option<Turn>,
 }
@@ -119,6 +127,7 @@ impl Popup {
             scrollbar: Scrollbar::default(),
             leaving: Vec::new(),
             fixed: Vec::new(),
+            paged: None,
             pointer: None,
             turn: None,
         }
@@ -275,6 +284,7 @@ impl Popup {
             || self.turn.is_some_and(|turn| turn.at.animating(now))
             || self.items.iter().any(|item| item.animating(now))
             || self.fixed.iter().any(|heading| heading.animating(now))
+            || self.paged.is_some_and(|paged| paged.turn.animating(now))
             || self.field.as_ref().is_some_and(|f| f.animating(now))
     }
 
@@ -394,8 +404,17 @@ impl Popup {
         scale: u32,
         now: Instant,
     ) {
-        for item in &self.fixed {
+        let paged = self.paged.filter(|paged| paged.turn.animating(now));
+        let still = paged.map_or(self.fixed.len(), |paged| paged.first);
+        for item in &self.fixed[..still] {
             item.paint(canvas, theme, assets, scale, now);
+        }
+        if let Some(Paged { turn, first, area }) = paged {
+            turn.paint(canvas, area, theme.surface, scale, now, |layer| {
+                for item in &self.fixed[first..] {
+                    item.paint(layer, theme, assets, scale, now);
+                }
+            });
         }
         if let Some(field) = &self.field {
             field.paint(canvas, theme, assets, scale, now);

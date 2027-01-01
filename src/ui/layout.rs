@@ -30,6 +30,7 @@ pub enum Element {
     Rule,
     Spinner,
     Rolling(String),
+    RollingCaption(String),
     Live(String, Option<String>, u32),
     Graph(String, graph::Trace, u32),
     Row(Vec<Element>),
@@ -187,6 +188,7 @@ impl Element {
             Element::Rule => (theme::DIVIDER, theme::ICON_XS),
             Element::Spinner => (spinner::SIDE, spinner::SIDE),
             Element::Rolling(value) => text.measure(value, theme::BODY),
+            Element::RollingCaption(value) => text.measure(value, theme::CAPTION_MUTED),
             Element::Live(key, _, width) => (*width, text.measure(key, theme::CAPTION_MUTED).1),
             Element::Graph(_, _, width) => (*width, graph::HEIGHT),
             Element::Label(label) => text.measure(label, theme::BODY),
@@ -263,7 +265,8 @@ impl Element {
 
     fn rolls(&self) -> bool {
         match self {
-            Element::Rolling(_) | Element::Live(..) => true,
+            Element::Rolling(_) | Element::RollingCaption(_) | Element::Live(..) => true,
+            Element::Spread(left, right, _) => left.rolls() || right.rolls(),
             Element::Row(children) | Element::Stack(children) | Element::Column(children) => {
                 children.iter().any(Element::rolls)
             }
@@ -339,6 +342,16 @@ impl Element {
         let between = |a: u32, b: u32| (a as f32 + (b as f32 - a as f32) * t).round() as u32;
         let (x, y) = (between(from.0, to.0), between(from.1, to.1));
         match (old, self) {
+            (Element::RollingCaption(a), Element::RollingCaption(b)) if a != b => {
+                let color = super::faded(style.muted, style.opacity);
+                let scale = style.scale;
+                let before = (a.as_str(), (from.0 * scale, y * scale));
+                let after = (b.as_str(), (to.0 * scale, y * scale));
+                let size = theme::CAPTION_MUTED;
+                assets
+                    .text
+                    .draw_change(canvas, before, after, size, scale, color, t);
+            }
             (Element::Graph(_, before, _), Element::Graph(_, after, width)) => {
                 let (from, to) = (before.ceiling as f32, after.ceiling as f32);
                 let area = Rect {
@@ -586,6 +599,9 @@ impl Element {
             Element::Spinner => {
                 let color = super::faded(style.muted, style.opacity);
                 spinner::paint(canvas, x, y, color, style.scale);
+            }
+            Element::RollingCaption(value) => {
+                Element::Caption(value.clone()).paint(canvas, assets, style, x, y);
             }
             Element::Rolling(value) => {
                 Element::Label(value.clone()).paint(canvas, assets, style, x, y);
