@@ -9,7 +9,11 @@ use crate::{
     app::Coral,
     popup::{Kind, Tool},
     services::volume::{Control, Level, Sound, Target, FULL_PERCENT},
-    ui::{button::Button, icon::Icon, layout::icon},
+    ui::{
+        button::Button,
+        icon::Icon,
+        layout::{icon, parted},
+    },
 };
 
 const STEP: u32 = 5;
@@ -135,7 +139,8 @@ impl Coral {
         if let Some(mixer) = &mut open.mixer {
             mixer.sync(&volume.sound);
         } else {
-            open.content.set_text(&text(output), &mut self.assets);
+            open.content
+                .set_content(parted(&text(output)), &mut self.assets);
         }
         self.draw_popup(qh);
     }

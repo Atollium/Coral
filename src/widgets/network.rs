@@ -19,7 +19,7 @@ use crate::{
     ui::{
         button::Button,
         icon::Icon,
-        layout::{icon, parted_alert, parted_caption, Element},
+        layout::{icon, label, parted_alert, parted_caption, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -30,7 +30,9 @@ use crate::{
 const STRONG_SIGNAL: u8 = 67;
 const FAIR_SIGNAL: u8 = 34;
 const SAMPLE: Duration = Duration::from_secs(1);
-const WIDEST_RATES: &str = "↓ 999.9 MB/s  ↑ 999.9 MB/s";
+const WIDEST_RATE: &str = "999.9 MB/s";
+const UNKNOWN_RATE: &str = "Unknown";
+const TIP_NAME: u32 = 128;
 
 #[derive(Clone, Default, PartialEq)]
 pub enum Page {
@@ -59,6 +61,7 @@ pub struct Widget {
     shown: Page,
     sample: Option<(String, Instant, u64, u64)>,
     rates: Option<(u64, u64)>,
+    unreadable: bool,
     watching: bool,
     scroll: Scroll,
 }
@@ -72,6 +75,7 @@ impl Widget {
             shown: Page::Networks,
             sample: None,
             rates: None,
+            unreadable: false,
             watching: false,
             scroll: Scroll::default(),
         }
@@ -107,7 +111,9 @@ impl Widget {
 
     fn measure(&mut self, interface: &str) {
         let now = Instant::now();
-        let Some((received, sent)) = network::traffic(interface) else {
+        let traffic = network::traffic(interface);
+        self.unreadable = traffic.is_none();
+        let Some((received, sent)) = traffic else {
             self.sample = None;
             self.rates = None;
             return;
@@ -121,13 +127,27 @@ impl Widget {
         self.sample = Some((interface.into(), now, received, sent));
     }
 
-    fn speeds(&self, interface: &str) -> (String, String) {
+    fn speeds(&self, interface: &str) -> Option<(String, String)> {
+        if self.unreadable {
+            return Some((UNKNOWN_RATE.into(), UNKNOWN_RATE.into()));
+        }
         let sampled = self.sample.as_ref().filter(|sample| sample.0 == interface);
-        sampled.and(self.rates).map_or_else(
-            || ("…".into(), "…".into()),
-            |(received, sent)| (rate(received), rate(sent)),
-        )
+        let (received, sent) = sampled.and(self.rates)?;
+        Some((rate(received), rate(sent)))
     }
+}
+
+fn traffic_tip(name: &str, received: Option<String>, sent: Option<String>) -> Element {
+    let direction = |arrow: &str, speed: Option<String>| {
+        let speed = speed.map_or(Element::Spinner, Element::Rolling);
+        Element::Row(vec![label(arrow), speed])
+    };
+    Element::Row(vec![
+        label(name),
+        Element::Rule,
+        direction("↓", received),
+        direction("↑", sent),
+    ])
 }
 
 fn rate(bytes: u64) -> String {
@@ -327,7 +347,7 @@ impl Coral {
         }
         if renamed {
             let shown = self.bars.iter().any(|bar| bar.network.is_some());
-            let tip = self.network_tip().filter(|_| shown).map(|(text, _)| text);
+            let tip = self.network_tip().filter(|_| shown).map(|(tip, _)| tip);
             self.retitle_tip(qh, Tool::Network, tip);
         }
         self.refresh_network_panel(qh);
@@ -483,13 +503,15 @@ impl Coral {
                 facts.push(("Router", router.clone()));
             }
         }
-        if let (Some(link), Some(widget)) = (link, &self.network) {
-            let (received, sent) = widget.speeds(&link.interface);
-            facts.push(("Download", received));
-            facts.push(("Upload", sent));
-        }
+        let speeds = link
+            .zip(self.network.as_ref())
+            .map(|(link, widget)| widget.speeds(&link.interface).unzip());
         for (key, value) in facts {
             sheet.pair(&mut self.assets.text, key, &value, theme::CONTROL_S);
+        }
+        if let Some((received, sent)) = speeds {
+            sheet.live("Download", received, theme::CONTROL_S);
+            sheet.live("Upload", sent, theme::CONTROL_S);
         }
 
         let Some(station) = station else {
@@ -509,7 +531,7 @@ impl Coral {
         }
         if station.saved {
             let action = Action::Show(Page::Forget(station.ssid.clone()));
-            sheet.action(Icon::Forget, "Forget…", action).warns = true;
+            sheet.action(Icon::Forget, "Forget", action).warns = true;
         }
     }
 
@@ -642,15 +664,17 @@ impl Coral {
         }
     }
 
-    pub fn network_tip(&self) -> Option<(String, String)> {
+    pub fn network_tip(&mut self) -> Option<(Element, Element)> {
         let widget = self.network.as_ref()?;
         let name = text(&widget.status.connection);
-        let widest = format!("{name}\n{WIDEST_RATES}");
+        let name = self.assets.text.truncate(&name, TIP_NAME);
+        let widest = Some(WIDEST_RATE.to_string());
+        let widest = traffic_tip(&name, widest.clone(), widest);
         let Some(link) = &widget.status.link else {
-            return Some((name, widest));
+            return Some((label(&name), widest));
         };
-        let (received, sent) = widget.speeds(&link.interface);
-        Some((format!("{name}\n↓ {received}  ↑ {sent}"), widest))
+        let (received, sent) = widget.speeds(&link.interface).unzip();
+        Some((traffic_tip(&name, received, sent), widest))
     }
 
     fn watched(&self) -> Option<String> {
@@ -708,10 +732,10 @@ impl Coral {
             return false;
         };
         widget.measure(&interface);
-        if let Some((text, _)) = self.network_tip() {
+        if let Some((tip, _)) = self.network_tip() {
             match &mut self.popup {
                 Some(open) if open.kind == Kind::Tooltip(Tool::Network) => {
-                    open.content.set_text(&text, &mut self.assets);
+                    open.content.set_content(tip, &mut self.assets);
                     self.draw_popup(qh);
                 }
                 _ => self.refresh_network_panel(qh),

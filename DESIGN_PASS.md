@@ -19,8 +19,8 @@ Breaking these is a blocker.
 - The pointer and the keyboard reach the same actions.
 - Focus is always visible once the keyboard is in use, and never starts on a
   control where Enter would surprise.
-- Destructive actions ask first. The entry ends with an ellipsis and is `danger`
-  on hover and focus; the button that commits is `danger`.
+- Destructive actions ask first. The entry and the button that commits are always
+  `danger`. No action ends with an ellipsis.
 - A panel never moves a control out from under the pointer.
 
 ## Size

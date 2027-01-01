@@ -252,7 +252,7 @@ impl Coral {
             rows.push(label("Close window"));
             actions.push(Action::CloseAll(app.into()));
         } else if windows > 1 {
-            rows.push(label("Close all…"));
+            rows.push(label("Close all"));
             actions.push(Action::AskToClose(app.into()));
         }
         let mut content = Popup::new(rows, &mut self.assets);
@@ -328,9 +328,32 @@ impl Coral {
         let mut tip = Button::sized(area, parted(&name));
         tip.left = true;
         let mut content = Popup::placed(vec![tip], (width, height));
-        content.set_text(&name, &mut self.assets);
+        content.set_content(parted(&name), &mut self.assets);
         Built {
             content,
+            actions: vec![Action::Nothing],
+            windows: Vec::new(),
+            passive: true,
+        }
+    }
+
+    fn live_tooltip(&mut self, content: Element, widest: Element) -> Built {
+        let widest = widest.size(&mut self.assets.text).0;
+        let now = content.size(&mut self.assets.text).0;
+        let width = widest.max(now) + 2 * theme::SPACE_S;
+        let height = theme::CONTROL_S;
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        let mut tip = Button::sized(area, content.clone());
+        tip.left = true;
+        let mut popup = Popup::placed(vec![tip], (width, height));
+        popup.set_content(content, &mut self.assets);
+        Built {
+            content: popup,
             actions: vec![Action::Nothing],
             windows: Vec::new(),
             passive: true,
@@ -382,8 +405,8 @@ impl Coral {
                 passive: false,
             }),
             Kind::Tooltip(Tool::Network) => {
-                let (text, widest) = self.network_tip()?;
-                Some(self.tooltip_within(&text, TIP, [widest]))
+                let (content, widest) = self.network_tip()?;
+                Some(self.live_tooltip(content, widest))
             }
             Kind::Tooltip(Tool::Bluetooth) => {
                 let text = self.bluetooth_tip()?;

@@ -15,7 +15,7 @@ use crate::{
     ui::{
         button::Button,
         icon::Icon,
-        layout::{icon, label, parted_alert, parted_caption, Element},
+        layout::{icon, label, parted, parted_alert, parted_caption, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -322,7 +322,7 @@ impl Coral {
         }
         if before != self.bluetooth_tip() {
             let tip = self.bluetooth_tip();
-            self.retitle_tip(qh, Tool::Bluetooth, tip);
+            self.retitle_tip(qh, Tool::Bluetooth, tip.map(|tip| parted(&tip)));
         }
         self.refresh_bluetooth_panel(qh);
     }
@@ -470,15 +470,15 @@ impl Coral {
                         }
                         _ => {
                             let send = Action::SendFile(path.clone(), None);
-                            let row = sheet.action(Icon::Send, "Send file…", send);
+                            let row = sheet.action(Icon::Send, "Send file", send);
                             row.state.disabled = running.is_some();
                         }
                     }
                 }
                 let rename = Action::ShowDevices(Page::Rename(path.clone()));
-                sheet.action(Icon::Rename, "Rename…", rename);
+                sheet.action(Icon::Rename, "Rename", rename);
                 let forget = Action::ShowDevices(Page::Forget(path.clone()));
-                sheet.action(Icon::Forget, "Forget…", forget).warns = true;
+                sheet.action(Icon::Forget, "Forget", forget).warns = true;
             }
             Page::Browse(path, folder) => {
                 let name = folder.file_name().unwrap_or("/".as_ref());

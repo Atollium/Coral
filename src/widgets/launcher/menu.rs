@@ -50,19 +50,14 @@ impl Target {
     }
 }
 
-fn action_row(action: Action, asks_first: bool) -> Element {
+fn action_row(action: Action) -> Element {
     let icon = match action {
         Action::LogOut => Icon::SignOut,
         Action::Restart => Icon::Restart,
         Action::ShutDown => Icon::Power,
         Action::Suspend => Icon::Moon,
     };
-    let name = if asks_first {
-        format!("{}…", action.name())
-    } else {
-        action.name().into()
-    };
-    Element::Row(vec![Element::SmallIcon(icon), label(&name)])
+    Element::Row(vec![Element::SmallIcon(icon), label(action.name())])
 }
 
 pub struct Menu {
@@ -103,10 +98,7 @@ impl Menu {
     }
 
     pub fn power(actions: Vec<Action>, assets: &mut Assets) -> Self {
-        let rows = actions
-            .iter()
-            .map(|&action| action_row(action, action.ends_session()))
-            .collect();
+        let rows = actions.iter().copied().map(action_row).collect();
         let destructive: Vec<_> = actions.iter().map(|action| action.ends_session()).collect();
         let mut menu = Self::new(rows, Target::Power(actions), 1.0, assets);
         for (item, destroys) in menu.popup.items.iter_mut().zip(destructive) {
@@ -117,7 +109,7 @@ impl Menu {
 
     pub fn confirm(action: Action, keyed: bool, assets: &mut Assets) -> Self {
         let question = format!("{}?", action.name());
-        let rows = vec![label(&question), action_row(action, false), label("Cancel")];
+        let rows = vec![label(&question), action_row(action), label("Cancel")];
         let mut menu = Self::new(rows, Target::Confirm(action), 1.0, assets);
         menu.popup.items[0].state.disabled = true;
         menu.popup.items[0].state.readable = true;

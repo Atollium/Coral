@@ -6,7 +6,7 @@ use super::{
     border,
     button::Button,
     divider, fill_rounded,
-    layout::{parted, Element},
+    layout::Element,
     motion::{self, Tween},
     scrollbar::{self, Scrollbar},
     state::{Fade, Input, Rect},
@@ -139,24 +139,25 @@ impl Popup {
         self.size
     }
 
-    fn text_width(text: &str, assets: &mut Assets) -> u32 {
-        parted(text).size(&mut assets.text).0 + 2 * theme::SPACE_S
+    fn content_width(content: &Element, assets: &mut Assets) -> u32 {
+        content.size(&mut assets.text).0 + 2 * theme::SPACE_S
     }
 
-    pub fn fits(&self, text: &str, assets: &mut Assets) -> bool {
-        Self::text_width(text, assets) <= self.size.0
+    pub fn fits(&self, content: &Element, assets: &mut Assets) -> bool {
+        Self::content_width(content, assets) <= self.size.0
     }
 
-    pub fn set_text(&mut self, text: &str, assets: &mut Assets) {
-        let width = Self::text_width(text, assets);
+    pub fn set_content(&mut self, content: Element, assets: &mut Assets) {
+        let now = Instant::now();
+        let width = Self::content_width(&content, assets);
         let width = width.min(self.size.0) as f32;
         match &mut self.panel {
-            Some(panel) => panel.go(width, motion::QUICK, Instant::now()),
+            Some(panel) => panel.go(width, motion::QUICK, now),
             None => self.panel = Some(Tween::new(width)),
         }
         self.radius = theme::RADIUS;
         if let Some(item) = self.items.first_mut() {
-            item.content = parted(text);
+            item.swap(content, now);
         }
     }
 
@@ -273,6 +274,7 @@ impl Popup {
             || self.scrollbar.animating(now)
             || self.turn.is_some_and(|turn| turn.at.animating(now))
             || self.items.iter().any(|item| item.animating(now))
+            || self.fixed.iter().any(|heading| heading.animating(now))
             || self.field.as_ref().is_some_and(|f| f.animating(now))
     }
 

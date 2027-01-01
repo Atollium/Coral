@@ -2,11 +2,13 @@ use std::{path::PathBuf, rc::Rc};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{icon::Icon, state::Rect, text::Text, theme, Assets};
+use super::{icon::Icon, spinner, state::Rect, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
 const ICON_GAP: u32 = theme::SPACE_S;
 const LINE_GAP: u32 = 0;
+const ROLL: u32 = theme::SPACE_S;
+const LIVE_SPINNER_DROP: u32 = theme::SPACE_XXS;
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
 #[derive(Clone, PartialEq)]
@@ -27,6 +29,9 @@ pub enum Element {
     Image(Option<PathBuf>, u32),
     Thumbnail(Option<Rc<Pixmap>>),
     Rule,
+    Spinner,
+    Rolling(String),
+    Live(String, Option<String>, u32),
     Row(Vec<Element>),
     Column(Vec<Element>),
 }
@@ -160,6 +165,9 @@ impl Element {
             }
             Element::Thumbnail(_) => THUMBNAIL,
             Element::Rule => (theme::DIVIDER, theme::ICON_XS),
+            Element::Spinner => (spinner::SIDE, spinner::SIDE),
+            Element::Rolling(value) => text.measure(value, theme::BODY),
+            Element::Live(key, _, width) => (*width, text.measure(key, theme::CAPTION_MUTED).1),
             Element::Label(label) => text.measure(label, theme::BODY),
             Element::Title(title) => text.measure(title, theme::TITLE),
             Element::Row(children) => {
@@ -210,6 +218,49 @@ impl Element {
         }
     }
 
+    pub fn spins(&self) -> bool {
+        match self {
+            Element::Spinner | Element::Live(_, None, _) => true,
+            Element::Row(children) | Element::Stack(children) | Element::Column(children) => {
+                children.iter().any(Element::spins)
+            }
+            _ => false,
+        }
+    }
+
+    pub fn updates(&self, old: &Element) -> bool {
+        matches!((self, old), (Element::Live(key, ..), Element::Live(before, ..)) if key == before)
+    }
+
+    fn paint_live_value(
+        &self,
+        canvas: &mut PixmapMut,
+        assets: &mut Assets,
+        style: &Style,
+        x: u32,
+        y: u32,
+    ) {
+        let Element::Live(_, value, width) = self else {
+            return;
+        };
+        let scale = style.scale;
+        let end = x + width;
+        let Some(value) = value else {
+            if style.opacity > 0.0 {
+                let color = super::faded(style.muted, style.opacity);
+                let left = end.saturating_sub(spinner::SIDE);
+                spinner::paint(canvas, left, y + LIVE_SPINNER_DROP, color, scale);
+            }
+            return;
+        };
+        let taken = assets.text.measure(value, theme::CAPTION).0.min(*width);
+        let color = super::faded(style.color, style.opacity);
+        let (left, top) = ((end - taken) * scale, y * scale);
+        assets
+            .text
+            .draw(canvas, value, theme::CAPTION, scale, color, left, top);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn paint_change(
         &self,
@@ -228,6 +279,44 @@ impl Element {
         let between = |a: u32, b: u32| (a as f32 + (b as f32 - a as f32) * t).round() as u32;
         let (x, y) = (between(from.0, to.0), between(from.1, to.1));
         match (old, self) {
+            (Element::Rolling(a), Element::Rolling(b)) if a != b => {
+                let color = super::faded(style.color, style.opacity);
+                let scale = style.scale;
+                let before = (a.as_str(), (from.0 * scale, y * scale));
+                let after = (b.as_str(), (to.0 * scale, y * scale));
+                assets
+                    .text
+                    .draw_change(canvas, before, after, theme::BODY, scale, color, t, ROLL);
+            }
+            (Element::Live(a, Some(before), width), Element::Live(b, Some(after), _))
+                if a == b && before != after =>
+            {
+                self.paint_live_key(canvas, assets, style, x, y);
+                let color = super::faded(style.color, style.opacity);
+                let scale = style.scale;
+                let mut placed = |value: &str| {
+                    let taken = assets.text.measure(value, theme::CAPTION).0.min(*width);
+                    ((x + width - taken) * scale, y * scale)
+                };
+                let (before_origin, after_origin) = (placed(before), placed(after));
+                assets.text.draw_change(
+                    canvas,
+                    (before, before_origin),
+                    (after, after_origin),
+                    theme::CAPTION,
+                    scale,
+                    color,
+                    t,
+                    ROLL,
+                );
+            }
+            (Element::Live(a, before, _), Element::Live(b, after, _))
+                if a == b && before != after =>
+            {
+                self.paint_live_key(canvas, assets, style, x, y);
+                old.paint_live_value(canvas, assets, &faded(1.0 - t), x, y);
+                self.paint_live_value(canvas, assets, &faded(t), x, y);
+            }
             (Element::Row(a), Element::Row(b)) | (Element::Stack(a), Element::Stack(b)) => {
                 let before = old.places(&mut assets.text, from.0, from.1);
                 let after = self.places(&mut assets.text, to.0, to.1);
@@ -268,6 +357,25 @@ impl Element {
                 self.paint(canvas, assets, &faded(t), x, y);
             }
         }
+    }
+
+    fn paint_live_key(
+        &self,
+        canvas: &mut PixmapMut,
+        assets: &mut Assets,
+        style: &Style,
+        x: u32,
+        y: u32,
+    ) {
+        let Element::Live(key, ..) = self else {
+            return;
+        };
+        let scale = style.scale;
+        let color = super::faded(style.muted, style.opacity);
+        let (left, top) = (x * scale, y * scale);
+        assets
+            .text
+            .draw(canvas, key, theme::CAPTION_MUTED, scale, color, left, top);
     }
 
     pub fn paint(
@@ -399,6 +507,17 @@ impl Element {
                     x * scale,
                     y * scale,
                 );
+            }
+            Element::Spinner => {
+                let color = super::faded(style.muted, style.opacity);
+                spinner::paint(canvas, x, y, color, style.scale);
+            }
+            Element::Rolling(value) => {
+                Element::Label(value.clone()).paint(canvas, assets, style, x, y);
+            }
+            Element::Live(..) => {
+                self.paint_live_key(canvas, assets, style, x, y);
+                self.paint_live_value(canvas, assets, style, x, y);
             }
             Element::Pair(key, value, _) => {
                 let scale = style.scale;

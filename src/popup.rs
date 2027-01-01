@@ -37,6 +37,7 @@ use crate::{
     app::Coral,
     services::windows,
     ui::{
+        layout::Element,
         motion::{self, Tween},
         popup::Popup,
         state::Rect,
@@ -249,17 +250,17 @@ impl Coral {
         self.draw(qh, index);
     }
 
-    pub fn retitle_tip(&mut self, qh: &QueueHandle<Self>, tool: Tool, text: Option<String>) {
+    pub fn retitle_tip(&mut self, qh: &QueueHandle<Self>, tool: Tool, content: Option<Element>) {
         let tip = Kind::Tooltip(tool);
         let Some(open) = self.popup.as_mut().filter(|open| open.kind == tip) else {
             return;
         };
-        let Some(text) = text else {
+        let Some(content) = content else {
             self.close_popup(qh);
             return;
         };
-        if open.content.fits(&text, &mut self.assets) {
-            open.content.set_text(&text, &mut self.assets);
+        if open.content.fits(&content, &mut self.assets) {
+            open.content.set_content(content, &mut self.assets);
             self.draw_popup(qh);
             return;
         }

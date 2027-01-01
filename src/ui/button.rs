@@ -167,6 +167,13 @@ impl Button {
         };
     }
 
+    pub fn swap(&mut self, content: Element, now: Instant) {
+        if self.content != content {
+            let old = std::mem::replace(&mut self.content, content);
+            self.change = Some((Some(old), Tween::appear(now)));
+        }
+    }
+
     pub fn arrive(&mut self, now: Instant) {
         self.change = Some((None, Tween::appear(now)));
     }
@@ -190,6 +197,7 @@ impl Button {
     pub fn animating(&self, now: Instant) -> bool {
         self.state.animating(now)
             || self.danger.animating(now)
+            || (self.content.spins() && !motion::reduced())
             || self.badged.animating(now)
             || self.switch.is_some_and(|switch| switch.animating(now))
             || self.line.animating(now)
@@ -216,15 +224,10 @@ impl Button {
     }
 
     fn alarm(&self, now: Instant) -> f32 {
-        let level = self.danger.level(now);
-        if !self.warns {
-            return level;
-        }
-        if self.state.focused {
+        if self.warns && !self.state.disabled {
             return 1.0;
         }
-        let (hovered, pressed) = self.state.pointer_levels(now);
-        level.max(hovered).max(pressed)
+        self.danger.level(now)
     }
 
     pub fn paint(

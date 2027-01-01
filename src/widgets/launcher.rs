@@ -20,6 +20,7 @@ use crate::{
         tabs::Tabs,
         text_input::Edit,
         theme::{self, Theme},
+        turn::{Axis, Turn},
         Assets,
     },
 };
@@ -310,6 +311,10 @@ impl Launcher {
 
     fn show(&mut self, tab: usize) {
         self.panel.input.edit(Edit::Clear);
+        if tab != self.tab {
+            let turn = Turn::new(self.tab, tab, Axis::Down, Instant::now());
+            self.panel.turn = Some(turn);
+        }
         self.tab = tab;
         self.close_menu();
     }

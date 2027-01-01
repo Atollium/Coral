@@ -30,12 +30,12 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Open, current and selected things are a step of gray, never a tint. A connected network or device also has an accent icon. Buttons that sit apart from a list have an outline.
 - Status icons on the bar are 32; apps and the launcher are 40.
 - Headings carry no icons. List headings are small muted captions.
-- Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover. The selected side tab is a step of gray. A short 2 px line in the text color slides to the selected tab in 120 ms, under a row tab and at the left of a side tab.
+- Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover. The selected side tab is a step of gray. A short 2 px line in the accent color slides to the selected tab in 120 ms, under a row tab and at the left of a side tab.
 - Facts are a muted name at the left and the value at the right.
-- Context menus are text only, in at most three groups. An item that asks for more ends with an ellipsis. The power menu keeps an icon on every row.
+- Context menus are text only, in at most three groups. No action ends with an ellipsis. The power menu keeps an icon on every row.
 - The current choice in a menu has a check mark.
-- Icons are muted. Accent is only for what is on or connected, the main action, focus, the caret, the focused app's capsule and a menu's check mark. Never navigation, headings or decoration.
-- An action that asks first ends with an ellipsis and turns red only on hover or focus. The button that commits it is red.
+- Icons are muted. Accent is only for what is on or connected, the main action, focus, the caret, the focused app's capsule and a menu's check mark. Never navigation, headings or decoration, except the line under or beside the selected tab.
+- A destructive action is always red, both the one that asks first and the button that commits it. A disabled one is dimmed.
 - A dialog that destroys nothing ends under a hairline: Cancel at the left, a filled button at the right.
 - Switches are 32 by 20: outlined when off, filled when on. Sliders have a thin track and a round handle.
 
@@ -97,6 +97,8 @@ Modelled on Windows 11. It is finished when everything below works.
 | App opens or closes | 180 ms: icon scales and fades, neighbors slide to re-center |
 | Click | the fill darkens while held; nothing moves |
 | Drag | other icons slide out of the way |
+| Tab switch | 180 ms: the new page fades in and slides 16 px from the side of its tab |
+| Live value | 180 ms: a spinner fades into the first value; later only the characters that change roll up 8 px |
 | Popup, menu and launcher | 180 ms fade and 4 px slide, in and out |
 | Minimize and restore | the compositor is told where the button is, so its animation can aim there |
 
@@ -222,7 +224,7 @@ Colors are EvenLab lightness, chroma and hue, converted in `ui/color.rs`. EvenLa
 
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
 - **Contrast:** text, muted and danger are 4.5:1 or better on every ground, accent marks and control outlines 3:1, for all accents in both themes. A test in `ui/theme.rs` holds this.
-- **Red:** `danger` marks ending the session, Forget, Clear all and closing windows (on hover and focus, and on the button that commits), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
+- **Red:** `danger` marks ending the session, Forget, Clear all and closing windows (always), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
 - **Readable:** errors, facts, questions and codes use `text` or `danger`. `muted` is for secondary lines, fact names and empty states.
 - **Theme:** dark (default) and light.
 - **Accent:** seven, blue by default. Changeable once there are settings. Dark uses a light shade with dark text; light uses a deep shade with white text.
@@ -261,7 +263,7 @@ The selected row of a list shows only once the arrows are in use (with its line)
 
 ## Components
 
-`row`, `column`, `icon`, `label`, `button`, `slider`, `toggle`, `list`, `tabs`, `text_input`, `popup`, `footer`
+`row`, `column`, `icon`, `label`, `button`, `spinner`, `slider`, `toggle`, `list`, `tabs`, `text_input`, `popup`, `footer`
 
 Each handles its own styling, hover, focus and keyboard input.
 

@@ -307,6 +307,10 @@ impl<A: Default> Sheet<A> {
         self.reading(Element::Pair(key.into(), value, DETAIL), height);
     }
 
+    pub fn live(&mut self, key: &str, value: Option<String>, height: u32) {
+        self.reading(Element::Live(key.into(), value, DETAIL), height);
+    }
+
     pub fn reading(&mut self, content: Element, height: u32) {
         self.still(content, height).state.readable = true;
     }

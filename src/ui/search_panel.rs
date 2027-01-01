@@ -9,6 +9,7 @@ use super::{
     state::Rect,
     text_input::TextInput,
     theme::{self, Theme},
+    turn::Turn,
     Assets,
 };
 
@@ -25,6 +26,7 @@ pub struct SearchPanel {
     pub input: TextInput,
     pub list: List,
     pub empty: (&'static str, &'static str),
+    pub turn: Option<Turn>,
     size: (u32, u32),
     side: u32,
 }
@@ -42,6 +44,7 @@ impl SearchPanel {
             input,
             list,
             empty: ("", ""),
+            turn: None,
             size: (full, height),
             side,
         }
@@ -66,7 +69,9 @@ impl SearchPanel {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.input.animating(now) || self.list.animating(now)
+        self.input.animating(now)
+            || self.list.animating(now)
+            || self.turn.is_some_and(|turn| turn.animating(now))
     }
 
     pub fn paint(
@@ -95,14 +100,39 @@ impl SearchPanel {
             scale,
         );
         self.input.paint(canvas, theme, assets, scale, now);
-        self.list.paint(canvas, theme, assets, scale, now);
-        if self.list.selected().is_none() {
-            self.paint_empty(canvas, theme, assets, scale);
+        match self.turn.filter(|turn| turn.animating(now)) {
+            None => self.paint_results(canvas, theme, assets, scale, now),
+            Some(turn) => {
+                let left = self.side + 2 * PADDING + theme::DIVIDER;
+                let results = Rect {
+                    x: left,
+                    y: TOP,
+                    width: width - left - theme::DIVIDER,
+                    height: self.list.height(),
+                };
+                turn.paint(canvas, results, theme.surface, scale, now, |layer| {
+                    self.paint_results(layer, theme, assets, scale, now);
+                });
+            }
         }
         for y in [LINE, height - FOOT] {
             divider(canvas, 1, y, width - 2, false, theme.divider, scale);
         }
         border(canvas, panel, RADIUS, theme.border, scale);
+    }
+
+    fn paint_results(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        scale: u32,
+        now: Instant,
+    ) {
+        self.list.paint(canvas, theme, assets, scale, now);
+        if self.list.selected().is_none() {
+            self.paint_empty(canvas, theme, assets, scale);
+        }
     }
 
     fn paint_empty(&self, canvas: &mut PixmapMut, theme: &Theme, assets: &mut Assets, scale: u32) {

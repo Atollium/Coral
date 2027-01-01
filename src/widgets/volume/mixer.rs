@@ -21,6 +21,7 @@ use crate::{
         state::{Input, Rect},
         tabs::Tabs,
         theme::{self, Theme},
+        turn::{Axis, Turn},
         Assets,
     },
 };
@@ -42,7 +43,6 @@ const LEAP: i32 = 2;
 const WHOLE: i32 = 200;
 const DEVICES_TAB: usize = 0;
 const APPS_TAB: usize = 1;
-const HALFWAY: f32 = 0.5;
 pub const SIZE: (u32, u32) = (
     WIDTH,
     FRAME + (APPS as u32 + 2) * (ENTRY + SPLIT + theme::SPACE_S) + CHOICE * DEVICES as u32,
@@ -194,12 +194,6 @@ pub enum Change {
     Volume(Target, Level),
     Mute(Target, bool),
     Default(Target, CString),
-}
-
-#[derive(Clone, Copy)]
-struct Turn {
-    from: usize,
-    at: Tween,
 }
 
 pub struct Mixer {
@@ -431,13 +425,9 @@ impl Mixer {
             return;
         }
         let now = Instant::now();
-        let from = self.tab;
+        self.turn = Some(Turn::new(self.tab, tab, Axis::Across, now));
         self.tab = tab;
         self.tabs.select(tab);
-        self.turn = Some(Turn {
-            from,
-            at: Tween::appear(now),
-        });
         self.close_menu();
         for row in &mut self.rows {
             row.mute.handle(Input::Gone);
@@ -540,7 +530,7 @@ impl Mixer {
     fn prune(&mut self, now: Instant) {
         self.rows
             .retain(|row| !row.leaving() || row.presence.animating(now));
-        if self.turn.is_some_and(|turn| !turn.at.animating(now)) {
+        if self.turn.is_some_and(|turn| !turn.animating(now)) {
             self.turn = None;
         }
         if self
@@ -764,7 +754,7 @@ impl Mixer {
 
     pub fn animating(&self, now: Instant) -> bool {
         self.tabs.animating(now)
-            || self.turn.is_some_and(|turn| turn.at.animating(now))
+            || self.turn.is_some_and(|turn| turn.animating(now))
             || self.rows.iter().any(|row| {
                 row.presence.animating(now)
                     || row.leaving()
@@ -794,7 +784,17 @@ impl Mixer {
         fill_rounded(canvas, panel, theme::RADIUS_PANEL, theme.surface, scale);
         match self.turn {
             None => self.draw_body(self.tab, canvas, theme, assets, scale, now),
-            Some(turn) => self.draw_turning(turn, canvas, theme, assets, scale, now),
+            Some(turn) => {
+                let body = Rect {
+                    x: theme::DIVIDER,
+                    y: panel.y + HEAD,
+                    width: WIDTH - 2 * theme::DIVIDER,
+                    height: panel.height.saturating_sub(HEAD + MARGIN),
+                };
+                turn.paint(canvas, body, theme.surface, scale, now, |layer| {
+                    self.draw_body(self.tab, layer, theme, assets, scale, now);
+                });
+            }
         }
         self.tabs.paint(canvas, theme, assets, scale, now);
         border(canvas, panel, theme::RADIUS_PANEL, theme.border, scale);
@@ -804,38 +804,6 @@ impl Mixer {
             let offset = toward * SLIDE * (1.0 - appear) * scale as f32;
             fade_and_slide(canvas, appear, offset);
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn draw_turning(
-        &mut self,
-        turn: Turn,
-        canvas: &mut PixmapMut,
-        theme: &Theme,
-        assets: &mut Assets,
-        scale: u32,
-        now: Instant,
-    ) {
-        let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) else {
-            return;
-        };
-        let panel = self.panel(now);
-        let left = turn.at.remaining(now).unwrap_or_default();
-        let progress = 1.0 - left.as_secs_f32() / motion::SLOW.as_secs_f32();
-        let (tab, opacity) = if progress < HALFWAY {
-            (turn.from, 1.0 - progress / HALFWAY)
-        } else {
-            (self.tab, (progress - HALFWAY) / (1.0 - HALFWAY))
-        };
-        let into = &mut layer.as_mut();
-        fill_rounded(into, panel, theme::RADIUS_PANEL, theme.surface, scale);
-        self.draw_body(tab, into, theme, assets, scale, now);
-        let paint = PixmapPaint {
-            opacity,
-            ..PixmapPaint::default()
-        };
-        let same = Transform::identity();
-        canvas.draw_pixmap(0, 0, layer.as_ref(), &paint, same, None);
     }
 
     #[allow(clippy::too_many_arguments)]

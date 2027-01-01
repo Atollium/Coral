@@ -43,11 +43,26 @@ impl Coral {
             }
             _ => 0.0,
         };
+        let resized =
+            content.visible.map(|area| area.height) != open.content.visible.map(|area| area.height);
+        if moving {
+            for heading in &mut content.fixed {
+                let shown = open.content.fixed.iter();
+                let mut alike = shown.filter(|old| old.content == heading.content);
+                if let Some(old) = alike.next() {
+                    heading.glide_from(old.shown_y(now), motion::SLOW, now);
+                }
+            }
+        }
         let informed = open.actions.iter().filter(|a| **a == Action::Nothing);
         let (informed, mut informing) = (informed.count(), 0);
         for (i, (item, action)) in content.items.iter_mut().zip(&actions).enumerate() {
             let listed = content.list.as_ref().is_some_and(|l| l.items.contains(&i));
-            let length = if listed { motion::QUICK } else { motion::SLOW };
+            let length = if listed && !resized {
+                motion::QUICK
+            } else {
+                motion::SLOW
+            };
             let nth = actions[..i].iter().filter(|new| *new == action).count();
             let alike = open.actions.iter().enumerate();
             let found = alike.filter(|(_, old)| *old == action).nth(nth);
@@ -60,6 +75,15 @@ impl Coral {
                 continue;
             };
             if *action == Action::Nothing {
+                let shown = open.content.items.iter();
+                let updated = shown
+                    .filter(|_| side == 0.0)
+                    .find(|old| item.content.updates(&old.content));
+                if let Some(old) = updated {
+                    item.carry(old, now);
+                    informing += 1;
+                    continue;
+                }
                 if moving && informing >= informed {
                     item.arrive(now);
                 }

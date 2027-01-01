@@ -177,6 +177,75 @@ impl Text {
         x: u32,
         y: u32,
     ) {
+        let still = |_: &LayoutGlyph| Some(Shift::NONE);
+        self.draw_glyphs(canvas, text, style, scale, color, (x, y), still);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_change(
+        &mut self,
+        canvas: &mut PixmapMut,
+        (before, before_origin): (&str, (u32, u32)),
+        (after, after_origin): (&str, (u32, u32)),
+        style: theme::Type,
+        scale: u32,
+        color: u32,
+        progress: f32,
+        travel: u32,
+    ) {
+        let key = style.key();
+        let old: Vec<_> = self
+            .shape(before, key)
+            .glyphs
+            .iter()
+            .map(|glyph| (from_end(before, glyph.start), glyph.x))
+            .collect();
+        let new: Vec<_> = self
+            .shape(after, key)
+            .glyphs
+            .iter()
+            .map(|glyph| from_end(after, glyph.start))
+            .collect();
+        let travel = (travel * scale) as f32;
+        let apart = before_origin.0 as f32 - after_origin.0 as f32;
+        let arriving = |glyph: &LayoutGlyph| {
+            let place = from_end(after, glyph.start);
+            let kept = old.iter().find(|(other, _)| *other == place);
+            Some(match kept {
+                Some(&(_, x)) => Shift {
+                    right: (apart + (x - glyph.x) * scale as f32) * (1.0 - progress),
+                    ..Shift::NONE
+                },
+                None => Shift {
+                    right: 0.0,
+                    down: travel * (1.0 - progress),
+                    opacity: progress,
+                },
+            })
+        };
+        self.draw_glyphs(canvas, after, style, scale, color, after_origin, arriving);
+        let leaving = |glyph: &LayoutGlyph| {
+            let place = from_end(before, glyph.start);
+            (!new.contains(&place)).then_some(Shift {
+                right: 0.0,
+                down: -travel * progress,
+                opacity: 1.0 - progress,
+            })
+        };
+        self.draw_glyphs(canvas, before, style, scale, color, before_origin, leaving);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_glyphs(
+        &mut self,
+        canvas: &mut PixmapMut,
+        text: &str,
+        style: theme::Type,
+        scale: u32,
+        color: u32,
+        origin: (u32, u32),
+        place: impl Fn(&LayoutGlyph) -> Option<Shift>,
+    ) {
         let size = style.size;
         let key = style.key();
         self.shape(text, key);
@@ -190,15 +259,20 @@ impl Text {
         let Some(line) = lines.get(&key).and_then(|sized| sized.get(text)) else {
             return;
         };
-        let baseline = y as f32 + line_box((size * scale) as f32).0.round();
-        let [alpha, r, g, b] = color.to_be_bytes();
+        let baseline = origin.1 as f32 + line_box((size * scale) as f32).0.round();
+        let [opaque, r, g, b] = color.to_be_bytes();
 
         let (width, height) = (canvas.width() as i32, canvas.height() as i32);
         let pixels = canvas.data_mut().as_chunks_mut::<4>().0;
         let light = 299 * r as u32 + 587 * g as u32 + 114 * b as u32 > 128_000;
 
         for glyph in &line.glyphs {
-            let glyph = glyph.physical((x as f32, baseline), scale as f32);
+            let Some(shift) = place(glyph) else {
+                continue;
+            };
+            let alpha = (f32::from(opaque) * shift.opacity.clamp(0.0, 1.0)) as u8;
+            let offset = (origin.0 as f32 + shift.right, baseline + shift.down);
+            let glyph = glyph.physical(offset, scale as f32);
             let image = glyphs
                 .entry((glyph.cache_key, light))
                 .or_insert_with(|| rasterize(fonts, context, glyph.cache_key, light));
@@ -236,6 +310,26 @@ impl Text {
             }
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct Shift {
+    right: f32,
+    down: f32,
+    opacity: f32,
+}
+
+impl Shift {
+    const NONE: Self = Self {
+        right: 0.0,
+        down: 0.0,
+        opacity: 1.0,
+    };
+}
+
+fn from_end(text: &str, start: usize) -> (usize, Option<char>) {
+    let rest = &text[start..];
+    (rest.chars().count(), rest.chars().next())
 }
 
 fn rasterize(

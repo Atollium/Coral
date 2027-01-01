@@ -10,12 +10,14 @@ pub mod scrollbar;
 pub mod search_panel;
 pub mod sheet;
 pub mod slider;
+pub mod spinner;
 pub mod state;
 pub mod tabs;
 pub mod text;
 pub mod text_input;
 pub mod theme;
 pub mod toggle;
+pub mod turn;
 
 use resvg::tiny_skia::{FillRule, Paint, Path, PathBuilder, PixmapMut, Stroke, Transform};
 

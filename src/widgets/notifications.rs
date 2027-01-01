@@ -34,7 +34,7 @@ use crate::{
     ui::{
         button::Button,
         icon::Icon,
-        layout::{icon, label, Element},
+        layout::{icon, label, parted, Element},
         popup::{Key, Popup},
         sheet::{Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -505,7 +505,7 @@ impl Coral {
         self.update_toast(qh);
         self.refresh_notification_panel(qh);
         self.update_bells(qh);
-        self.retitle_tip(qh, Tool::Notifications, Some(named.into()));
+        self.retitle_tip(qh, Tool::Notifications, Some(parted(named)));
     }
 
     pub fn read_notes(&mut self, qh: &QueueHandle<Self>) {
@@ -604,7 +604,7 @@ impl Coral {
             sheet.end_list();
             sheet.divide();
             let ask = Action::AskToClear(true);
-            sheet.action(Icon::Forget, "Clear all…", ask).warns = true;
+            sheet.action(Icon::Forget, "Clear all", ask).warns = true;
         }
         Some(sheet.finish(self.edge == Anchor::TOP))
     }

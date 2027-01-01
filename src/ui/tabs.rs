@@ -212,7 +212,7 @@ impl Tabs {
             y: between(from.y, to.y),
             ..from
         };
-        fill_rounded(canvas, line, theme::STROKE_TAB / 2, theme.text, scale);
+        fill_rounded(canvas, line, theme::STROKE_TAB / 2, theme.accent, scale);
     }
 
     fn paint_track(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32) {
