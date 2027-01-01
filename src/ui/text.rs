@@ -8,7 +8,7 @@ use clearstem::{
 };
 use cosmic_text::{
     fontdb, Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph,
-    Metrics, Shaping, Wrap,
+    Metrics, Shaping, Weight, Wrap,
 };
 use resvg::tiny_skia::PixmapMut;
 use swash::{
@@ -20,18 +20,19 @@ use swash::{
     FontRef,
 };
 
-const SANS: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
+const SANS: &[u8] = include_bytes!("../../assets/fonts/HankenGrotesk-Regular.ttf");
+const HEADING: &[u8] = include_bytes!("../../assets/fonts/HankenGrotesk-Medium.ttf");
 const MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
 const LINES: usize = 256;
 const TABULAR_FIGURES: FeatureTag = FeatureTag::new(b"tnum");
 
 fn fonts() -> FontSystem {
     let mut db = fontdb::Database::new();
-    for font in [SANS, MONO] {
+    for font in [SANS, HEADING, MONO] {
         db.load_font_source(fontdb::Source::Binary(Arc::new(font)));
     }
     db.load_system_fonts();
-    db.set_sans_serif_family("Geist");
+    db.set_sans_serif_family("Hanken Grotesk");
     db.set_monospace_family("Geist Mono");
     let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
@@ -100,6 +101,12 @@ impl Text {
 
     fn lay_out(&mut self, text: &str, size: u32) -> Line {
         let fonts = &mut self.fonts;
+        let (size, heavy) = theme::Type::parts(size);
+        let weight = if heavy {
+            Weight::MEDIUM
+        } else {
+            Weight::NORMAL
+        };
         let size = size as f32;
         let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
         buffer.set_wrap(Wrap::None);
@@ -110,6 +117,7 @@ impl Text {
             &text.replace(['\n', '\r'], " "),
             &Attrs::new()
                 .family(Family::SansSerif)
+                .weight(weight)
                 .font_features(features),
             Shaping::Advanced,
             None,
@@ -131,7 +139,7 @@ impl Text {
         let size = style.size;
         let (ascent, descent) = line_box(size as f32);
         (
-            self.shape(text, size).width.ceil() as u32,
+            self.shape(text, style.key()).width.ceil() as u32,
             (ascent + descent).ceil() as u32,
         )
     }
@@ -170,7 +178,8 @@ impl Text {
         y: u32,
     ) {
         let size = style.size;
-        self.shape(text, size);
+        let key = style.key();
+        self.shape(text, key);
         let Self {
             fonts,
             context,
@@ -178,7 +187,7 @@ impl Text {
             lines,
             glyphs,
         } = self;
-        let Some(line) = lines.get(&size).and_then(|sized| sized.get(text)) else {
+        let Some(line) = lines.get(&key).and_then(|sized| sized.get(text)) else {
             return;
         };
         let baseline = y as f32 + line_box((size * scale) as f32).0.round();
@@ -286,7 +295,7 @@ mod tests {
         assert!(text.shape("AV", 100).width < apart);
 
         for (family, name) in [
-            (fontdb::Family::SansSerif, "Geist"),
+            (fontdb::Family::SansSerif, "Hanken Grotesk"),
             (fontdb::Family::Monospace, "Geist Mono"),
         ] {
             let query = fontdb::Query {

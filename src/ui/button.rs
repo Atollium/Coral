@@ -21,6 +21,8 @@ const RADIUS: u32 = theme::RADIUS;
 pub const SPACING: u32 = theme::SPACE_XS;
 const MARK_HEIGHT: u32 = theme::STROKE_MARK;
 const CURSOR_HEIGHT: u32 = 16;
+const RUNNING_LENGTH: f32 = theme::STROKE_MARK as f32;
+const FOCUSED_LENGTH: f32 = 16.0;
 const GHOST: f32 = 0.35;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -173,8 +175,8 @@ impl Button {
         self.mark = mark;
         let length = match mark {
             Mark::None => 0.0,
-            Mark::Running => 6.0,
-            Mark::Focused => 16.0,
+            Mark::Running => RUNNING_LENGTH,
+            Mark::Focused => FOCUSED_LENGTH,
         };
         self.line.go(length, motion::QUICK, now);
         changed
@@ -229,7 +231,15 @@ impl Button {
         now: Instant,
     ) {
         let (background, color) = self.state.colors(theme, now);
-        let color = mix(color, theme.danger, self.alarm(now));
+        let filled = if self.state.subtle || self.state.row {
+            0.0
+        } else {
+            self.state.active_level(now)
+        };
+        let symbol = mix(theme.accent_text, color, filled);
+        let alarm = self.alarm(now);
+        let color = mix(color, theme.danger, alarm);
+        let symbol = mix(symbol, theme.danger, alarm);
         let mut area = self.area;
         let shift = self.shift.value(now).round() as i32;
         area.y = area.y.saturating_add_signed(shift);
@@ -240,6 +250,7 @@ impl Button {
         let (width, height) = self.content.size(&mut assets.text);
         let style = Style {
             color,
+            symbol,
             muted: theme.muted,
             line: theme.divider,
             danger: theme.danger,
@@ -253,7 +264,12 @@ impl Button {
         } else {
             area.x + area.width.saturating_sub(width) / 2
         };
-        let y = area.y + area.height.saturating_sub(height) / 2;
+        let reserved = if self.drain.is_some() {
+            theme::SPACE_XS
+        } else {
+            0
+        };
+        let y = area.y + area.height.saturating_sub(reserved + height) / 2;
         if let Some(name) = self.ghost {
             let under = background.unwrap_or(theme.bg);
             let style = Style {
@@ -283,7 +299,7 @@ impl Button {
                 } else {
                     area.x + area.width.saturating_sub(old_width) / 2
                 };
-                let old_y = area.y + area.height.saturating_sub(old_height) / 2;
+                let old_y = area.y + area.height.saturating_sub(reserved + old_height) / 2;
                 let (t, from) = (at.value(now), (old_x, old_y));
                 self.content
                     .paint_change(old, canvas, assets, &style, t, from, (x, y));
@@ -313,6 +329,7 @@ impl Button {
             fill_rounded(canvas, corner, side / 2, under, scale);
             let style = Style {
                 color: theme.danger,
+                symbol: theme.danger,
                 muted: theme.muted,
                 line: theme.divider,
                 danger: theme.danger,
@@ -328,6 +345,7 @@ impl Button {
         if let Some(name) = self.trailing {
             let style = Style {
                 color: theme.muted,
+                symbol: theme.muted,
                 muted: theme.muted,
                 line: theme.divider,
                 danger: theme.danger,
@@ -381,7 +399,7 @@ impl Button {
             let line = Rect {
                 x: area.x + area.width.saturating_sub(length) / 2,
                 y: area.y + area.height - MARK_HEIGHT,
-                width: length.max(2),
+                width: length.max(MARK_HEIGHT),
                 height: MARK_HEIGHT,
             };
             fill_rounded(

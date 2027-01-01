@@ -20,7 +20,7 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label, parted_alert, parted_caption, Element},
+        layout::{icon, parted_alert, parted_caption, titled, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -390,7 +390,8 @@ impl Coral {
 
     fn networks(&mut self, sheet: &mut Sheet<Action>, status: &Status, scroll: usize) {
         if let Some(wifi) = &status.wifi {
-            let row = sheet.push(label("Wi-Fi"), theme::CONTROL, Action::ToggleWifi);
+            let title = titled(Icon::WifiHigh, "Wi-Fi");
+            let row = sheet.push(title, theme::CONTROL, Action::ToggleWifi);
             row.switch = Some(Fade::at(wifi.enabled));
             row.state.disabled = wifi.blocked;
             sheet.head();
@@ -423,6 +424,7 @@ impl Coral {
         if !wifi.enabled {
             return;
         }
+        sheet.section(Icon::WifiHigh, "Networks");
         sheet.start_list(scroll);
         for station in wifi.stations.iter().skip(scroll).take(LISTED) {
             self.station(sheet, status, station);

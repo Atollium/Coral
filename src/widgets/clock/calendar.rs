@@ -123,7 +123,8 @@ fn month_title(month: Date) -> Button {
         width: GRID_WIDTH - 2 * CELL,
         height: MONTH_HEIGHT,
     };
-    let mut title = Button::sized(area, label(&month.strftime("%B %Y").to_string()));
+    let name = Element::Title(month.strftime("%B %Y").to_string());
+    let mut title = Button::sized(area, name);
     title.left = true;
     title.inset = TEXT_INSET;
     title
@@ -165,7 +166,13 @@ impl Coral {
         }
         let mut content = Popup::placed(items, SIZE);
         content.fixed.extend(title);
-        content.dividers.push(DIVIDER_Y);
+        content.radius = theme::RADIUS_SHEET;
+        content.cards.push(Rect {
+            x: INSET,
+            y: WEEKDAY_Y - theme::SPACE_XS,
+            width: GRID_WIDTH,
+            height: DAYS_Y + WEEKS * CELL - WEEKDAY_Y + theme::SPACE_XS,
+        });
         content.fixed.extend(header(&now));
         let weekdays = (0..).zip(WEEKDAYS).map(|(column, name)| {
             let name = Element::Caption(name.into());

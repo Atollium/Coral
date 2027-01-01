@@ -25,13 +25,15 @@ use crate::{
         layout::{label, Element},
         motion::{self, Tween},
         popup::{fade_and_slide, Popup, SLIDE},
-        sheet::{INNER, MARGIN, WIDTH},
+        sheet::INNER,
         state::{Input, Rect},
         text::Text,
         theme,
     },
 };
 
+const MARGIN: u32 = theme::PANEL_PADDING;
+const WIDTH: u32 = INNER + 2 * MARGIN;
 const HEIGHT: u32 = 360;
 pub const CHOICES: usize = 3;
 

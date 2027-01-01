@@ -17,7 +17,7 @@ use crate::{
         motion::{self, Tween},
         popup::{fade_and_slide, Key, Popup, GAP, PADDING, SLIDE},
         sheet::{INSET, MARGIN, SPLIT, WIDTH},
-        slider::{self, Slider},
+        slider::Slider,
         state::{Input, Rect},
         tabs::Tabs,
         theme::{self, Theme},
@@ -31,10 +31,11 @@ pub const TITLE: u32 = theme::CONTROL_S;
 const SMALL: u32 = theme::CONTROL_S;
 const PICK: u32 = theme::CONTROL;
 const ENTRY: u32 = TITLE + theme::SPACE_XS + SMALL;
-const HEAD: u32 = theme::PANEL_PADDING + button::HEIGHT + theme::SPACE_XS + theme::DIVIDER;
-const FRAME: u32 = HEAD + theme::SPACE_S + theme::SPACE_S;
-const END: u32 = WIDTH - theme::DIVIDER_INSET;
-const ICON_X: u32 = theme::DIVIDER_INSET - (SMALL - theme::ICON) / 2;
+const HEAD: u32 = theme::SHEET_EDGE + button::HEIGHT + theme::SPACE_XS + theme::DIVIDER;
+const FRAME: u32 = HEAD + theme::SPACE_S + MARGIN;
+const TEXT_EDGE: u32 = MARGIN + theme::SPACE_S;
+const END: u32 = WIDTH - TEXT_EDGE;
+const ICON_X: u32 = TEXT_EDGE - (SMALL - theme::ICON) / 2;
 const NAMED: u32 = WIDTH - 2 * MARGIN - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
 const DEVICES: usize = 6;
 const APPS: usize = 7;
@@ -228,7 +229,10 @@ impl Mixer {
             outputs: Vec::new(),
             inputs: Vec::new(),
             top,
-            tabs: Tabs::row(WIDTH, &["Devices", "Applications"]),
+            tabs: Tabs::row(
+                WIDTH,
+                &[(Icon::Headphones, "Devices"), (Icon::App, "Applications")],
+            ),
             tab: 0,
             turn: None,
             focus: None,
@@ -536,7 +540,7 @@ impl Mixer {
             width: width(SMALL),
             height: SMALL,
         });
-        let x = ICON_X + SMALL + theme::SPACE_XS - slider::EDGE;
+        let x = ICON_X + SMALL;
         row.slider.place(Rect {
             x,
             y,
@@ -807,13 +811,13 @@ impl Mixer {
     ) {
         self.prune(now);
         let panel = self.panel(now);
-        fill_rounded(canvas, panel, theme::RADIUS_PANEL, theme.surface, scale);
+        fill_rounded(canvas, panel, theme::RADIUS_SHEET, theme.surface, scale);
         match self.turn {
             None => self.draw_body(canvas, theme, assets, scale, now),
             Some(turn) => self.draw_turning(turn, canvas, theme, assets, scale, now),
         }
         self.tabs.paint(canvas, theme, assets, scale, now);
-        border(canvas, panel, theme::RADIUS_PANEL, theme.border, scale);
+        border(canvas, panel, theme::RADIUS_SHEET, theme.border, scale);
         self.layout(now);
         self.draw_menu(canvas, theme, assets, scale, now);
         if appear < 1.0 {
@@ -837,7 +841,7 @@ impl Mixer {
         };
         let panel = self.panel(now);
         let into = &mut layer.as_mut();
-        fill_rounded(into, panel, theme::RADIUS_PANEL, theme.surface, scale);
+        fill_rounded(into, panel, theme::RADIUS_SHEET, theme.surface, scale);
         self.draw_body(into, theme, assets, scale, now);
         let paint = PixmapPaint {
             opacity: turn.value(now),
@@ -856,7 +860,16 @@ impl Mixer {
         now: Instant,
     ) {
         let panel = self.panel(now);
-        let end = panel.y + panel.height - theme::SPACE_S;
+        let end = panel.y + panel.height - MARGIN;
+        let card = Rect {
+            x: theme::SHEET_EDGE,
+            y: panel.y + HEAD + theme::SPACE_XS,
+            width: WIDTH - 2 * theme::SHEET_EDGE,
+            height: panel
+                .height
+                .saturating_sub(HEAD + theme::SPACE_XS + theme::SHEET_EDGE),
+        };
+        fill_rounded(canvas, card, theme::RADIUS_CARD, theme.group, scale);
         for (block, y, height, full) in self.placed(now) {
             if height == 0 {
                 continue;
@@ -872,6 +885,7 @@ impl Mixer {
             self.place(block, y, true);
             self.draw(block, y, canvas, theme, assets, scale, now);
         }
+        border(canvas, card, theme::RADIUS_CARD, theme.divider, scale);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -966,9 +980,9 @@ impl Mixer {
             }
             Block::Divider => divider(
                 canvas,
-                theme::DIVIDER_INSET,
+                TEXT_EDGE,
                 y + (SPLIT + theme::SPACE_S) / 2,
-                WIDTH - 2 * theme::DIVIDER_INSET,
+                WIDTH - 2 * TEXT_EDGE,
                 false,
                 theme.divider,
                 scale,
@@ -1016,7 +1030,7 @@ fn draw_row(
     }
     let height = assets.text.measure(&name, theme::BODY).1;
     let top = y + row.title().saturating_sub(height) / 2;
-    let (x, top) = (theme::DIVIDER_INSET * scale, top * scale);
+    let (x, top) = (TEXT_EDGE * scale, top * scale);
     let color = theme::BODY.color(theme);
     assets
         .text

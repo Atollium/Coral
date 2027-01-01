@@ -71,7 +71,7 @@ impl Scrollbar {
             ..track
         };
         let color = faded(theme.divider, shown);
-        fill_rounded(canvas, thumb, theme::RADIUS_MARK, color, scale);
+        fill_rounded(canvas, thumb, WIDTH / 2, color, scale);
     }
 }
 

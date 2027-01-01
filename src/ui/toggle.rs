@@ -6,10 +6,10 @@ use super::{
     theme::{self, Theme},
 };
 
-const WIDTH: u32 = 28;
-const HEIGHT: u32 = theme::ICON_S;
-const INSET: u32 = theme::SPACE_XXS;
-const KNOB: u32 = HEIGHT - 2 * INSET;
+const WIDTH: u32 = 32;
+const HEIGHT: u32 = 20;
+const KNOB: u32 = 14;
+const INSET: u32 = (HEIGHT - KNOB) / 2;
 
 pub fn paint(
     canvas: &mut PixmapMut,
@@ -24,18 +24,28 @@ pub fn paint(
         width: WIDTH,
         height: HEIGHT,
     };
-    let (off, on, knob_off, knob_on) = if disabled {
-        (theme.hover, theme.hover, theme.divider, theme.divider)
+    let (fill, knob_off, knob_on) = if disabled {
+        (theme.hover, theme.divider, theme.divider)
     } else {
-        (
-            theme.divider,
-            theme.accent_text,
-            theme.muted,
-            theme.on_accent_line,
-        )
+        (theme.accent_fill, theme.muted, theme.on_fill)
     };
-    let color = mix(off, on, level);
-    fill_rounded(canvas, track, theme::RADIUS, color, scale);
+    fill_rounded(canvas, track, HEIGHT / 2, theme.border, scale);
+    let hollow = Rect {
+        x: track.x + theme::DIVIDER,
+        y: track.y + theme::DIVIDER,
+        width: WIDTH - 2 * theme::DIVIDER,
+        height: HEIGHT - 2 * theme::DIVIDER,
+    };
+    let inner = HEIGHT / 2 - theme::DIVIDER;
+    fill_rounded(canvas, hollow, inner, theme.group, scale);
+    if level > 0.0 {
+        let filled = Rect {
+            width: HEIGHT + ((WIDTH - HEIGHT) as f32 * level).round() as u32,
+            ..track
+        };
+        let color = mix(theme.group, fill, level);
+        fill_rounded(canvas, filled, HEIGHT / 2, color, scale);
+    }
     let travel = (WIDTH - KNOB - 2 * INSET) as f32;
     let knob = Rect {
         x: track.x + INSET + (travel * level).round() as u32,
@@ -44,5 +54,5 @@ pub fn paint(
         height: KNOB,
     };
     let color = mix(knob_off, knob_on, level);
-    fill_rounded(canvas, knob, theme::RADIUS, color, scale);
+    fill_rounded(canvas, knob, KNOB / 2, color, scale);
 }

@@ -20,6 +20,18 @@ It is a shell only, not a compositor or window manager.
 - Features a compositor lacks are hidden (for example, minimize on niri).
 - Some compositors may need their own protocol support (for example, KWin's window list).
 
+## Design language
+
+Taken as inspiration from [bleh](https://github.com/katelyynn/bleh). No code or assets are copied, as bleh is GPL and Coral is MIT.
+
+- Panels float, apart from the bar. Sheets are 344 wide with radius 16; their cards sit 12 in with radius 12, and rows sit 4 inside a card.
+- The text face is Hanken Grotesk: 14 and 12 in regular, headings 16 in medium.
+- Neutrals carry a clear tint of the accent, which is amber by default. Icons beside text are the accent color.
+- Panel titles and lists have a heading with an icon, above their card.
+- Rows that belong together sit in a bordered card, a shade above the panel, with hairlines between them. A panel's title row stays outside its cards.
+- The selected tab in a row of tabs is an accent-tinted pill that slides.
+- Switches are 32 by 20 pills; the accent fills them from the left. Sliders have a thin track and a pill handle that widens while pressed.
+
 ## Bar
 
 - Top or bottom (default: bottom), about 48 px, attached to the screen edge.
@@ -44,7 +56,7 @@ Modelled on Windows 11. It is finished when everything below works.
 
 - App icons, centered on the bar. The launcher stays at the left.
 - Windows of one app share a button.
-- Focused app: quiet highlight and a longer accent line. Running: a short gray line.
+- Focused app: quiet highlight and an accent capsule. Running: a gray dot.
 - Pinned apps come first and stay when closed, with no line. Clicking one starts it.
 - When buttons no longer fit, they shrink, then the rest go into an overflow popup.
 
@@ -54,13 +66,13 @@ Modelled on Windows 11. It is finished when everything below works.
 - **Left-click, several windows:** open the previews to pick one.
 - **Left-click, pinned and closed:** start the app.
 - **Middle-click or Shift+click:** start a new window.
-- **Right-click:** menu with the app's name (new window), Pin or Unpin, Move left or right, and Close window or Close all (asks first).
+- **Right-click:** menu, each row with an icon so the text shares one left edge, with the app's name (new window), Pin or Unpin, Move left or right, and Close window or Close all (asks first).
 - **Drag:** reorder. The order of pinned apps is saved.
 
 ### Hover popup and window previews
 
 - Resting on a button for 400 ms opens a popup above it (below, for a top bar).
-- One card per window: icon, title, close button and a live thumbnail.
+- One card per window, padded 8: icon, title, close button and a live thumbnail. The thumbnail has a 1 px outline, which holds its place until the picture arrives.
 - Clicking a card focuses that window. Middle-click closes it.
 - Resting on a card shows that window alone, where the compositor allows it.
 - Moving to another button switches the popup without the delay. It closes shortly after the pointer leaves both the button and the popup.
@@ -170,13 +182,13 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Token | Values |
 |---|---|
 | Spacing | 2, 4, 8 |
-| Radius | 4 controls, 8 panels |
-| Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 40, 4 apart |
+| Radius | 8 controls and cards, 12 panels; a shape nested in another takes the outer radius less its inset |
+| Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 48, 4 apart |
 | Panel padding | 4 on every side; 8 in the calendar |
-| Stroke | 1 lines, 2 focus, 3 marks |
+| Stroke | 1 lines, 2 focus, 4 marks |
 | Shadows | none |
 | Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
-| Text styles | 13 and 12, each as `text` or `muted`, one weight; 20 for the calendar's time and a pairing code. Digits are tabular |
+| Text styles | 14 and 12, each as `text` or `muted`, in regular; 16 medium for headings; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `accent_text`, `danger` |
 | Motion | 80 ms hover, 120 ms popups |
 
@@ -185,7 +197,9 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Red:** `danger` marks what is destructive, failed or needs attention: Forget, Clear all, ending the session, closing windows (on hover and focus), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
 - **Readable:** errors, facts, questions and codes use `text` or `danger`. `muted` is for secondary lines and empty states.
 - **Color:** Evenlab, ported to Rust and tested against the original's output. Keep its MIT notice.
-- **Theme:** dark (default) and light.
+- **Theme:** dark (default) and light. Dark starts at a soft charcoal, not near black, and each layer above it is lighter.
+- **Edges:** the line around a panel or along the bar is stronger than the lines inside it.
+- **Small icons:** the accent color beside text, red where the row is destructive.
 - **Accent:** seven pastels, blue by default. Changeable once there are settings. Dark text on them; a deeper shade for accent text and lines in light mode, including slider and switch tracks. Grays take a faint tint of the accent.
 
 | Accent | Color | Evenlab |
@@ -197,7 +211,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Blue (default) | #81BDFC | 0.75 0.26 255 |
 | Purple | #C0ADFF | 0.75 0.27 292 |
 | Pink | #FF9FC2 | 0.76 0.29 358 |
-- **Fonts:** Geist Sans (default) and Geist Mono, bundled with their license.
+- **Fonts:** Hanken Grotesk (default) and Geist Mono, bundled with their license.
 - **Icons:** Phosphor. Regular by default, Fill for active. Embed only those used.
 
 ## Interaction states

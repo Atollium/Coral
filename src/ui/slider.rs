@@ -10,14 +10,14 @@ use super::{
     Assets,
 };
 
-const TRACK: f32 = 4.0;
-const HANDLE: f32 = 4.0;
-const HEIGHT: f32 = 12.0;
-const GROW: f32 = 3.0;
-const GAP: f32 = 3.0;
+const TRACK: f32 = 6.0;
+const HANDLE: f32 = 12.0;
+const HEIGHT: f32 = 16.0;
+const STRETCH: f32 = 4.0;
+const SQUASH: f32 = 2.0;
 const READOUT: u32 = 36;
 const BEFORE_READOUT: u32 = theme::SPACE_S;
-pub const EDGE: u32 = 2;
+pub const EDGE: u32 = 8;
 
 pub struct Slider {
     pub state: State,
@@ -116,13 +116,9 @@ impl Slider {
     ) {
         let (hovered, pressed) = self.state.pointer_levels(now);
         let color = mix(
-            mix(theme.muted, theme.text, hovered.max(pressed)),
-            mix(
-                mix(theme.accent_text, theme.accent_line_hover, hovered),
-                theme.accent_line_pressed,
-                pressed,
-            ),
-            self.state.active_level(now),
+            mix(theme.muted, theme.accent_fill, self.state.active_level(now)),
+            theme.text,
+            0.2 * hovered.max(pressed),
         );
         let track = self.track();
         let middle = track.y as f32 + track.height as f32 / 2.0;
@@ -135,18 +131,17 @@ impl Slider {
             if width < pixel {
                 return;
             }
-            let radius = width.min(height).min(theme::RADIUS as f32 * pixel) / 2.0;
+            let radius = width.min(height) / 2.0;
             let top = middle * pixel - height / 2.0;
             if let Some(path) = outline(from * pixel, top, width, height, radius) {
                 let same = Transform::identity();
                 canvas.fill_path(&path, &paint(color), FillRule::Winding, same, None);
             }
         };
-        let clear = HANDLE / 2.0 + GAP;
-        pill(start, at - clear, TRACK, color);
-        pill(at + clear, end, TRACK, theme.pressed);
-        let height = HEIGHT + GROW * (hovered + pressed);
-        pill(at - HANDLE / 2.0, at + HANDLE / 2.0, height, color);
+        pill(start, at, TRACK, color);
+        pill(at, end, TRACK, theme.pressed);
+        let half = (HANDLE + STRETCH * pressed) / 2.0;
+        pill(at - half, at + half, HEIGHT - SQUASH * pressed, color);
 
         let (width, height) = assets.text.measure(&self.readout, theme::BODY);
         let x = (self.area.x + self.area.width).saturating_sub(width) * scale;
@@ -162,7 +157,11 @@ impl Slider {
             y,
         );
         if self.state.focused {
-            ring(canvas, self.area, theme::RADIUS, theme.accent_text, scale);
+            let around = Rect {
+                width: self.area.width + theme::SPACE_XS,
+                ..self.area
+            };
+            ring(canvas, around, theme::RADIUS, theme.accent_text, scale);
         }
     }
 }

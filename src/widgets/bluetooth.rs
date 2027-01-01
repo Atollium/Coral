@@ -16,7 +16,7 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label, parted_alert, parted_caption, Element},
+        layout::{icon, label, parted_alert, parted_caption, titled, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -364,7 +364,8 @@ impl Coral {
             Page::Devices => {
                 widget.rows = widget.status.devices.len();
                 widget.scroll.clamp(widget.rows);
-                let row = sheet.push(label("Bluetooth"), theme::CONTROL, Action::ToggleBluetooth);
+                let title = titled(Icon::Bluetooth, "Bluetooth");
+                let row = sheet.push(title, theme::CONTROL, Action::ToggleBluetooth);
                 row.switch = Some(Fade::at(adapter.powered));
                 row.state.disabled = adapter.blocked;
                 sheet.head();
@@ -381,6 +382,7 @@ impl Coral {
                 }
                 if adapter.powered {
                     let devices = widget.status.devices.iter();
+                    sheet.section(Icon::Bluetooth, "Devices");
                     sheet.start_list(widget.scroll.first);
                     for device in devices.skip(widget.scroll.first).take(LISTED) {
                         let name = text.truncate(&device.name, NAME);

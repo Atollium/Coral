@@ -2,7 +2,7 @@ use std::{path::PathBuf, rc::Rc};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{button, icon::Icon, text::Text, theme, Assets};
+use super::{button, icon::Icon, state::Rect, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
 const LINE_GAP: u32 = 0;
@@ -13,8 +13,10 @@ pub enum Element {
     Icon(Icon),
     Leading(Icon),
     SmallIcon(Icon),
+    Slot(Icon),
     Badge(Icon),
     Label(String),
+    Title(String),
     Caption(String),
     Detail(String),
     Muted(String),
@@ -59,6 +61,13 @@ pub fn label(text: &str) -> Element {
     Element::Label(text.into())
 }
 
+pub fn titled(symbol: Icon, text: &str) -> Element {
+    Element::Row(vec![
+        Element::SmallIcon(symbol),
+        Element::Title(text.into()),
+    ])
+}
+
 pub fn image(path: Option<PathBuf>) -> Element {
     Element::Image(path, theme::ICON_APP)
 }
@@ -70,6 +79,7 @@ fn words(text: &str) -> impl Iterator<Item = char> + '_ {
 #[derive(Clone, Copy)]
 pub struct Style {
     pub color: u32,
+    pub symbol: u32,
     pub muted: u32,
     pub line: u32,
     pub danger: u32,
@@ -95,12 +105,48 @@ fn stamp(canvas: &mut PixmapMut, image: PixmapRef, x: u32, y: u32, zoom: f32, op
     canvas.draw_pixmap(x as i32, y as i32, image, &paint, transform, None);
 }
 
+fn thumbnail_frame(image: Option<&Pixmap>, x: u32, y: u32) -> Rect {
+    let (box_width, box_height) = THUMBNAIL;
+    let (width, height) = image.map_or(THUMBNAIL, |image| {
+        let fit = (box_width as f32 / image.width() as f32)
+            .min(box_height as f32 / image.height() as f32);
+        let fitted = |side: u32| (side as f32 * fit).round() as u32;
+        (fitted(image.width()), fitted(image.height()))
+    });
+    Rect {
+        x: x + (box_width - width) / 2,
+        y: y + (box_height - height) / 2,
+        width,
+        height,
+    }
+}
+
+fn paint_thumbnail(canvas: &mut PixmapMut, image: Option<&Pixmap>, style: &Style, x: u32, y: u32) {
+    let frame = thumbnail_frame(image, x, y);
+    let scale = style.scale;
+    if let Some(image) = image {
+        let across = (frame.width * scale) as f32 / image.width() as f32;
+        let down = (frame.height * scale) as f32 / image.height() as f32;
+        let (left, top) = ((frame.x * scale) as f32, (frame.y * scale) as f32);
+        let transform = Transform::from_row(across, 0.0, 0.0, down, left, top);
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            opacity: style.opacity,
+            ..PixmapPaint::default()
+        };
+        canvas.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
+    }
+    let color = super::faded(style.line, style.opacity);
+    super::border(canvas, frame, 0, color, scale);
+}
+
 impl Element {
     pub fn size(&self, text: &mut Text) -> (u32, u32) {
         match self {
             Element::Icon(_) => (theme::ICON, theme::ICON),
             Element::Leading(_) => (button::TILE + theme::SPACE_XS, theme::ICON),
             Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
+            Element::Slot(_) => (theme::ICON_APP, theme::ICON_S),
             Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
             Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
@@ -121,6 +167,7 @@ impl Element {
             Element::Thumbnail(_) => THUMBNAIL,
             Element::Rule => (theme::DIVIDER, theme::ICON_XS),
             Element::Label(label) => text.measure(label, theme::BODY),
+            Element::Title(title) => text.measure(title, theme::TITLE),
             Element::Row(children) => {
                 children
                     .iter()
@@ -236,16 +283,26 @@ impl Element {
         match self {
             Element::Leading(name) => {
                 let left = x + (button::TILE - theme::ICON) / 2;
-                Element::Icon(*name).paint(canvas, assets, style, left, y);
+                let accented = Style {
+                    color: style.symbol,
+                    ..*style
+                };
+                Element::Icon(*name).paint(canvas, assets, &accented, left, y);
+            }
+            Element::Slot(name) => {
+                let left = x + (theme::ICON_APP - theme::ICON_S) / 2;
+                Element::SmallIcon(*name).paint(canvas, assets, style, left, y);
             }
             Element::Icon(name) | Element::SmallIcon(name) | Element::Badge(name) => {
                 for (filled, opacity) in [(false, 1.0 - style.fill), (true, style.fill)] {
                     if opacity <= 0.0 {
                         continue;
                     }
-                    let image = assets
-                        .icons
-                        .get(*name, filled, width * style.scale, style.color);
+                    let color = match self {
+                        Element::SmallIcon(_) => style.symbol,
+                        _ => style.color,
+                    };
+                    let image = assets.icons.get(*name, filled, width * style.scale, color);
                     let (x, y) = (x * style.scale, y * style.scale);
                     stamp(canvas, image, x, y, style.zoom, opacity * style.opacity);
                 }
@@ -267,23 +324,19 @@ impl Element {
                 super::divider(canvas, x, y, height, true, color, style.scale);
             }
             Element::Thumbnail(image) => {
-                let Some(image) = image else {
-                    return;
-                };
-                let (box_w, box_h) = (width * style.scale, height * style.scale);
-                let fit =
-                    (box_w as f32 / image.width() as f32).min(box_h as f32 / image.height() as f32);
-                let left =
-                    (x * style.scale) as f32 + (box_w as f32 - image.width() as f32 * fit) / 2.0;
-                let top =
-                    (y * style.scale) as f32 + (box_h as f32 - image.height() as f32 * fit) / 2.0;
-                let paint = PixmapPaint {
-                    quality: FilterQuality::Bilinear,
-                    opacity: style.opacity,
-                    ..PixmapPaint::default()
-                };
-                let transform = Transform::from_row(fit, 0.0, 0.0, fit, left, top);
-                canvas.draw_pixmap(0, 0, image.as_ref().as_ref(), &paint, transform, None);
+                paint_thumbnail(canvas, image.as_deref(), style, x, y);
+            }
+            Element::Title(text) => {
+                let scale = style.scale;
+                assets.text.draw(
+                    canvas,
+                    text,
+                    theme::TITLE,
+                    scale,
+                    super::faded(style.color, style.opacity),
+                    x * scale,
+                    y * scale,
+                );
             }
             Element::Label(text) => {
                 let scale = style.scale;

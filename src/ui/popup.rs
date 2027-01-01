@@ -18,7 +18,6 @@ use super::{
 pub const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::PANEL_PADDING;
 pub const GAP: u32 = theme::MENU_GAP;
-const RADIUS: u32 = theme::RADIUS_PANEL;
 pub const SLIDE: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +65,9 @@ pub struct Popup {
     pub visible: Option<Rect>,
     pub field: Option<TextInput>,
     pub dividers: Vec<u32>,
+    pub cards: Vec<Rect>,
+    pub radius: u32,
+    pub inset: u32,
     pub list: Option<Listing>,
     pub scrollbar: Scrollbar,
     pub leaving: Vec<Button>,
@@ -103,6 +105,9 @@ impl Popup {
             visible: None,
             field: None,
             dividers: Vec::new(),
+            cards: Vec::new(),
+            radius: theme::RADIUS_PANEL,
+            inset: theme::DIVIDER_INSET,
             list: None,
             scrollbar: Scrollbar::default(),
             leaving: Vec::new(),
@@ -279,7 +284,7 @@ impl Popup {
             }
             panel.height = drawn;
         }
-        fill_rounded(canvas, panel, RADIUS, theme.surface, scale);
+        fill_rounded(canvas, panel, self.radius, theme.surface, scale);
         if self.panel.is_none() {
             match turn {
                 None => {
@@ -289,7 +294,13 @@ impl Popup {
                 Some(turn) => {
                     let (w, h) = (canvas.width(), canvas.height());
                     if let Some(mut layer) = Pixmap::new(w, h) {
-                        fill_rounded(&mut layer.as_mut(), panel, RADIUS, theme.surface, scale);
+                        fill_rounded(
+                            &mut layer.as_mut(),
+                            panel,
+                            self.radius,
+                            theme.surface,
+                            scale,
+                        );
                         let lift = if turn.side == 0.0 { lift } else { 0 };
                         let target = &mut layer.as_mut();
                         self.paint_parts(target, theme, assets, panel, lift, scale, now);
@@ -312,16 +323,22 @@ impl Popup {
                     }
                 }
             }
-            border(canvas, panel, RADIUS, theme.border, scale);
+            border(canvas, panel, self.radius, theme.border, scale);
         } else if let Some(mut layer) = Pixmap::new(shown * scale, height * scale) {
             let behind = Rect { x: 0, ..panel };
-            fill_rounded(&mut layer.as_mut(), behind, RADIUS, theme.surface, scale);
+            fill_rounded(
+                &mut layer.as_mut(),
+                behind,
+                self.radius,
+                theme.surface,
+                scale,
+            );
             for item in &self.items {
                 item.paint(&mut layer.as_mut(), theme, assets, scale, now);
             }
             let (x, same) = ((panel.x * scale) as i32, Transform::identity());
             canvas.draw_pixmap(x, 0, layer.as_ref(), &PixmapPaint::default(), same, None);
-            border(canvas, panel, RADIUS, theme.border, scale);
+            border(canvas, panel, self.radius, theme.border, scale);
         }
         if appear < 1.0 {
             fade_and_slide(
@@ -364,11 +381,12 @@ impl Popup {
         scale: u32,
         now: Instant,
     ) {
-        for &y in &self.dividers {
-            let inset = theme::DIVIDER_INSET;
-            let width = panel.width - 2 * inset;
-            let y = y.saturating_add_signed(lift);
-            divider(canvas, inset, y, width, false, theme.divider, scale);
+        let lifted = |card: &Rect| Rect {
+            y: card.y.saturating_add_signed(lift),
+            ..*card
+        };
+        for card in self.cards.iter().map(lifted) {
+            fill_rounded(canvas, card, theme::RADIUS_CARD, theme.group, scale);
         }
         for item in &self.fixed {
             item.paint(canvas, theme, assets, scale, now);
@@ -385,13 +403,43 @@ impl Popup {
                 item.paint(canvas, theme, assets, scale, now);
             }
         }
-        let Some(list) = scrolling else {
-            return;
-        };
+        if let Some(list) = scrolling {
+            self.paint_leaving(canvas, theme, assets, list, lift, scale, now);
+        }
+        for &y in &self.dividers {
+            let inset = self.inset;
+            let width = panel.width - 2 * inset;
+            let y = y.saturating_add_signed(lift);
+            divider(canvas, inset, y, width, false, theme.divider, scale);
+        }
+        for card in self.cards.iter().map(lifted) {
+            border(canvas, card, theme::RADIUS_CARD, theme.divider, scale);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_leaving(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        list: &Listing,
+        lift: i32,
+        scale: u32,
+        now: Instant,
+    ) {
         let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) else {
             return;
         };
-        layer.fill(super::skia(theme.surface));
+        let holds = |card: &&Rect| (card.y..card.y + card.height).contains(&list.top);
+        if let Some(card) = self.cards.iter().find(holds) {
+            let column = Rect {
+                y: list.top.saturating_add_signed(lift),
+                height: list.bottom.saturating_sub(list.top),
+                ..*card
+            };
+            fill_rounded(&mut layer.as_mut(), column, 0, theme.group, scale);
+        }
         for row in self.items[list.items.clone()].iter().chain(&self.leaving) {
             row.paint(&mut layer.as_mut(), theme, assets, scale, now);
         }

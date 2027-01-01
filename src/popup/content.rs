@@ -11,18 +11,19 @@ use crate::{
     ui::{
         button::{self, Button, Mark},
         icon::Icon,
-        layout::{image, label, parted, Element},
+        layout::{image, label, parted, Element, THUMBNAIL},
         popup::{Popup, GAP, PADDING},
         state::{Fade, Rect},
         theme,
     },
 };
 
-const CARD_WIDTH: u32 = 216;
-const CARD_HEIGHT: u32 = 156;
-const NAME: u32 = 128;
+const CARD_WIDTH: u32 = THUMBNAIL.0 + 2 * theme::SPACE_S;
+const CARD_HEIGHT: u32 = THUMBNAIL.1 + theme::ICON_APP + theme::SPACE_XS + 2 * theme::SPACE_S;
+const NAME: u32 = 120;
 const TIP: u32 = 400;
 const CLOSE: u32 = theme::CONTROL_S;
+const CARD_CLOSE_INSET: u32 = theme::SPACE_S - (CLOSE - theme::ICON_APP) / 2;
 
 #[derive(Clone, PartialEq)]
 pub enum Kind {
@@ -123,6 +124,10 @@ pub enum Action {
     Activate(String),
 }
 
+fn menu_row(symbol: Icon, text: &str) -> Element {
+    Element::Row(vec![Element::Slot(symbol), label(text)])
+}
+
 fn mark_focused(card: &mut Button, focused: bool) {
     card.state.set_active(focused);
     let mark = if focused { Mark::Focused } else { Mark::None };
@@ -179,19 +184,20 @@ impl Coral {
                 };
                 (area, row)
             };
+            let (right, top) = if cards {
+                (CARD_CLOSE_INSET, CARD_CLOSE_INSET)
+            } else {
+                (theme::SPACE_XS, (button::HEIGHT - CLOSE) / 2)
+            };
             let close = Rect {
-                x: area.x + area.width - CLOSE - theme::SPACE_XS,
-                y: area.y
-                    + if cards {
-                        theme::SPACE_XS
-                    } else {
-                        (button::HEIGHT - CLOSE) / 2
-                    },
+                x: area.x + area.width - CLOSE - right,
+                y: area.y + top,
                 width: CLOSE,
                 height: CLOSE,
             };
             let mut card = Button::sized(area, content);
             card.state.subtle = true;
+            card.state.row = true;
             mark_focused(&mut card, window.focused);
             card.left = !cards;
             items.push(card);
@@ -231,23 +237,23 @@ impl Coral {
         } else {
             Action::Nothing
         }];
-        rows.push(label(if pinned { "Unpin" } else { "Pin" }));
+        rows.push(menu_row(Icon::Pin, if pinned { "Unpin" } else { "Pin" }));
         actions.push(Action::Pin(app.into(), !pinned));
         if let Some((place, count)) = self.bars[index].taskbar.place_in_group(app) {
             if place > 0 {
-                rows.push(label("Move left"));
+                rows.push(menu_row(Icon::Back, "Move left"));
                 actions.push(Action::MoveApp(app.into(), place - 1));
             }
             if place + 1 < count {
-                rows.push(label("Move right"));
+                rows.push(menu_row(Icon::Next, "Move right"));
                 actions.push(Action::MoveApp(app.into(), place + 1));
             }
         }
         if windows == 1 {
-            rows.push(label("Close window"));
+            rows.push(menu_row(Icon::Close, "Close window"));
             actions.push(Action::CloseAll(app.into()));
         } else if windows > 1 {
-            rows.push(label("Close all"));
+            rows.push(menu_row(Icon::Close, "Close all"));
             actions.push(Action::AskToClose(app.into()));
         }
         let mut content = Popup::new(rows, &mut self.assets);

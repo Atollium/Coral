@@ -62,34 +62,30 @@ impl Tabs {
         }
     }
 
-    pub fn row(width: u32, names: &[&str]) -> Self {
+    pub fn row(width: u32, names: &[(Icon, &str)]) -> Self {
         let count = names.len() as u32;
         let gaps = count.saturating_sub(1) * theme::SPACE_XXS;
-        let each = (width - 2 * theme::PANEL_PADDING - gaps) / count;
+        let each = (width - 2 * theme::SHEET_EDGE - gaps) / count;
         let buttons = (0..count)
             .zip(names)
-            .map(|(index, name)| {
+            .map(|(index, &(symbol, name))| {
                 let area = Rect {
-                    x: theme::PANEL_PADDING + index * (each + theme::SPACE_XXS),
-                    y: theme::PANEL_PADDING,
+                    x: theme::SHEET_EDGE + index * (each + theme::SPACE_XXS),
+                    y: theme::SHEET_EDGE,
                     width: each,
                     height: button::HEIGHT,
                 };
-                let mut tab = Button::sized(area, label(name));
+                let content = Element::Row(vec![Element::SmallIcon(symbol), label(name)]);
+                let mut tab = Button::sized(area, content);
                 tab.state.on_surface = true;
                 tab.state.row = true;
+                tab.state.tinted = true;
                 tab
             })
             .collect();
-        let line = Rect {
-            x: theme::DIVIDER_INSET,
-            y: theme::PANEL_PADDING + button::HEIGHT + theme::SPACE_XS,
-            width: width - 2 * theme::DIVIDER_INSET,
-            height: theme::DIVIDER,
-        };
         let mut tabs = Self {
             buttons,
-            dividers: vec![line],
+            dividers: Vec::new(),
             top: 0,
             mark: None,
         };
@@ -169,18 +165,17 @@ impl Tabs {
                 scale,
             );
         }
-        for tab in &self.buttons {
-            tab.paint(canvas, theme, assets, scale, now);
-        }
         if let Some((mark, tab)) = self.mark.zip(self.buttons.first()) {
             let area = tab.area();
+            let inset = area.width.saturating_sub(MARK_WIDTH) / 2;
             let pill = Rect {
-                x: mark.value(now).round() as u32,
-                y: area.y + area.height.saturating_sub(theme::STROKE_MARK),
-                width: MARK_WIDTH,
-                height: theme::STROKE_MARK,
+                x: (mark.value(now).round() as u32).saturating_sub(inset),
+                ..area
             };
-            fill_rounded(canvas, pill, theme::RADIUS_MARK, theme.accent_text, scale);
+            fill_rounded(canvas, pill, theme::RADIUS, theme.tint, scale);
+        }
+        for tab in &self.buttons {
+            tab.paint(canvas, theme, assets, scale, now);
         }
     }
 }

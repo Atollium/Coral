@@ -73,7 +73,7 @@ pub fn border(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32, scale
         area.y as f32 * s + half,
         area.width as f32 * s - s,
         area.height as f32 * s - s,
-        radius as f32 * s - half,
+        (radius as f32 * s - half).max(0.0),
     ) {
         let stroke = Stroke {
             width: s,

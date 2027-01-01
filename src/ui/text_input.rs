@@ -401,7 +401,7 @@ impl TextInput {
             width: CARET,
             height,
         };
-        fill_rounded(canvas, caret, theme::RADIUS_MARK, theme.accent_text, scale);
+        fill_rounded(canvas, caret, CARET / 2, theme.accent_text, scale);
     }
 }
 

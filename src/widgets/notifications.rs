@@ -35,7 +35,7 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label, Element},
+        layout::{icon, label, titled, Element},
         popup::{Key, Popup},
         sheet::{Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -47,7 +47,7 @@ use crate::{
 const KEPT: usize = 50;
 const SHOWN: usize = 3;
 const LASTS: Duration = Duration::from_secs(5);
-const PANEL: u32 = 500;
+const PANEL: u32 = 640;
 const TITLE: u32 = NAME - theme::CONTROL_S;
 const RULED: u32 = 2 * theme::SPACE_S + theme::DIVIDER;
 
@@ -572,12 +572,14 @@ impl Coral {
             sheet.action(Icon::Close, "Cancel", Action::AskToClear(false));
             return Some(sheet.finish(self.edge == Anchor::TOP));
         }
-        let row = sheet.push(label("Do not disturb"), theme::CONTROL, Action::ToggleQuiet);
+        let heading = titled(Icon::Bell, "Do not disturb");
+        let row = sheet.push(heading, theme::CONTROL, Action::ToggleQuiet);
         row.switch = Some(Fade::at(widget.quiet));
         sheet.head();
         if widget.history().next().is_none() {
             sheet.notice(text, "No notifications", theme::CONTROL);
         } else {
+            sheet.section(Icon::Bell, "History");
             sheet.start_list(widget.scroll.first);
             sheet.scrollable(widget.history().count());
             for entry in widget.history().skip(widget.scroll.first).take(LISTED) {

@@ -1,8 +1,8 @@
 use super::{
     button::{self, Button},
     icon::Icon,
-    layout::{label, parted, Element},
-    popup::{Key, Listing, Popup, PADDING},
+    layout::{label, parted, titled, Element},
+    popup::{Key, Listing, Popup},
     scrollbar::Scrollbar,
     state::{Fade, Rect},
     text::Text,
@@ -10,8 +10,12 @@ use super::{
     theme,
 };
 
-pub const WIDTH: u32 = 320;
-pub const MARGIN: u32 = theme::PANEL_PADDING;
+pub const WIDTH: u32 = 344;
+const PAD: u32 = theme::SPACE_XS;
+const EDGE: u32 = theme::SHEET_EDGE;
+pub const MARGIN: u32 = EDGE + PAD;
+const BETWEEN: u32 = 2 * PAD + EDGE;
+const SECTION: u32 = 28;
 pub const SPLIT: u32 = theme::SPACE_S + 1;
 pub const BODY: u32 = MARGIN + button::TILE + theme::SPACE_XS;
 pub const INSET: u32 = theme::ROW_INSET;
@@ -19,8 +23,11 @@ pub const LISTED: usize = 5;
 pub const INNER: u32 = WIDTH - 2 * MARGIN;
 pub const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
 const DETAIL: u32 = INNER - 2 * INSET;
-const HEIGHT: u32 =
-    2 * PADDING + theme::CONTROL + SPLIT + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 3);
+const HEIGHT: u32 = 2 * MARGIN
+    + theme::CONTROL
+    + 3 * BETWEEN
+    + 2 * SECTION
+    + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 3);
 const NOTCH: f64 = 15.0;
 
 pub struct Sheet<A> {
@@ -28,6 +35,9 @@ pub struct Sheet<A> {
     actions: Vec<A>,
     bottom: u32,
     dividers: Vec<u32>,
+    cards: Vec<(u32, u32)>,
+    block: Option<u32>,
+    sections: Vec<Button>,
     list: Option<Listing>,
     under_header: bool,
     field: Option<(TextInput, u32)>,
@@ -46,8 +56,11 @@ impl<A: Default> Sheet<A> {
         Self {
             items: Vec::new(),
             actions: Vec::new(),
-            bottom: PADDING,
+            bottom: MARGIN,
             dividers: Vec::new(),
+            cards: Vec::new(),
+            block: None,
+            sections: Vec::new(),
             list: None,
             under_header: false,
             field: None,
@@ -68,6 +81,7 @@ impl<A: Default> Sheet<A> {
         }
         let width = (INNER - (count - 1) * theme::SPACE_XS) / count;
         self.bottom += theme::ROW_GAP;
+        self.block.get_or_insert(self.bottom);
         for (i, (name, action)) in (0..).zip(choices) {
             let name = text.truncate(name, width.saturating_sub(2 * INSET));
             let area = Rect {
@@ -78,6 +92,7 @@ impl<A: Default> Sheet<A> {
             };
             let mut button = Button::sized(area, label(&name));
             button.state.subtle = true;
+            button.state.carded = true;
             self.items.push(button);
             self.actions.push(action);
         }
@@ -91,6 +106,11 @@ impl<A: Default> Sheet<A> {
 
     pub fn head(&mut self) {
         self.under_header = !self.items.is_empty();
+        self.block = None;
+        self.dividers.clear();
+        for item in &mut self.items {
+            item.state.carded = false;
+        }
     }
 
     fn leave_header(&mut self) -> bool {
@@ -102,9 +122,15 @@ impl<A: Default> Sheet<A> {
     }
 
     fn line(&mut self) {
-        self.dividers.push(self.bottom + SPLIT / 2);
-        self.bottom += SPLIT;
+        self.close_card();
+        self.bottom += BETWEEN;
         self.spaced = false;
+    }
+
+    fn close_card(&mut self) {
+        if let Some(top) = self.block.take() {
+            self.cards.push((top, self.bottom));
+        }
     }
 
     pub fn divide(&mut self) {
@@ -116,9 +142,13 @@ impl<A: Default> Sheet<A> {
     pub fn push(&mut self, content: Element, height: u32, action: A) -> &mut Button {
         self.leave_header();
         if self.spaced {
+            if self.block.is_some() {
+                self.dividers.push(self.bottom + theme::ROW_GAP / 2);
+            }
             self.bottom += theme::ROW_GAP;
         }
         self.spaced = true;
+        self.block.get_or_insert(self.bottom);
         let area = Rect {
             x: MARGIN,
             y: self.bottom,
@@ -129,6 +159,7 @@ impl<A: Default> Sheet<A> {
         let mut row = Button::sized(area, content);
         row.left = true;
         row.state.subtle = true;
+        row.state.carded = true;
         self.items.push(row);
         self.actions.push(action);
         let last = self.items.len() - 1;
@@ -192,8 +223,27 @@ impl<A: Default> Sheet<A> {
         let mut button = Button::sized(area, Element::Badge(symbol));
         button.state.subtle = true;
         button.state.nested = true;
+        button.state.carded = true;
         self.items.push(button);
         self.actions.push(action);
+    }
+
+    pub fn section(&mut self, symbol: Icon, name: &str) {
+        self.leave_header();
+        let area = Rect {
+            x: MARGIN,
+            y: self.bottom.saturating_sub(PAD),
+            width: INNER,
+            height: SECTION - PAD,
+        };
+        let mut heading = Button::sized(area, titled(symbol, name));
+        heading.left = true;
+        heading.state.on_surface = true;
+        heading.state.disabled = true;
+        heading.state.readable = true;
+        self.sections.push(heading);
+        self.bottom += SECTION;
+        self.spaced = false;
     }
 
     pub fn action(&mut self, symbol: Icon, text: &str, action: A) -> &mut Button {
@@ -203,7 +253,7 @@ impl<A: Default> Sheet<A> {
 
     pub fn heading(&mut self, text: &mut Text, name: &str, action: A) {
         let name = text.truncate(name, NAME);
-        let title = Element::Row(vec![Element::Badge(Icon::Back), label(&name)]);
+        let title = Element::Row(vec![Element::Badge(Icon::Back), Element::Title(name)]);
         self.push(title, theme::CONTROL, action);
         self.head();
     }
@@ -239,13 +289,15 @@ impl<A: Default> Sheet<A> {
         self.bottom += theme::ROW_GAP;
         let mut field = TextInput::new(MARGIN, 0, INNER, placeholder, Some(symbol));
         field.masked = masked;
+        self.block.get_or_insert(self.bottom);
         self.field = Some((field, self.bottom));
         self.bottom += theme::CONTROL_L;
         self.spaced = true;
     }
 
     pub fn finish(mut self, under_bar: bool) -> (Popup, Vec<A>) {
-        let used = self.bottom + PADDING;
+        self.close_card();
+        let used = self.bottom + MARGIN;
         let top = if under_bar {
             0
         } else {
@@ -254,8 +306,24 @@ impl<A: Default> Sheet<A> {
         for item in &mut self.items {
             item.set_y(item.area().y + top);
         }
+        for heading in &mut self.sections {
+            heading.set_y(heading.area().y + top);
+        }
         let mut content = Popup::placed(self.items, (WIDTH, self.height));
+        content.fixed = self.sections;
+        content.radius = theme::RADIUS_SHEET;
+        content.inset = MARGIN + PAD;
         content.dividers = self.dividers.iter().map(|y| y + top).collect();
+        content.cards = self
+            .cards
+            .iter()
+            .map(|&(from, to)| Rect {
+                x: EDGE,
+                y: from + top - PAD,
+                width: WIDTH - 2 * EDGE,
+                height: to - from + 2 * PAD,
+            })
+            .collect();
         if let Some(list) = &self.list {
             content.scrollbar = Scrollbar::new(list.first, LISTED, list.count);
         }
