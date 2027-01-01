@@ -136,6 +136,7 @@ impl Launcher {
             matches: Vec::new(),
             icons: HashMap::new(),
         };
+        launcher.footer.disable(SETTINGS);
         launcher.refresh(order, assets);
         launcher
     }
@@ -293,7 +294,11 @@ impl Launcher {
         let tabs = CATEGORIES.len();
         let count = tabs + BUTTONS.len();
         let at = self.focus.map_or(self.tab, |button| tabs + button);
-        let next = (at + if back { count - 1 } else { 1 }) % count;
+        let step = if back { count - 1 } else { 1 };
+        let mut next = (at + step) % count;
+        if next == tabs + SETTINGS {
+            next = (next + step) % count;
+        }
         if next < tabs {
             self.focus_button(None);
             self.show(next);

@@ -166,6 +166,6 @@ impl Coral {
     }
 
     pub fn panel_back(&mut self, qh: &QueueHandle<Self>) -> bool {
-        self.network_back(qh) || self.bluetooth_back(qh)
+        self.network_back(qh) || self.bluetooth_back(qh) || self.notification_back(qh)
     }
 }

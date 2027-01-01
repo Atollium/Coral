@@ -85,7 +85,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 ### Keyboard
 
 - Compositor shortcuts run commands such as `coral taskbar focus` and `coral taskbar activate 3`.
-- Arrows move between buttons, Enter activates, the menu key opens the menu, Escape leaves.
+- Arrows move along the whole bar: launcher, apps, widgets, clock and minimize. Enter activates, the menu key does what a right-click does, Escape leaves.
 
 ### What previews need
 
@@ -129,10 +129,10 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 Coral is the desktop's notification server (`org.freedesktop.Notifications`). It is finished when everything below works.
 
 - **Icon:** a bell left of volume, with a dot for unread and a slash while Do Not Disturb is on. Hidden when another server is already running.
-- **Pop-ups:** at most three, newest first, at the corner nearest the bell. A bar drains over 5 s and the pop-up goes when it is empty; hovering one pauses its bar, which fades to gray. Critical ones, and those that ask never to expire, stay until closed.
+- **Pop-ups:** at most three, newest first, at the corner nearest the bell. A bar drains over 5 s and the pop-up goes when it is empty; hovering one pauses its bar, which fades to gray. Critical ones, and those that ask never to expire, stay until closed. Critical ones carry a red mark, in pop-ups and history.
 - **Content:** app icon, title, up to two lines of plain body text, a close button and up to three action buttons. No inline images or reply fields.
 - **Click:** runs the default action if there is one, and removes the notification.
-- **History:** the bell opens the last 50, five at a time, with the time each arrived, its action buttons and Clear all. Memory only. Ones marked transient are left out.
+- **History:** the bell opens the last 50, five at a time, with the time each arrived, its action buttons and Clear all (asks first). Memory only. Ones marked transient are left out.
 - **Activation:** an action passes the app a token so it can come forward.
 - **Keyboard:** `coral notifications` opens or closes the history. Arrows move, Enter chooses, Escape closes.
 - **Do Not Disturb:** a switch in the history and a right-click on the bell. Only critical pop-ups show; everything is still recorded.
@@ -171,15 +171,17 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Stroke | 1 lines, 2 focus, 3 marks |
 | Shadows | none |
 | Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
-| Text styles | 13 and 12, each as `text` or `muted`, one weight; 20 for the calendar's time |
+| Text styles | 13 and 12, each as `text` or `muted`, one weight; 20 for the calendar's time and a pairing code. Digits are tabular |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `accent_text`, `danger` |
 | Motion | 80 ms hover, 120 ms popups |
 
 - **Dense:** little rounding and padding, the same everywhere. Sizes are tokens in `ui/theme.rs`.
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
+- **Red:** `danger` marks what is destructive, failed or needs attention: Forget, Clear all, ending the session, closing windows (on hover and focus), errors, a missing internet connection, battery at 20% or less, muted audio, critical notifications and the unread dot.
+- **Readable:** errors, facts, questions and codes use `text` or `danger`. `muted` is for secondary lines and empty states.
 - **Color:** Evenlab, ported to Rust and tested against the original's output. Keep its MIT notice.
 - **Theme:** dark (default) and light.
-- **Accent:** seven pastels, blue by default. Changeable once there are settings. Dark text on them; a deeper shade for accent text and lines in light mode. Grays take a faint tint of the accent.
+- **Accent:** seven pastels, blue by default. Changeable once there are settings. Dark text on them; a deeper shade for accent text and lines in light mode, including slider and switch tracks. Grays take a faint tint of the accent.
 
 | Accent | Color | Evenlab |
 |---|---|---|

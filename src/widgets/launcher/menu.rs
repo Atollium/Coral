@@ -9,6 +9,7 @@ use crate::{
         layout::{label, Element},
         motion::Tween,
         popup::{Key, Popup},
+        state::Fade,
         theme::Theme,
         Assets,
     },
@@ -95,7 +96,12 @@ impl Menu {
 
     pub fn power(actions: Vec<Action>, assets: &mut Assets) -> Self {
         let rows = actions.iter().copied().map(action_row).collect();
-        Self::new(rows, Target::Power(actions), 1.0, assets)
+        let destructive: Vec<_> = actions.iter().map(|action| action.ends_session()).collect();
+        let mut menu = Self::new(rows, Target::Power(actions), 1.0, assets);
+        for (item, destroys) in menu.popup.items.iter_mut().zip(destructive) {
+            item.danger = Fade::at(destroys);
+        }
+        menu
     }
 
     pub fn confirm(action: Action, keyed: bool, assets: &mut Assets) -> Self {
@@ -103,6 +109,8 @@ impl Menu {
         let rows = vec![label(&question), label("Cancel"), action_row(action)];
         let mut menu = Self::new(rows, Target::Confirm(action), 1.0, assets);
         menu.popup.items[0].state.disabled = true;
+        menu.popup.items[0].state.readable = true;
+        menu.popup.items[CONFIRM].danger = Fade::at(true);
         if keyed {
             for _ in 0..=CANCEL {
                 menu.popup.key(Key::Next);

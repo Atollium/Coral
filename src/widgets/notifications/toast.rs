@@ -136,6 +136,7 @@ impl Coral {
             );
             card.left = true;
             card.state.subtle = true;
+            card.critical = note.critical;
             items.push(card);
             actions.push(Toasted::Open(note.id));
             let mut close = Button::sized(
@@ -148,6 +149,7 @@ impl Coral {
                 Element::Badge(Icon::Close),
             );
             close.state.subtle = true;
+            close.state.nested = true;
             items.push(close);
             actions.push(Toasted::Dismiss(note.id));
             y += height;

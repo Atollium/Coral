@@ -1,7 +1,7 @@
 use super::{
     button::{self, Button},
     icon::Icon,
-    layout::{label, parted, parted_caption, Element},
+    layout::{label, parted, Element},
     popup::{Key, Listing, Popup, PADDING},
     scrollbar::Scrollbar,
     state::{Fade, Rect},
@@ -167,11 +167,11 @@ impl<A: Default> Sheet<A> {
         &mut self,
         symbol: Icon,
         name: String,
-        detail: Option<&str>,
+        detail: Option<Element>,
         action: A,
     ) -> &mut Button {
         let mut lines = vec![label(&name)];
-        lines.extend(detail.map(parted_caption));
+        lines.extend(detail);
         let content = Element::Row(vec![Element::Leading(symbol), Element::Stack(lines)]);
         let row = self.push(content, theme::ROW, action);
         row.inset = 0;
@@ -191,6 +191,7 @@ impl<A: Default> Sheet<A> {
         };
         let mut button = Button::sized(area, Element::Badge(symbol));
         button.state.subtle = true;
+        button.state.nested = true;
         self.items.push(button);
         self.actions.push(action);
     }
@@ -207,11 +208,30 @@ impl<A: Default> Sheet<A> {
         self.head();
     }
 
-    pub fn notice(&mut self, text: &mut Text, message: &str, height: u32) {
-        let message = text.truncate(message, DETAIL);
+    fn still(&mut self, content: Element, height: u32) -> &mut Button {
         self.spaced = false;
-        let row = self.push(parted(&message), height, A::default());
+        let row = self.push(content, height, A::default());
         row.state.disabled = true;
+        row
+    }
+
+    pub fn notice(&mut self, text: &mut Text, message: &str, height: u32) -> &mut Button {
+        let message = text.truncate(message, DETAIL);
+        self.still(parted(&message), height)
+    }
+
+    pub fn fact(&mut self, text: &mut Text, message: &str, height: u32) -> &mut Button {
+        let row = self.notice(text, message, height);
+        row.state.readable = true;
+        row
+    }
+
+    pub fn warning(&mut self, text: &mut Text, message: &str, height: u32) {
+        self.fact(text, message, height).danger = Fade::at(true);
+    }
+
+    pub fn reading(&mut self, content: Element, height: u32) {
+        self.still(content, height).state.readable = true;
     }
 
     pub fn field(&mut self, placeholder: &'static str, symbol: Icon, masked: bool) {

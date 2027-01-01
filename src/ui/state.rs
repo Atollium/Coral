@@ -80,6 +80,8 @@ pub struct State {
     pub on_surface: bool,
     pub focused: bool,
     pub disabled: bool,
+    pub readable: bool,
+    pub nested: bool,
 }
 
 pub fn mix(from: u32, to: u32, t: f32) -> u32 {
@@ -165,7 +167,12 @@ impl State {
 
     pub fn colors(&self, theme: &Theme, now: Instant) -> (Option<u32>, u32) {
         if self.disabled {
-            return (None, theme.muted);
+            let color = if self.readable {
+                theme.text
+            } else {
+                theme.muted
+            };
+            return (None, color);
         }
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);
@@ -174,7 +181,12 @@ impl State {
         } else {
             theme.bg
         };
-        let idle = mix(base, theme.hover, hovered);
+        let highlight = if self.nested {
+            theme.divider
+        } else {
+            theme.hover
+        };
+        let idle = mix(base, highlight, hovered);
         let (on, on_hover, on_pressed, on_text) = if self.row {
             (theme.row, theme.row_hover, theme.row_pressed, theme.text)
         } else if self.subtle {

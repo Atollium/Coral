@@ -118,8 +118,8 @@ impl Slider {
         let color = mix(
             mix(theme.muted, theme.text, hovered.max(pressed)),
             mix(
-                mix(theme.accent, theme.accent_hover, hovered),
-                theme.accent_pressed,
+                mix(theme.accent_text, theme.accent_line_hover, hovered),
+                theme.accent_line_pressed,
                 pressed,
             ),
             self.state.active_level(now),

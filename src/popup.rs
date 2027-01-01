@@ -258,6 +258,32 @@ impl Coral {
         self.draw(qh, index);
     }
 
+    pub fn retitle_tip(&mut self, qh: &QueueHandle<Self>, tool: Tool, text: Option<String>) {
+        let tip = Kind::Tooltip(tool);
+        let Some(open) = self.popup.as_mut().filter(|open| open.kind == tip) else {
+            return;
+        };
+        let Some(text) = text else {
+            self.close_popup(qh);
+            return;
+        };
+        if open.content.fits(&text, &mut self.assets) {
+            open.content.set_text(&text, &mut self.assets);
+            self.draw_popup(qh);
+            return;
+        }
+        let parent = open.parent.clone();
+        let Some(index) = self.bar_index(&parent) else {
+            return;
+        };
+        let old = self.popup.take();
+        self.open_popup(qh, index, tip, None);
+        if let (Some(new), Some(old)) = (&mut self.popup, old) {
+            new.appear = Tween::new(1.0);
+            new.stale = Some(old.surface);
+        }
+    }
+
     fn take_popup(&mut self, qh: &QueueHandle<Self>) -> Option<OpenPopup> {
         let open = self.popup.take()?;
         self.captures.clear();
@@ -420,6 +446,9 @@ impl PopupHandler for Coral {
         if let Some(open) = self.popup.as_mut().filter(|open| &open.surface == surface) {
             open.configured = true;
             self.draw_popup(qh);
+            if let Some(open) = &mut self.popup {
+                open.stale = None;
+            }
         } else if let Some(open) = self
             .closing_popup
             .as_mut()

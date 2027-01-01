@@ -20,7 +20,7 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label},
+        layout::{icon, label, parted_alert, parted_caption, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -177,24 +177,31 @@ fn joining(status: &Status, ssid: &[u8]) -> bool {
     status.joining.as_deref() == Some(ssid)
 }
 
-fn summary(station: &Station, status: &Status) -> Option<&'static str> {
+fn health(internet: Internet) -> Element {
+    match internet {
+        Internet::Reachable => parted_caption(reach(internet)),
+        _ => parted_alert(reach(internet)),
+    }
+}
+
+fn summary(station: &Station, status: &Status) -> Option<Element> {
     if joining(status, &station.ssid) {
-        Some("Connecting…")
+        Some(parted_caption("Connecting…"))
     } else if let Some(failed) = failure(status, &station.ssid) {
-        Some(failed)
+        Some(parted_alert(failed))
     } else if station.current {
         Some(match status.connection {
             Network::Connected {
                 signal: Some(_),
                 internet,
                 ..
-            } => reach(internet),
-            _ => "Connected",
+            } => health(internet),
+            _ => parted_caption("Connected"),
         })
     } else if station.saved {
-        Some("Saved")
+        Some(parted_caption("Saved"))
     } else if joinable(station) {
-        Some("Open")
+        Some(parted_caption("Open"))
     } else {
         None
     }
@@ -300,26 +307,11 @@ impl Coral {
             }
         }
         if renamed {
-            self.refresh_network_tip(qh);
+            let shown = self.bars.iter().any(|bar| bar.network.is_some());
+            let tip = self.network_tip().filter(|_| shown).map(|(text, _)| text);
+            self.retitle_tip(qh, Tool::Network, tip);
         }
         self.refresh_network_panel(qh);
-    }
-
-    fn refresh_network_tip(&mut self, qh: &QueueHandle<Self>) {
-        let tip = Kind::Tooltip(Tool::Network);
-        let Some(parent) = self
-            .popup
-            .as_ref()
-            .filter(|open| open.kind == tip)
-            .map(|open| open.parent.clone())
-        else {
-            return;
-        };
-        let shown = self.bars.iter().any(|bar| bar.network.is_some());
-        match self.bar_index(&parent) {
-            Some(index) if shown => self.open_popup(qh, index, tip, None),
-            _ => self.close_popup(qh),
-        }
     }
 
     pub fn refresh_network_panel(&mut self, qh: &QueueHandle<Self>) {
@@ -392,18 +384,20 @@ impl Coral {
         };
         if let Some((name, internet)) = wired {
             let name = self.assets.text.truncate(name, NAME);
-            let row = sheet.entry(Icon::Wired, name, Some(reach(internet)), Action::WiredRow);
+            let row = sheet.entry(Icon::Wired, name, Some(health(internet)), Action::WiredRow);
             current(row);
             row.trailing = Some(Icon::Next);
         }
         let Some(wifi) = &status.wifi else {
             if sheet.is_empty() {
-                self.notice(sheet, &text(&status.connection), theme::CONTROL);
+                let message = text(&status.connection);
+                sheet.fact(&mut self.assets.text, &message, theme::CONTROL);
             }
             return;
         };
         if wifi.blocked {
-            self.notice(sheet, "Turned off by a hardware switch", theme::CONTROL);
+            let message = "Turned off by a hardware switch";
+            sheet.fact(&mut self.assets.text, message, theme::CONTROL);
         }
         if !wifi.enabled {
             return;
@@ -414,7 +408,7 @@ impl Coral {
         }
         sheet.end_list();
         if wifi.stations.is_empty() {
-            self.notice(sheet, "Searching…", theme::CONTROL);
+            sheet.notice(&mut self.assets.text, "Searching…", theme::CONTROL);
         }
     }
 
@@ -473,14 +467,15 @@ impl Coral {
             facts.push(("Upload", sent));
         }
         for (key, value) in facts {
-            self.notice(sheet, &format!("{key}: {value}"), theme::CONTROL_S);
+            let fact = format!("{key}: {value}");
+            sheet.fact(&mut self.assets.text, &fact, theme::CONTROL_S);
         }
 
         let Some(station) = station else {
             return;
         };
         if let Some(failed) = failure(status, &station.ssid) {
-            self.notice(sheet, failed, theme::CONTROL_S);
+            sheet.warning(&mut self.assets.text, failed, theme::CONTROL_S);
         }
         sheet.divide();
         if station.current {
@@ -501,7 +496,7 @@ impl Coral {
         let name = String::from_utf8_lossy(ssid);
         self.heading(sheet, &name, Page::Station(ssid.to_vec()));
         let warning = "Its saved settings will be removed.";
-        self.notice(sheet, warning, theme::CONTROL);
+        sheet.fact(&mut self.assets.text, warning, theme::CONTROL);
         let action = Action::Forget(ssid.to_vec());
         sheet.action(Icon::Forget, "Forget network", action).danger = Fade::at(true);
     }
@@ -517,16 +512,12 @@ impl Coral {
         self.heading(sheet, &name, Page::Networks);
         sheet.field("Password", Icon::Lock, true);
         if let Some(failed) = failure(status, ssid) {
-            self.notice(sheet, failed, theme::CONTROL_S);
+            sheet.warning(&mut self.assets.text, failed, theme::CONTROL_S);
         }
         let busy = joining(status, ssid);
         let text = if busy { "Connecting…" } else { "Connect" };
         let button = sheet.action(Icon::Connect, text, Action::Submit);
         button.state.disabled = busy || !enough;
-    }
-
-    fn notice(&mut self, sheet: &mut Sheet<Action>, message: &str, height: u32) {
-        sheet.notice(&mut self.assets.text, message, height);
     }
 
     pub fn show_network_page(&mut self, qh: &QueueHandle<Self>, page: Page) {

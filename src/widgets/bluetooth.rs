@@ -16,7 +16,7 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::{icon, label},
+        layout::{icon, label, parted_alert, parted_caption, Element},
         popup::{Key, Popup},
         sheet::{current, Scroll, Sheet, LISTED, NAME},
         state::Fade,
@@ -26,6 +26,7 @@ use crate::{
 
 const NAMED: usize = 3;
 const SHORT: u32 = 128;
+const LOW_BATTERY: u8 = 20;
 
 #[derive(Clone, Default, PartialEq)]
 pub enum Page {
@@ -126,23 +127,33 @@ impl Widget {
         })
     }
 
-    fn summary(&self, device: &Device) -> Option<String> {
+    fn transfer_failed(&self, path: &str) -> bool {
+        self.status
+            .transfer
+            .as_ref()
+            .is_some_and(|transfer| transfer.device == path && transfer.stage == Stage::Failed)
+    }
+
+    fn summary(&self, device: &Device) -> Option<Element> {
         if let Some(doing) = self.doing(&device.path) {
-            return Some(progress(doing).into());
+            return Some(parted_caption(progress(doing)));
         }
         if let Some(failed) = self.failure(&device.path) {
-            return Some(failed.into());
+            return Some(parted_alert(failed));
         }
         if let Some(transfer) = self.transfer(&device.path) {
-            return Some(transfer);
+            return Some(if self.transfer_failed(&device.path) {
+                parted_alert(&transfer)
+            } else {
+                parted_caption(&transfer)
+            });
         }
         if device.connected {
-            Some(match device.battery {
-                Some(battery) => format!("Connected\n{battery}%"),
-                None => "Connected".into(),
-            })
+            let state = Element::Caption("Connected".into());
+            let line = (Element::Caption as fn(String) -> Element, theme::CAPTION);
+            Some(with_battery(state, device.battery, line))
         } else {
-            device.paired.then(|| "Paired".into())
+            device.paired.then(|| parted_caption("Paired"))
         }
     }
 
@@ -160,6 +171,23 @@ impl Widget {
             Failure::Forget => "Could not forget",
         })
     }
+}
+
+fn with_battery(
+    state: Element,
+    battery: Option<u8>,
+    (plain, size): (fn(String) -> Element, theme::Type),
+) -> Element {
+    let Some(battery) = battery else {
+        return Element::Row(vec![state]);
+    };
+    let percent = format!("{battery}%");
+    let percent = if battery <= LOW_BATTERY {
+        Element::Alert(percent, size)
+    } else {
+        plain(percent)
+    };
+    Element::Row(vec![state, Element::Rule, percent])
 }
 
 fn progress(doing: Doing) -> &'static str {
@@ -279,26 +307,10 @@ impl Coral {
             }
         }
         if before != self.bluetooth_tip() {
-            self.refresh_bluetooth_tip(qh);
+            let tip = self.bluetooth_tip();
+            self.retitle_tip(qh, Tool::Bluetooth, tip);
         }
         self.refresh_bluetooth_panel(qh);
-    }
-
-    fn refresh_bluetooth_tip(&mut self, qh: &QueueHandle<Self>) {
-        let tip = Kind::Tooltip(Tool::Bluetooth);
-        let Some(parent) = self
-            .popup
-            .as_ref()
-            .filter(|open| open.kind == tip)
-            .map(|open| open.parent.clone())
-        else {
-            return;
-        };
-        let shown = self.bars.iter().any(|bar| bar.bluetooth.is_some());
-        match self.bar_index(&parent) {
-            Some(index) if shown => self.open_popup(qh, index, tip, None),
-            _ => self.close_popup(qh),
-        }
     }
 
     pub fn refresh_bluetooth_panel(&mut self, qh: &QueueHandle<Self>) {
@@ -341,9 +353,9 @@ impl Coral {
                 row.state.disabled = adapter.blocked;
                 sheet.head();
                 if adapter.blocked {
-                    sheet.notice(text, "Blocked, as by airplane mode", theme::CONTROL);
+                    sheet.fact(text, "Blocked, as by airplane mode", theme::CONTROL);
                 } else if widget.status.refused {
-                    sheet.notice(text, "Could not switch Bluetooth", theme::CONTROL_S);
+                    sheet.warning(text, "Could not switch Bluetooth", theme::CONTROL_S);
                 }
                 if let Some(name) = widget.status.adapters.get(widget.status.chosen) {
                     if widget.status.adapters.len() > 1 {
@@ -366,7 +378,7 @@ impl Coral {
                         } else {
                             Action::PairDevice(path)
                         };
-                        let row = sheet.entry(symbol(device.kind), name, detail.as_deref(), action);
+                        let row = sheet.entry(symbol(device.kind), name, detail, action);
                         if device.connected {
                             current(row);
                             row.trailing = Some(Icon::Next);
@@ -388,18 +400,25 @@ impl Coral {
                 let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
                 row.switch = Some(Fade::at(device.trusted));
                 sheet.divide();
-                let state = if device.connected {
-                    "Connected"
+                if let Some(failed) = widget.failure(path) {
+                    sheet.warning(text, failed, theme::CONTROL_S);
+                } else if let Some(transfer) = widget.transfer(path) {
+                    if widget.transfer_failed(path) {
+                        sheet.warning(text, &transfer, theme::CONTROL_S);
+                    } else {
+                        sheet.fact(text, &transfer, theme::CONTROL_S);
+                    }
                 } else {
-                    "Not connected"
-                };
-                let state = match device.battery {
-                    Some(battery) => format!("{state}\n{battery}%"),
-                    None => state.into(),
-                };
-                let state = widget.transfer(path).unwrap_or(state);
+                    let state = if device.connected {
+                        "Connected"
+                    } else {
+                        "Not connected"
+                    };
+                    let line = (Element::Label as fn(String) -> Element, theme::BODY);
+                    let state = with_battery(label(state), device.battery, line);
+                    sheet.reading(state, theme::CONTROL_S);
+                }
                 let mut facts = vec![
-                    widget.failure(path).map_or(state, String::from),
                     format!("Type: {}", describe(device.kind)),
                     format!("Address: {}", device.address),
                 ];
@@ -410,7 +429,7 @@ impl Coral {
                     facts.push(format!("Signal: {signal} dBm"));
                 }
                 for fact in facts {
-                    sheet.notice(text, &fact, theme::CONTROL_S);
+                    sheet.fact(text, &fact, theme::CONTROL_S);
                 }
                 sheet.divide();
                 let doing = widget.doing(path);
@@ -473,7 +492,7 @@ impl Coral {
                 let back = Action::ShowDevices(Page::Details(path.clone()));
                 sheet.heading(text, &device.name, back);
                 let warning = "It will have to be paired again.";
-                sheet.notice(text, warning, theme::CONTROL);
+                sheet.fact(text, warning, theme::CONTROL);
                 let action = Action::ForgetDevice(path.clone());
                 sheet.action(Icon::Forget, "Forget device", action).danger = Fade::at(true);
             }
@@ -491,31 +510,37 @@ impl Coral {
                 match &widget.status.prompt.as_ref()?.ask {
                     Ask::Confirm(code) => {
                         let question = "Does the device show this code?";
-                        sheet.notice(text, question, theme::CONTROL_S);
-                        sheet.notice(text, code, theme::CONTROL_S);
+                        sheet.fact(text, question, theme::CONTROL_S);
+                        sheet.reading(
+                            Element::Row(vec![Element::Display(code.clone())]),
+                            theme::CONTROL,
+                        );
                         sheet.divide();
                         sheet.action(Icon::Connect, "Pair", Action::ConfirmPairing);
                         sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
                     }
                     Ask::Receive(file) => {
                         let question = "Receive this file?";
-                        sheet.notice(text, question, theme::CONTROL_S);
-                        sheet.notice(text, file, theme::CONTROL_S);
+                        sheet.fact(text, question, theme::CONTROL_S);
+                        sheet.fact(text, file, theme::CONTROL_S);
                         sheet.divide();
                         sheet.action(Icon::Check, "Receive", Action::ConfirmPairing);
                         sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
                     }
                     Ask::Allow => {
                         let question = "Allow this device to pair?";
-                        sheet.notice(text, question, theme::CONTROL_S);
+                        sheet.fact(text, question, theme::CONTROL_S);
                         sheet.divide();
                         sheet.action(Icon::Connect, "Pair", Action::ConfirmPairing);
                         sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
                     }
                     Ask::Show(code) => {
                         let request = "Type this on the device, then Enter:";
-                        sheet.notice(text, request, theme::CONTROL_S);
-                        sheet.notice(text, code, theme::CONTROL_S);
+                        sheet.fact(text, request, theme::CONTROL_S);
+                        sheet.reading(
+                            Element::Row(vec![Element::Display(code.clone())]),
+                            theme::CONTROL,
+                        );
                         sheet.divide();
                         sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
                     }

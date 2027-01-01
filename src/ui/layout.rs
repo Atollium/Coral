@@ -18,6 +18,7 @@ pub enum Element {
     Caption(String),
     Muted(String),
     Display(String),
+    Alert(String, theme::Type),
     Stack(Vec<Element>),
     Image(Option<PathBuf>, u32),
     Thumbnail(Option<Rc<Pixmap>>),
@@ -32,6 +33,10 @@ pub fn parted(text: &str) -> Element {
 
 pub fn parted_caption(text: &str) -> Element {
     lines(text, |part| Element::Caption(part.into()))
+}
+
+pub fn parted_alert(text: &str) -> Element {
+    lines(text, |part| Element::Alert(part.into(), theme::CAPTION))
 }
 
 fn lines(text: &str, line: fn(&str) -> Element) -> Element {
@@ -66,6 +71,7 @@ pub struct Style {
     pub color: u32,
     pub muted: u32,
     pub line: u32,
+    pub danger: u32,
     pub fill: f32,
     pub scale: u32,
     pub zoom: f32,
@@ -99,6 +105,7 @@ impl Element {
             Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
             Element::Muted(muted) => text.measure(muted, theme::BODY_MUTED),
             Element::Display(display) => text.measure(display, theme::DISPLAY),
+            Element::Alert(alert, size) => text.measure(alert, *size),
             Element::Stack(children) => {
                 children
                     .iter()
@@ -199,7 +206,9 @@ impl Element {
                     }
                 }
             }
-            (Element::Label(a), Element::Label(b)) | (Element::Caption(a), Element::Caption(b))
+            (Element::Label(a), Element::Label(b))
+            | (Element::Caption(a), Element::Caption(b))
+            | (Element::Alert(a, _), Element::Alert(b, _))
                 if words(a).eq(words(b)) =>
             {
                 self.paint(canvas, assets, style, x, y)
@@ -317,6 +326,18 @@ impl Element {
                     theme::DISPLAY,
                     scale,
                     super::faded(style.color, style.opacity),
+                    x * scale,
+                    y * scale,
+                );
+            }
+            Element::Alert(text, size) => {
+                let scale = style.scale;
+                assets.text.draw(
+                    canvas,
+                    text,
+                    *size,
+                    scale,
+                    super::faded(style.danger, style.opacity),
                     x * scale,
                     y * scale,
                 );

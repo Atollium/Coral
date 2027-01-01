@@ -31,6 +31,14 @@ const CLOCK_PADDING: u32 = theme::SPACE_S;
 const CLOCK_TEXT: theme::Type = theme::CAPTION;
 const DATE_TEXT: theme::Type = theme::CAPTION_MUTED;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Stop {
+    Launcher,
+    Task(usize),
+    Tool(Tool),
+    Clock,
+}
+
 pub struct Bar {
     pub output: wl_output::WlOutput,
     pub layer: LayerSurface,
@@ -44,6 +52,7 @@ pub struct Bar {
     pub volume: Option<Button>,
     pub minimize: Option<Button>,
     pub clock: Button,
+    clock_width: u32,
     pub pointer: Option<(f64, f64)>,
     pub frame_pending: bool,
 }
@@ -74,6 +83,50 @@ impl Bar {
         .into_iter()
         .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
     }
+
+    pub fn stops(&self) -> Vec<Stop> {
+        let tasks = (0..self.taskbar.count()).map(Stop::Task);
+        let tools = [
+            Tool::Notifications,
+            Tool::Volume,
+            Tool::Network,
+            Tool::Bluetooth,
+        ]
+        .into_iter()
+        .filter(|&tool| self.tool_area(tool).is_some())
+        .map(Stop::Tool);
+        let minimize = self
+            .minimize
+            .as_ref()
+            .filter(|button| !button.state.disabled)
+            .map(|_| Stop::Tool(Tool::Minimize));
+        std::iter::once(Stop::Launcher)
+            .chain(tasks)
+            .chain(tools)
+            .chain([Stop::Clock])
+            .chain(minimize)
+            .collect()
+    }
+
+    pub fn focus(&mut self, stop: Option<Stop>) {
+        self.taskbar.focus(match stop {
+            Some(Stop::Task(position)) => Some(position),
+            _ => None,
+        });
+        self.launcher.state.focused = stop == Some(Stop::Launcher);
+        self.clock.state.focused = stop == Some(Stop::Clock);
+        for (tool, button) in [
+            (Tool::Notifications, &mut self.bell),
+            (Tool::Volume, &mut self.volume),
+            (Tool::Network, &mut self.network),
+            (Tool::Bluetooth, &mut self.bluetooth),
+            (Tool::Minimize, &mut self.minimize),
+        ] {
+            if let Some(button) = button {
+                button.state.focused = stop == Some(Stop::Tool(tool));
+            }
+        }
+    }
 }
 
 impl Coral {
@@ -94,6 +147,7 @@ impl Coral {
         let launcher = Button::tile(MARGIN, button_y, icon(Icon::Launcher));
         let mut clock = Button::sized(Rect::default(), Element::Row(Vec::new()));
         clock.state.subtle = true;
+        let clock_width = clock::widest_width(&mut self.assets.text, CLOCK_TEXT, DATE_TEXT);
         self.bars.push(Bar {
             output,
             layer,
@@ -104,6 +158,7 @@ impl Coral {
             pointer: None,
             launcher,
             clock,
+            clock_width,
             network: None,
             bluetooth: None,
             bell: None,
@@ -120,13 +175,6 @@ impl Coral {
     }
 
     fn place_clock(&mut self, index: usize) -> u32 {
-        let (time, date) = self.time.split_once('\n').unwrap_or((&self.time, ""));
-        let width = self
-            .assets
-            .text
-            .measure(time, CLOCK_TEXT)
-            .0
-            .max(self.assets.text.measure(date, DATE_TEXT).0);
         let bar = &mut self.bars[index];
         let mut right = bar.width.saturating_sub(MARGIN);
         if let Some(minimize) = &mut bar.minimize {
@@ -134,7 +182,7 @@ impl Coral {
             minimize.set_x(right);
             right = right.saturating_sub(button::SPACING);
         }
-        let width = width + 2 * CLOCK_PADDING;
+        let width = bar.clock_width + 2 * CLOCK_PADDING;
         let left = right.saturating_sub(width);
         bar.clock.place(Rect {
             x: left,
@@ -176,6 +224,9 @@ impl Coral {
         let entries = self.order.entries(&apps);
         let right = self.widgets_x(index).saturating_sub(button::SPACING);
         let bar = &mut self.bars[index];
+        if let Some(minimize) = &mut bar.minimize {
+            minimize.state.disabled = apps.is_empty();
+        }
         let launcher = bar.launcher.area();
         let changed = bar.taskbar.update(
             &entries,
@@ -209,35 +260,24 @@ impl Coral {
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         self.place_clock(index);
         let top_edge = self.edge == Anchor::TOP;
-        let mixing = self
+        let opened = self
             .popup
             .as_ref()
-            .is_some_and(|p| p.mixer.is_some() && &p.parent == self.bars[index].layer.wl_surface());
-        let networking = self.popup.as_ref().is_some_and(|p| {
-            p.kind == Kind::Network && &p.parent == self.bars[index].layer.wl_surface()
-        });
-        let browsing = self.popup.as_ref().is_some_and(|p| {
-            p.kind == Kind::Bluetooth && &p.parent == self.bars[index].layer.wl_surface()
-        });
-        let reading = self.popup.as_ref().is_some_and(|p| {
-            p.kind == Kind::Notifications && &p.parent == self.bars[index].layer.wl_surface()
-        });
-        let dating = self.popup.as_ref().is_some_and(|p| {
-            p.kind == Kind::Calendar && &p.parent == self.bars[index].layer.wl_surface()
-        });
+            .filter(|p| &p.parent == self.bars[index].layer.wl_surface())
+            .map(|p| p.kind.clone());
+        let shows = |kind: Kind| opened == Some(kind);
         let bar = &mut self.bars[index];
-        bar.clock.state.set_active(dating);
-        if let Some(bell) = &mut bar.bell {
-            bell.state.set_active(reading);
-        }
-        if let Some(bluetooth) = &mut bar.bluetooth {
-            bluetooth.state.set_active(browsing);
-        }
-        if let Some(volume) = &mut bar.volume {
-            volume.state.set_active(mixing);
-        }
-        if let Some(network) = &mut bar.network {
-            network.state.set_active(networking);
+        bar.clock.state.set_active(shows(Kind::Calendar));
+        bar.taskbar.set_more_active(shows(Kind::Overflow));
+        for (button, kind) in [
+            (&mut bar.bell, Kind::Notifications),
+            (&mut bar.bluetooth, Kind::Bluetooth),
+            (&mut bar.volume, Kind::Mixer),
+            (&mut bar.network, Kind::Network),
+        ] {
+            if let Some(button) = button {
+                button.state.set_active(shows(kind));
+            }
         }
         let (buffer, canvas) = self
             .pool

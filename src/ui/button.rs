@@ -49,6 +49,8 @@ pub struct Button {
     pub trailing: Option<Icon>,
     pub cursor: Fade,
     pub danger: Fade,
+    pub warns: bool,
+    pub critical: bool,
     pub badge: Option<Icon>,
     pub badged: Fade,
     pub switch: Option<Fade>,
@@ -86,6 +88,8 @@ impl Button {
             trailing: None,
             cursor: Fade::default(),
             danger: Fade::default(),
+            warns: false,
+            critical: false,
             badge: None,
             badged: Fade::default(),
             switch: None,
@@ -204,6 +208,18 @@ impl Button {
                 .is_some_and(|(_, at)| at.animating(now))
     }
 
+    fn alarm(&self, now: Instant) -> f32 {
+        let level = self.danger.level(now);
+        if !self.warns {
+            return level;
+        }
+        if self.state.focused {
+            return 1.0;
+        }
+        let (hovered, pressed) = self.state.pointer_levels(now);
+        level.max(hovered).max(pressed)
+    }
+
     pub fn paint(
         &self,
         canvas: &mut PixmapMut,
@@ -213,7 +229,7 @@ impl Button {
         now: Instant,
     ) {
         let (background, color) = self.state.colors(theme, now);
-        let color = mix(color, theme.danger, self.danger.level(now));
+        let color = mix(color, theme.danger, self.alarm(now));
         let mut area = self.area;
         let shift = self.shift.value(now).round() as i32;
         area.y = area.y.saturating_add_signed(shift);
@@ -226,6 +242,7 @@ impl Button {
             color,
             muted: theme.muted,
             line: theme.divider,
+            danger: theme.danger,
             fill: self.state.active_level(now),
             scale,
             zoom: self.zoom.value(now) * (0.5 + 0.5 * self.presence),
@@ -298,6 +315,7 @@ impl Button {
                 color: theme.danger,
                 muted: theme.muted,
                 line: theme.divider,
+                danger: theme.danger,
                 fill: 1.0,
                 scale,
                 zoom: 1.0,
@@ -312,6 +330,7 @@ impl Button {
                 color: theme.muted,
                 muted: theme.muted,
                 line: theme.divider,
+                danger: theme.danger,
                 fill: 1.0,
                 scale,
                 zoom: 1.0,
@@ -322,16 +341,21 @@ impl Button {
             Element::Badge(name).paint(canvas, assets, &style, x, y);
         }
         if let Some(switch) = self.switch {
-            toggle::paint(canvas, theme, area, switch.level(now), scale);
+            let shown = (switch.level(now), self.state.disabled);
+            toggle::paint(canvas, theme, area, shown, scale);
+        }
+        let pill = Rect {
+            x: area.x,
+            y: area.y + area.height.saturating_sub(CURSOR_HEIGHT) / 2,
+            width: theme::STROKE_MARK,
+            height: CURSOR_HEIGHT,
+        };
+        if self.critical {
+            let color = faded(theme.danger, self.presence);
+            fill_rounded(canvas, pill, theme::RADIUS_MARK, color, scale);
         }
         let cursor = self.cursor.level(now);
         if cursor > 0.0 {
-            let pill = Rect {
-                x: area.x,
-                y: area.y + area.height.saturating_sub(CURSOR_HEIGHT) / 2,
-                width: theme::STROKE_MARK,
-                height: CURSOR_HEIGHT,
-            };
             let under = background.unwrap_or(theme.surface);
             let color = mix(under, theme.accent_text, cursor);
             fill_rounded(canvas, pill, theme::RADIUS_MARK, color, scale);

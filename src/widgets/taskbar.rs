@@ -227,6 +227,12 @@ impl Taskbar {
         self.open().nth(index).map(|item| item.app.as_str())
     }
 
+    pub fn set_more_active(&mut self, active: bool) {
+        if let Some(more) = &mut self.more {
+            more.state.set_active(active);
+        }
+    }
+
     pub fn focus(&mut self, index: Option<usize>) {
         let mut position = 0;
         for item in &mut self.items {

@@ -27,7 +27,7 @@ pub const RADIUS_MARK: u32 = 1;
 
 pub const WEIGHT: f32 = 400.0;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Type {
     pub size: u32,
     muted: bool,
@@ -114,6 +114,9 @@ pub struct Theme {
     pub accent_pressed: u32,
     pub on_accent: u32,
     pub accent_text: u32,
+    pub accent_line_hover: u32,
+    pub accent_line_pressed: u32,
+    pub on_accent_line: u32,
     pub danger: u32,
     pub border: u32,
     pub divider: u32,
@@ -142,6 +145,9 @@ impl Theme {
             accent_pressed: lch(lightness - PRESS_DARKEN, chroma, hue),
             on_accent: gray(0.12),
             accent_text: lch(lightness, chroma, hue),
+            accent_line_hover: lch(lightness + HOVER_LIGHTEN, chroma, hue),
+            accent_line_pressed: lch(lightness - PRESS_DARKEN, chroma, hue),
+            on_accent_line: gray(0.12),
             danger: lch(0.70, 0.34, 28.0),
             border: gray(0.18),
             divider: gray(0.24),
@@ -164,13 +170,16 @@ impl Theme {
             selected_hover: gray(0.935),
             selected_pressed: gray(0.885),
             text: gray(0.15),
-            muted: gray(0.42),
+            muted: gray(0.38),
             accent: lch(lightness, chroma, hue),
             accent_hover: lch(lightness + HOVER_LIGHTEN, chroma, hue),
             accent_pressed: lch(lightness - PRESS_DARKEN, chroma, hue),
             on_accent: gray(0.12),
             accent_text: lch(0.45, 0.20, hue),
-            danger: lch(0.48, 0.38, 28.0),
+            accent_line_hover: lch(0.50, 0.20, hue),
+            accent_line_pressed: lch(0.38, 0.20, hue),
+            on_accent_line: gray(0.99),
+            danger: lch(0.38, 0.38, 28.0),
             border: gray(0.87),
             divider: gray(0.82),
             selection: lch(0.87, 0.10, hue),

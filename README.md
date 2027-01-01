@@ -80,8 +80,9 @@ without them. On NixOS, set `hardware.bluetooth.enable = true`.
 The bell left of the speaker opens the last 50 notifications, five at a time.
 A dot on it means there are unread ones. New ones pop up in the corner while a
 bar drains for five seconds, or until closed when critical; resting on one
-pauses it. Click
-one to open it, or use its buttons. Right-click the bell, or use the switch in
+pauses it. Critical
+ones have a red mark. Click
+one to open it, or use its buttons. Clear all asks first. Right-click the bell, or use the switch in
 the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
 show them while another notification server is running.
 
@@ -100,7 +101,7 @@ starts the app, and Escape or a click outside closes. The list also scrolls with
 the wheel. Right-click an app, or press the Menu key or Shift+F10, to open or
 pin it. Ctrl+P pins or unpins the selected app.
 
-The bar at the bottom shows your name, a settings button (it does nothing yet)
+The bar at the bottom shows your name, a settings button (disabled until there are settings)
 and a power button with Restart, Shut down, Suspend and, when `XDG_SESSION_ID`
 is set, Log out. All but Suspend ask first. These use `systemctl` and
 `loginctl`, and act on the real machine even from a nested labwc.
@@ -123,8 +124,8 @@ Bind these to keys in your compositor:
 - `coral launcher`: opens or closes the launcher.
 - `coral notifications`: opens or closes the notification history.
 - `coral calendar`: opens or closes the calendar.
-- `coral taskbar focus`: arrows move, Enter activates, Menu or Shift+F10 opens
-  the menu, Escape leaves. Run it again to leave.
+- `coral taskbar focus`: arrows move along the whole bar, Enter activates, Menu
+  or Shift+F10 does what a right-click does, Escape leaves. Run it again to leave.
 - `coral taskbar activate 3`: acts as a click on the third app.
 
 Live previews need labwc 0.20 or later. Elsewhere the popup lists titles.

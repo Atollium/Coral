@@ -15,6 +15,7 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_h
 
 use crate::{
     app::Coral,
+    bar::Stop,
     ipc::Command,
     popup::{Action, Kind, Tool},
     services::{
@@ -401,6 +402,7 @@ impl Coral {
             }
             (Action::DismissNote(id), _) => self.dismiss_note(qh, id),
             (Action::ClearNotes, _) => self.clear_notes(qh),
+            (Action::AskToClear(clearing), _) => self.ask_to_clear(qh, clearing),
             (Action::ThisMonth, _) => self.show_this_month(qh),
             (Action::StepMonth(months), _) => self.step_month(qh, months),
             (Action::ToggleWifi, _) => self.toggle_wifi(),
@@ -717,7 +719,7 @@ impl Coral {
             return;
         };
         if let Some(index) = self.bar_index(&surface) {
-            self.bars[index].taskbar.focus(None);
+            self.bars[index].focus(None);
             self.update_keyboard(index);
             self.draw(qh, index);
         }
@@ -726,7 +728,8 @@ impl Coral {
     fn focus_key(&mut self, qh: &QueueHandle<Self>, index: usize, position: usize) {
         let surface = self.bars[index].layer.wl_surface().clone();
         self.control.keys = Some((surface, position));
-        self.bars[index].taskbar.focus(Some(position));
+        let stop = self.bars[index].stops().get(position).copied();
+        self.bars[index].focus(stop);
         self.update_keyboard(index);
         self.draw(qh, index);
     }
@@ -779,25 +782,69 @@ impl Coral {
             self.control.keys = None;
             return;
         };
-        let count = self.bars[index].taskbar.count();
-        if count == 0 || key == Key::Close {
+        if key == Key::Close {
             self.leave_keys(qh);
             return;
         }
+        let stops = self.bars[index].stops();
+        let count = stops.len();
         let position = position.min(count - 1);
-        let app = self.bars[index].taskbar.app(position).map(str::to_string);
-        match (key, app) {
-            (Key::Left | Key::Previous, _) => {
+        match key {
+            Key::Left | Key::Previous => {
                 self.focus_key(qh, index, (position + count - 1) % count);
             }
-            (Key::Right | Key::Next, _) => self.focus_key(qh, index, (position + 1) % count),
-            (Key::Activate, Some(app)) => self.activate(qh, index, &app, None),
-            (Key::Menu, Some(app)) => {
-                self.open_popup(qh, index, Kind::Menu(app), Some(serial));
+            Key::Right | Key::Next => self.focus_key(qh, index, (position + 1) % count),
+            Key::Activate => self.activate_stop(qh, index, stops[position], serial),
+            Key::Menu => self.stop_options(qh, index, stops[position], serial),
+            _ => {}
+        }
+    }
+
+    fn activate_stop(&mut self, qh: &QueueHandle<Self>, index: usize, stop: Stop, serial: u32) {
+        match stop {
+            Stop::Launcher => self.toggle_launcher(qh, index),
+            Stop::Task(position) => {
+                let app = self.bars[index].taskbar.app(position).map(str::to_string);
+                match app {
+                    Some(app) => self.activate(qh, index, &app, None),
+                    None => self.open_popup(qh, index, Kind::Overflow, Some(serial)),
+                }
             }
-            (Key::Activate, None) => {
-                self.open_popup(qh, index, Kind::Overflow, Some(serial));
+            Stop::Clock => self.open_from_keys(qh, index, Kind::Calendar, serial),
+            Stop::Tool(Tool::Network) => self.open_from_keys(qh, index, Kind::Network, serial),
+            Stop::Tool(Tool::Bluetooth) => self.open_from_keys(qh, index, Kind::Bluetooth, serial),
+            Stop::Tool(Tool::Volume) => self.open_from_keys(qh, index, Kind::Mixer, serial),
+            Stop::Tool(Tool::Notifications) => {
+                self.open_from_keys(qh, index, Kind::Notifications, serial);
             }
+            Stop::Tool(Tool::Minimize) => {
+                self.leave_keys(qh);
+                self.windows.minimize_all();
+            }
+            Stop::Tool(Tool::Launcher | Tool::More) => {}
+        }
+    }
+
+    fn open_from_keys(&mut self, qh: &QueueHandle<Self>, index: usize, kind: Kind, serial: u32) {
+        self.open_popup(qh, index, kind, Some(serial));
+        if let Some(open) = &mut self.popup {
+            open.content.set_focus(Some(0));
+        }
+        self.draw_popup(qh);
+    }
+
+    fn stop_options(&mut self, qh: &QueueHandle<Self>, index: usize, stop: Stop, serial: u32) {
+        match stop {
+            Stop::Task(position) => {
+                let app = self.bars[index].taskbar.app(position).map(str::to_string);
+                if let Some(app) = app {
+                    self.open_popup(qh, index, Kind::Menu(app), Some(serial));
+                }
+            }
+            Stop::Tool(Tool::Volume) => self.toggle_mute(qh),
+            Stop::Tool(Tool::Network) => self.toggle_wifi(),
+            Stop::Tool(Tool::Bluetooth) => self.toggle_bluetooth(),
+            Stop::Tool(Tool::Notifications) => self.toggle_quiet(qh),
             _ => {}
         }
     }
@@ -839,20 +886,23 @@ impl Coral {
                     return;
                 }
                 self.close_popup(&qh);
-                let taskbar = &self.bars[index].taskbar;
-                if taskbar.count() == 0 {
-                    return;
-                }
                 let focused = self.windows.apps().into_iter().find(|a| a.focused);
-                let position = focused.and_then(|a| taskbar.index_of(&a.id)).unwrap_or(0);
-                self.focus_key(&qh, index, position);
+                let task = focused.and_then(|a| self.bars[index].taskbar.index_of(&a.id));
+                let stop = Stop::Task(task.unwrap_or(0));
+                let stops = self.bars[index].stops();
+                let position = stops.iter().position(|&other| other == stop);
+                self.focus_key(&qh, index, position.unwrap_or(0));
             }
             Command::Activate(number) => {
                 let entries = self.order.entries(&self.windows.apps());
                 if let Some(entry) = entries.get(number - 1) {
                     let position = self.bars[index].taskbar.index_of(&entry.id);
                     if let Some(position) = position.filter(|_| entry.windows > 1) {
-                        self.focus_key(&qh, index, position);
+                        let stops = self.bars[index].stops();
+                        let stop = Stop::Task(position);
+                        if let Some(at) = stops.iter().position(|&other| other == stop) {
+                            self.focus_key(&qh, index, at);
+                        }
                     }
                     self.activate(&qh, index, &entry.id, None);
                 }

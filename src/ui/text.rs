@@ -7,7 +7,8 @@ use clearstem::{
     DarkeningParams, Mode,
 };
 use cosmic_text::{
-    fontdb, Attrs, Buffer, CacheKey, Family, FontSystem, LayoutGlyph, Metrics, Shaping, Wrap,
+    fontdb, Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph,
+    Metrics, Shaping, Wrap,
 };
 use resvg::tiny_skia::PixmapMut;
 use swash::{
@@ -22,6 +23,7 @@ use swash::{
 const SANS: &[u8] = include_bytes!("../../assets/fonts/Geist-Regular.ttf");
 const MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
 const LINES: usize = 256;
+const TABULAR_FIGURES: FeatureTag = FeatureTag::new(b"tnum");
 
 fn fonts() -> FontSystem {
     let mut db = fontdb::Database::new();
@@ -102,9 +104,13 @@ impl Text {
         let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
         buffer.set_wrap(Wrap::None);
         buffer.set_size(None, None);
+        let mut features = FontFeatures::new();
+        features.enable(TABULAR_FIGURES);
         buffer.set_text(
             &text.replace(['\n', '\r'], " "),
-            &Attrs::new().family(Family::SansSerif),
+            &Attrs::new()
+                .family(Family::SansSerif)
+                .font_features(features),
             Shaping::Advanced,
             None,
         );

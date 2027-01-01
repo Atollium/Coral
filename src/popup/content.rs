@@ -11,7 +11,7 @@ use crate::{
     ui::{
         button::{self, Button, Mark},
         icon::Icon,
-        layout::{icon, image, label, parted, Element},
+        layout::{image, label, parted, Element},
         popup::{Popup, GAP, PADDING},
         state::Rect,
         theme,
@@ -72,6 +72,7 @@ pub enum Action {
     InvokeNote(u32, String),
     DismissNote(u32),
     ClearNotes,
+    AskToClear(bool),
     ThisMonth,
     StepMonth(i32),
     PairDevice(String),
@@ -176,7 +177,11 @@ impl Coral {
             card.left = !cards;
             items.push(card);
             actions.push(Action::Focus(window.handle.clone()));
-            items.push(Button::sized(close, icon(Icon::Close)));
+            let mut dismiss = Button::sized(close, Element::Badge(Icon::Close));
+            dismiss.state.subtle = true;
+            dismiss.state.nested = true;
+            dismiss.warns = true;
+            items.push(dismiss);
             actions.push(Action::Close(window.handle.clone()));
         }
         let size = if cards {
@@ -222,6 +227,12 @@ impl Coral {
             item.left = true;
         }
         content.items[0].state.disabled = !can_launch;
+        content.items[0].state.readable = true;
+        if windows > 0 {
+            if let Some(close) = content.items.last_mut() {
+                close.warns = true;
+            }
+        }
         Some(Built {
             content,
             actions,

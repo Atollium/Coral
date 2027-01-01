@@ -115,8 +115,16 @@ impl Popup {
         self.size
     }
 
+    fn text_width(text: &str, assets: &mut Assets) -> u32 {
+        parted(text).size(&mut assets.text).0 + 2 * theme::SPACE_S
+    }
+
+    pub fn fits(&self, text: &str, assets: &mut Assets) -> bool {
+        Self::text_width(text, assets) <= self.size.0
+    }
+
     pub fn set_text(&mut self, text: &str, assets: &mut Assets) {
-        let width = parted(text).size(&mut assets.text).0 + 2 * theme::SPACE_S;
+        let width = Self::text_width(text, assets);
         let width = width.min(self.size.0) as f32;
         match &mut self.panel {
             Some(panel) => panel.go(width, motion::QUICK, Instant::now()),
@@ -283,6 +291,8 @@ impl Popup {
             }
             border(canvas, panel, RADIUS, theme.border, scale);
         } else if let Some(mut layer) = Pixmap::new(shown * scale, height * scale) {
+            let behind = Rect { x: 0, ..panel };
+            fill_rounded(&mut layer.as_mut(), behind, RADIUS, theme.surface, scale);
             for item in &self.items {
                 item.paint(&mut layer.as_mut(), theme, assets, scale, now);
             }

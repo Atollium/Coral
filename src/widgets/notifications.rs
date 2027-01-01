@@ -116,6 +116,7 @@ pub struct Widget {
     countdowns: HashMap<u32, Countdown>,
     quiet: bool,
     unread: bool,
+    clearing: bool,
     hovered: Option<u32>,
     scroll: Scroll,
 }
@@ -129,6 +130,7 @@ impl Widget {
             countdowns: HashMap::new(),
             quiet: false,
             unread: false,
+            clearing: false,
             hovered: None,
             scroll: Scroll::default(),
         }
@@ -447,6 +449,7 @@ impl Coral {
             widget.control.closed(entry.note.id, Reason::Dismissed);
         }
         widget.unread = false;
+        widget.clearing = false;
         widget.scroll = Scroll::default();
         for id in std::mem::take(&mut widget.shown) {
             self.disarm(id);
@@ -500,13 +503,50 @@ impl Coral {
     pub fn rewind_notes(&mut self) {
         if let Some(widget) = &mut self.notifications {
             widget.scroll = Scroll::default();
+            widget.clearing = false;
         }
     }
 
+    pub fn ask_to_clear(&mut self, qh: &QueueHandle<Self>, clearing: bool) {
+        let Some(widget) = &mut self.notifications else {
+            return;
+        };
+        widget.clearing = clearing;
+        if !self.browsing_notes() {
+            return;
+        }
+        if let Some((content, actions)) = self.notification_panel() {
+            let side = if clearing { 1.0 } else { -1.0 };
+            self.replace_panel(qh, content, actions, side);
+        }
+    }
+
+    pub fn notification_back(&mut self, qh: &QueueHandle<Self>) -> bool {
+        let clearing = self
+            .notifications
+            .as_ref()
+            .is_some_and(|widget| widget.clearing);
+        if !clearing || !self.browsing_notes() {
+            return false;
+        }
+        self.ask_to_clear(qh, false);
+        true
+    }
+
     pub fn notification_panel(&mut self) -> Option<(Popup, Vec<Action>)> {
-        let widget = self.notifications.as_ref()?;
+        let widget = self.notifications.as_mut()?;
+        let remembered = widget.history().next().is_some();
+        widget.clearing &= remembered;
         let text = &mut self.assets.text;
         let mut sheet = Sheet::<Action>::new().tall(PANEL);
+        if widget.clearing {
+            sheet.heading(text, "Notifications", Action::AskToClear(false));
+            let warning = "All notifications will be removed.";
+            sheet.fact(text, warning, theme::CONTROL);
+            let clear = sheet.action(Icon::Forget, "Clear all", Action::ClearNotes);
+            clear.danger = Fade::at(true);
+            return Some(sheet.finish(self.edge == Anchor::TOP));
+        }
         let row = sheet.push(label("Do not disturb"), theme::CONTROL, Action::ToggleQuiet);
         row.switch = Some(Fade::at(widget.quiet));
         sheet.head();
@@ -528,7 +568,8 @@ impl Coral {
                     Element::Image(entry.picture.clone(), theme::ICON_L),
                     Element::Stack(lines),
                 ]);
-                sheet.push(content, theme::ROW, Action::ReadNote(id));
+                let row = sheet.push(content, theme::ROW, Action::ReadNote(id));
+                row.critical = entry.note.critical;
                 sheet.corner(Icon::Close, Action::DismissNote(id));
                 let choices = entry
                     .note
@@ -542,7 +583,8 @@ impl Coral {
             }
             sheet.end_list();
             sheet.divide();
-            sheet.action(Icon::Forget, "Clear all", Action::ClearNotes);
+            let ask = Action::AskToClear(true);
+            sheet.action(Icon::Forget, "Clear all", ask).danger = Fade::at(true);
         }
         Some(sheet.finish(self.edge == Anchor::TOP))
     }

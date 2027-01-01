@@ -829,7 +829,10 @@ impl Mixer {
         let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height()) else {
             return;
         };
-        self.draw_body(&mut layer.as_mut(), theme, assets, scale, now);
+        let panel = self.panel(now);
+        let into = &mut layer.as_mut();
+        fill_rounded(into, panel, theme::RADIUS_PANEL, theme.surface, scale);
+        self.draw_body(into, theme, assets, scale, now);
         let paint = PixmapPaint {
             opacity: turn.value(now),
             ..PixmapPaint::default()
@@ -882,7 +885,15 @@ impl Mixer {
             return;
         };
         self.place(block, 0, true);
-        self.draw(block, 0, &mut layer.as_mut(), theme, assets, scale, now);
+        let into = &mut layer.as_mut();
+        let behind = Rect {
+            x: 0,
+            y: 0,
+            width: WIDTH,
+            height,
+        };
+        fill_rounded(into, behind, 0, theme.surface, scale);
+        self.draw(block, 0, into, theme, assets, scale, now);
         let paint = PixmapPaint {
             opacity: height as f32 / full as f32,
             ..PixmapPaint::default()
@@ -958,13 +969,13 @@ impl Mixer {
             ),
             Block::Note => {
                 let note = "No apps are playing sound";
-                let (width, height) = assets.text.measure(note, theme::BODY);
+                let (width, height) = assets.text.measure(note, theme::BODY_MUTED);
                 let x = (WIDTH - width) / 2 * scale;
                 let y = (y + (ROW - height) / 2) * scale;
                 let color = theme::BODY_MUTED.color(theme);
                 assets
                     .text
-                    .draw(canvas, note, theme::BODY, scale, color, x, y);
+                    .draw(canvas, note, theme::BODY_MUTED, scale, color, x, y);
             }
         }
     }

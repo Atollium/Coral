@@ -57,6 +57,10 @@ impl Footer {
         }
     }
 
+    pub fn disable(&mut self, index: usize) {
+        self.buttons[index].state.disabled = true;
+    }
+
     pub fn open(&mut self, index: Option<usize>) {
         for (i, button) in self.buttons.iter_mut().enumerate() {
             button.state.set_active(index == Some(i));
@@ -92,6 +96,7 @@ impl Footer {
             color: theme.text,
             muted: theme.muted,
             line: theme.divider,
+            danger: theme.danger,
             fill: 0.0,
             scale,
             zoom: 1.0,
