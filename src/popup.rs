@@ -191,6 +191,7 @@ impl Coral {
             Kind::Network => bar.tool_area(Tool::Network),
             Kind::Bluetooth => bar.tool_area(Tool::Bluetooth),
             Kind::Notifications => bar.tool_area(Tool::Notifications),
+            Kind::Calendar => Some(bar.clock.area()),
             Kind::Tooltip(tool) => bar.tool_area(*tool),
         };
         let (parent, scale) = (bar.layer.wl_surface().clone(), bar.scale);
@@ -219,6 +220,7 @@ impl Coral {
         let kind_is_tip = kind == Kind::Tooltip(Tool::Network);
         let kind_is_bluetooth = kind == Kind::Bluetooth;
         let kind_is_notes = kind == Kind::Notifications;
+        let kind_is_calendar = kind == Kind::Calendar;
         let open = OpenPopup {
             mixer,
             surface,
@@ -246,6 +248,9 @@ impl Coral {
         if kind_is_notes {
             self.read_notes(qh);
         }
+        if kind_is_calendar {
+            self.watch_time(qh);
+        }
         if kind_is_tip {
             self.watch_traffic(qh);
         }
@@ -264,6 +269,10 @@ impl Coral {
         }
         if open.kind == Kind::Notifications {
             self.rewind_notes();
+            self.leave_keys(qh);
+        }
+        if open.kind == Kind::Calendar {
+            self.stop_calendar();
             self.leave_keys(qh);
         }
         if let Some(index) = self.bar_index(&open.parent) {
@@ -388,6 +397,7 @@ impl Coral {
             self.captures.clear();
             self.list_networks(false);
             self.list_bluetooth(false);
+            self.stop_calendar();
         }
         if self
             .closing_popup

@@ -69,6 +69,9 @@ impl Keyboard {
             .find_map(|props| match props.keysym() {
                 syms::Escape => Some(Key::Close),
                 syms::Tab | syms::Down => Some(Key::Next),
+                syms::Page_Up => Some(Key::PageUp),
+                syms::Page_Down => Some(Key::PageDown),
+                syms::Home => Some(Key::Home),
                 syms::Left => Some(Key::Left),
                 syms::Right => Some(Key::Right),
                 syms::Menu => Some(Key::Menu),

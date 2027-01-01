@@ -278,6 +278,13 @@ impl Coral {
                 }
                 return;
             }
+            let calendar = self.popup.as_ref().is_some_and(|p| {
+                p.kind == Kind::Calendar && p.surface.wl_surface() == &event.surface
+            });
+            if calendar {
+                self.scroll_calendar(qh, notches);
+                return;
+            }
             let networks = self.popup.as_ref().is_some_and(|p| {
                 p.kind == Kind::Network && p.surface.wl_surface() == &event.surface
             });
@@ -394,6 +401,8 @@ impl Coral {
             }
             (Action::DismissNote(id), _) => self.dismiss_note(qh, id),
             (Action::ClearNotes, _) => self.clear_notes(qh),
+            (Action::ThisMonth, _) => self.show_this_month(qh),
+            (Action::StepMonth(months), _) => self.step_month(qh, months),
             (Action::ToggleWifi, _) => self.toggle_wifi(),
             (Action::ToggleBluetooth, _) => self.toggle_bluetooth(),
             (Action::PairDevice(path), _) => self.pair_device(path),
@@ -535,6 +544,7 @@ impl Coral {
             Kind::Network => bar.tool_at(x, y) == Some(Tool::Network),
             Kind::Bluetooth => bar.tool_at(x, y) == Some(Tool::Bluetooth),
             Kind::Notifications => bar.tool_at(x, y) == Some(Tool::Notifications),
+            Kind::Calendar => bar.clock.area().contains(x, y),
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
             Kind::Menu(_) | Kind::Tooltip(_) => false,
         });
@@ -561,6 +571,7 @@ impl Coral {
                 bar.taskbar.grab(x, y);
                 bar.taskbar.handle(Input::Press);
                 bar.launcher.handle(Input::Press);
+                bar.clock.handle(Input::Press);
                 if let Some(network) = &mut bar.network {
                     network.handle(Input::Press);
                 }
@@ -589,6 +600,7 @@ impl Coral {
         let bar = &mut self.bars[index];
         let tasks = bar.taskbar.handle(input);
         let launcher = bar.launcher.handle(input);
+        let clock = bar.clock.handle(input);
         let network = bar.network.as_mut().map(|n| n.handle(input));
         let network = network.unwrap_or_default();
         let bluetooth = bar.bluetooth.as_mut().map(|b| b.handle(input));
@@ -672,11 +684,23 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Notifications, Some(serial));
             }
         }
+        if clock.clicked {
+            if self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.kind == Kind::Calendar)
+            {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Calendar, Some(serial));
+            }
+        }
         if minimize.clicked {
             self.windows.minimize_all();
         }
         if tasks.redraw
             || launcher.redraw
+            || clock.redraw
             || network.redraw
             || bluetooth.redraw
             || volume.redraw
@@ -724,6 +748,7 @@ impl Coral {
                 self.scroll_for_key(qh, key);
                 self.scroll_devices_for_key(qh, key);
                 self.scroll_notes_for_key(qh, key);
+                self.scroll_calendar_for_key(qh, key);
                 let Some(open) = &mut self.popup else {
                     return;
                 };
@@ -777,17 +802,14 @@ impl Coral {
         }
     }
 
-    fn toggle_notes(&mut self, qh: &QueueHandle<Self>, index: usize) {
-        let shown = self
-            .popup
-            .as_ref()
-            .is_some_and(|p| p.kind == Kind::Notifications);
+    fn toggle_panel(&mut self, qh: &QueueHandle<Self>, index: usize, kind: Kind) {
+        let shown = self.popup.as_ref().is_some_and(|p| p.kind == kind);
         self.close_popup(qh);
         self.leave_keys(qh);
-        if shown || self.notifications.is_none() {
+        if shown {
             return;
         }
-        self.open_popup(qh, index, Kind::Notifications, None);
+        self.open_popup(qh, index, kind, None);
         let Some(open) = &mut self.popup else {
             return;
         };
@@ -808,7 +830,8 @@ impl Coral {
         };
         match command {
             Command::Launcher => self.toggle_launcher(&qh, index),
-            Command::Notifications => self.toggle_notes(&qh, index),
+            Command::Notifications => self.toggle_panel(&qh, index, Kind::Notifications),
+            Command::Calendar => self.toggle_panel(&qh, index, Kind::Calendar),
             Command::Focus => {
                 if self.control.keys.is_some() {
                     self.close_popup(&qh);

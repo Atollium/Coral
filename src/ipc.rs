@@ -18,6 +18,7 @@ pub enum Command {
     Activate(usize),
     Launcher,
     Notifications,
+    Calendar,
 }
 
 pub fn parse(line: &str) -> Option<Command> {
@@ -25,6 +26,7 @@ pub fn parse(line: &str) -> Option<Command> {
     match words[..] {
         ["launcher"] => Some(Command::Launcher),
         ["notifications"] => Some(Command::Notifications),
+        ["calendar"] => Some(Command::Calendar),
         ["taskbar", "focus"] => Some(Command::Focus),
         ["taskbar", "activate", number] => number
             .parse()
@@ -79,6 +81,7 @@ mod tests {
     #[test]
     fn parses_commands() {
         assert_eq!(parse("launcher"), Some(Command::Launcher));
+        assert_eq!(parse("calendar"), Some(Command::Calendar));
         assert_eq!(parse("taskbar focus"), Some(Command::Focus));
         assert_eq!(parse("taskbar activate 3"), Some(Command::Activate(3)));
         assert_eq!(parse("taskbar activate 0"), None);

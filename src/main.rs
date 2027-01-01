@@ -40,12 +40,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args
         .first()
-        .is_some_and(|a| a == "taskbar" || a == "launcher" || a == "notifications")
+        .is_some_and(|a| ["taskbar", "launcher", "notifications", "calendar"].contains(&a.as_str()))
     {
         let line = args.join(" ");
         if ipc::parse(&line).is_none() {
             return Err(
-                "usage: coral launcher | coral notifications | coral taskbar focus | coral taskbar activate <number>"
+                "usage: coral launcher | coral notifications | coral calendar | coral taskbar focus | coral taskbar activate <number>"
                     .into(),
             );
         }
@@ -94,6 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         seat: None,
         keyboard_device: None,
         clipboard: services::clipboard::Clipboard::bind(&globals, &qh),
+        calendar: widgets::clock::calendar::Calendar::default(),
         keyboard: keyboard::Keyboard::default(),
         control: control::Control::default(),
         order: services::order::Order::load(),

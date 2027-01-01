@@ -16,6 +16,7 @@ pub enum Element {
     Badge(Icon),
     Label(String),
     Caption(String),
+    Muted(String),
     Stack(Vec<Element>),
     Image(Option<PathBuf>, u32),
     Thumbnail(Option<Rc<Pixmap>>),
@@ -95,6 +96,7 @@ impl Element {
             Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
             Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
+            Element::Muted(muted) => text.measure(muted, theme::BODY_MUTED),
             Element::Stack(children) => {
                 children
                     .iter()
@@ -287,6 +289,18 @@ impl Element {
                     canvas,
                     text,
                     theme::CAPTION_MUTED,
+                    scale,
+                    super::faded(style.muted, style.opacity),
+                    x * scale,
+                    y * scale,
+                );
+            }
+            Element::Muted(text) => {
+                let scale = style.scale;
+                assets.text.draw(
+                    canvas,
+                    text,
+                    theme::BODY_MUTED,
                     scale,
                     super::faded(style.muted, style.opacity),
                     x * scale,

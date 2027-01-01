@@ -85,6 +85,12 @@ one to open it, or use its buttons. Right-click the bell, or use the switch in
 the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
 show them while another notification server is running.
 
+## Calendar
+
+Click the clock for the time, the date and a month that starts on Monday. The
+arrows and the wheel change the month, and its name returns to today. Page Up,
+Page Down and Home do the same from the keyboard, and Escape closes.
+
 ## Launcher
 
 Click the launcher button and type to search all apps. Tabs at the side list
@@ -116,6 +122,7 @@ Bind these to keys in your compositor:
 
 - `coral launcher`: opens or closes the launcher.
 - `coral notifications`: opens or closes the notification history.
+- `coral calendar`: opens or closes the calendar.
 - `coral taskbar focus`: arrows move, Enter activates, Menu or Shift+F10 opens
   the menu, Escape leaves. Run it again to leave.
 - `coral taskbar activate 3`: acts as a click on the third app.
@@ -163,7 +170,7 @@ Taskbar ([what finished means](SPEC.md#taskbar)):
 
 Widgets:
 
-- [x] Clock and minimize all
+- [x] Clock, calendar and minimize all
 - [x] Launcher, with category tabs and power options
 - [x] Volume: output, input, devices and apps
 - [x] Internet: Wi-Fi and wired

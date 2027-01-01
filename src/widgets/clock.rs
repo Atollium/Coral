@@ -1,3 +1,5 @@
+pub mod calendar;
+
 use std::time::Duration;
 
 use jiff::ZonedDateTime;

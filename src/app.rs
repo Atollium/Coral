@@ -56,6 +56,7 @@ pub struct Coral {
     pub keyboard_device: Option<wl_keyboard::WlKeyboard>,
     pub keyboard: Keyboard,
     pub clipboard: Clipboard,
+    pub calendar: crate::widgets::clock::calendar::Calendar,
     pub control: Control,
     pub order: Order,
     pub catalog: Catalog,

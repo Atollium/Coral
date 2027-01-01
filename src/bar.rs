@@ -19,7 +19,7 @@ use crate::{
         button,
         button::Button,
         icon::Icon,
-        layout::icon,
+        layout::{icon, Element},
         state::{Input, Rect},
         theme,
     },
@@ -27,7 +27,7 @@ use crate::{
 };
 
 const MARGIN: u32 = theme::SPACE_S;
-const CLOCK_GAP: u32 = theme::SPACE_S;
+const CLOCK_PADDING: u32 = theme::SPACE_S;
 const CLOCK_TEXT: theme::Type = theme::CAPTION;
 const DATE_TEXT: theme::Type = theme::CAPTION_MUTED;
 
@@ -43,6 +43,7 @@ pub struct Bar {
     pub bell: Option<Button>,
     pub volume: Option<Button>,
     pub minimize: Option<Button>,
+    pub clock: Button,
     pub pointer: Option<(f64, f64)>,
     pub frame_pending: bool,
 }
@@ -91,6 +92,8 @@ impl Coral {
         layer.commit();
         let button_y = (theme::BAR_HEIGHT - button::TILE) / 2;
         let launcher = Button::tile(MARGIN, button_y, icon(Icon::Launcher));
+        let mut clock = Button::sized(Rect::default(), Element::Row(Vec::new()));
+        clock.state.subtle = true;
         self.bars.push(Bar {
             output,
             layer,
@@ -100,6 +103,7 @@ impl Coral {
             taskbar: Taskbar::default(),
             pointer: None,
             launcher,
+            clock,
             network: None,
             bluetooth: None,
             bell: None,
@@ -115,7 +119,7 @@ impl Coral {
         self.update_taskbar(self.bars.len() - 1);
     }
 
-    fn clock_x(&mut self, index: usize) -> u32 {
+    fn place_clock(&mut self, index: usize) -> u32 {
         let (time, date) = self.time.split_once('\n').unwrap_or((&self.time, ""));
         let width = self
             .assets
@@ -128,27 +132,32 @@ impl Coral {
         if let Some(minimize) = &mut bar.minimize {
             right = right.saturating_sub(minimize.area().width);
             minimize.set_x(right);
-            right = right.saturating_sub(CLOCK_GAP);
+            right = right.saturating_sub(button::SPACING);
         }
-        right.saturating_sub(width)
+        let width = width + 2 * CLOCK_PADDING;
+        let left = right.saturating_sub(width);
+        bar.clock.place(Rect {
+            x: left,
+            y: (theme::BAR_HEIGHT - button::TILE) / 2,
+            width,
+            height: button::TILE,
+        });
+        left
     }
 
     fn widgets_x(&mut self, index: usize) -> u32 {
-        let mut left = self.clock_x(index);
-        let mut gap = CLOCK_GAP;
+        let mut left = self.place_clock(index);
         let bar = &mut self.bars[index];
         for button in [&mut bar.bluetooth, &mut bar.network].into_iter().flatten() {
-            left = left.saturating_sub(gap + button.area().width);
+            left = left.saturating_sub(button::SPACING + button.area().width);
             button.set_x(left);
-            gap = button::SPACING;
         }
         if let Some(volume) = &mut self.bars[index].volume {
-            left = left.saturating_sub(gap + volume.area().width);
+            left = left.saturating_sub(button::SPACING + volume.area().width);
             volume.set_x(left);
-            gap = button::SPACING;
         }
         if let Some(bell) = &mut self.bars[index].bell {
-            left = left.saturating_sub(gap + bell.area().width);
+            left = left.saturating_sub(button::SPACING + bell.area().width);
             bell.set_x(left);
         }
         left
@@ -198,7 +207,7 @@ impl Coral {
         }
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
-        let clock_x = self.clock_x(index);
+        self.place_clock(index);
         let top_edge = self.edge == Anchor::TOP;
         let mixing = self
             .popup
@@ -213,7 +222,11 @@ impl Coral {
         let reading = self.popup.as_ref().is_some_and(|p| {
             p.kind == Kind::Notifications && &p.parent == self.bars[index].layer.wl_surface()
         });
+        let dating = self.popup.as_ref().is_some_and(|p| {
+            p.kind == Kind::Calendar && &p.parent == self.bars[index].layer.wl_surface()
+        });
         let bar = &mut self.bars[index];
+        bar.clock.state.set_active(dating);
         if let Some(bell) = &mut bar.bell {
             bell.state.set_active(reading);
         }
@@ -264,11 +277,13 @@ impl Coral {
             if let Some(minimize) = &bar.minimize {
                 minimize.paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             }
+            bar.clock
+                .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
             let (time, date) = self.time.split_once('\n').unwrap_or((&self.time, ""));
             let text = &mut self.assets.text;
             let (time_width, time_height) = text.measure(time, CLOCK_TEXT);
             let (date_width, date_height) = text.measure(date, DATE_TEXT);
-            let right = clock_x + time_width.max(date_width);
+            let right = bar.clock.area().x + bar.clock.area().width - CLOCK_PADDING;
             let top = theme::BAR_HEIGHT.saturating_sub(time_height + date_height) / 2;
             for (line, size, color, width, y) in [
                 (
@@ -295,6 +310,7 @@ impl Coral {
         if !bar.frame_pending
             && (bar.launcher.animating(now)
                 || bar.taskbar.animating(now)
+                || bar.clock.animating(now)
                 || bar.network.as_ref().is_some_and(|n| n.animating(now))
                 || bar.bluetooth.as_ref().is_some_and(|b| b.animating(now))
                 || bar.volume.as_ref().is_some_and(|v| v.animating(now))

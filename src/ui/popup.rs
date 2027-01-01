@@ -30,6 +30,9 @@ pub enum Key {
     Activate,
     Menu,
     Close,
+    PageUp,
+    PageDown,
+    Home,
 }
 
 #[derive(Default)]
@@ -65,6 +68,7 @@ pub struct Popup {
     pub list: Option<Listing>,
     pub scrollbar: Scrollbar,
     pub leaving: Vec<Button>,
+    pub fixed: Vec<Button>,
     pub pointer: Option<(f64, f64)>,
     turn: Option<Turn>,
 }
@@ -101,6 +105,7 @@ impl Popup {
             list: None,
             scrollbar: Scrollbar::default(),
             leaving: Vec::new(),
+            fixed: Vec::new(),
             pointer: None,
             turn: None,
         }
@@ -153,6 +158,7 @@ impl Popup {
         match key {
             Key::Close => response.close = true,
             Key::Activate | Key::Menu => response.chosen = self.focus,
+            Key::PageUp | Key::PageDown | Key::Home => {}
             _ if count > 0 => {
                 let back = matches!(key, Key::Previous | Key::Left);
                 let from = self.focus.unwrap_or(if back { 0 } else { count - 1 });
@@ -330,6 +336,9 @@ impl Popup {
             let width = panel.width - 2 * inset;
             let y = y.saturating_add_signed(lift);
             divider(canvas, inset, y, width, false, theme.divider, scale);
+        }
+        for item in &self.fixed {
+            item.paint(canvas, theme, assets, scale, now);
         }
         if let Some(field) = &self.field {
             field.paint(canvas, theme, assets, scale, now);

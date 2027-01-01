@@ -141,6 +141,10 @@ impl State {
         (self.hovered.level(now), self.pressed.level(now))
     }
 
+    pub fn show_active(&mut self) {
+        self.active = Fade::at(true);
+    }
+
     pub fn set_active(&mut self, active: bool) {
         self.active.set(active, Instant::now());
     }

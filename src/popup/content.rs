@@ -34,6 +34,7 @@ pub enum Kind {
     Network,
     Bluetooth,
     Notifications,
+    Calendar,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -71,6 +72,8 @@ pub enum Action {
     InvokeNote(u32, String),
     DismissNote(u32),
     ClearNotes,
+    ThisMonth,
+    StepMonth(i32),
     PairDevice(String),
     ConnectDevice(String),
     DisconnectDevice(String),
@@ -284,6 +287,15 @@ impl Coral {
             }
             Kind::Notifications => {
                 let (content, actions) = self.notification_panel()?;
+                Some(Built {
+                    content,
+                    actions,
+                    windows: Vec::new(),
+                    passive: false,
+                })
+            }
+            Kind::Calendar => {
+                let (content, actions) = self.calendar_panel();
                 Some(Built {
                     content,
                     actions,

@@ -137,6 +137,14 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Keyboard:** `coral notifications` opens or closes the history. Arrows move, Enter chooses, Escape closes.
 - **Do Not Disturb:** a switch in the history and a right-click on the bell. Only critical pop-ups show; everything is still recorded.
 
+## Calendar
+
+- **Click the clock:** a popup with the time including seconds, the full date and one month.
+- **Month:** starts on Monday, always six weeks. Today is filled with the accent and days of other months are muted. Days are display only.
+- **Moving:** the arrows or scrolling change the month, and the month name returns to today.
+- **Keyboard:** `coral calendar` opens or closes it. Page Up and Page Down change the month, Home returns to today, Escape closes.
+- **Idle:** it updates once a second only while open.
+
 ## Interactions
 
 - **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 80 ms.
