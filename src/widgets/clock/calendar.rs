@@ -16,7 +16,7 @@ use crate::{
         button::Button,
         icon::Icon,
         layout::{icon, label, Element},
-        popup::{Key, Popup, PADDING},
+        popup::{Key, Popup},
         state::Rect,
         theme,
     },
@@ -24,15 +24,24 @@ use crate::{
 
 const COLUMNS: u32 = 7;
 const WEEKS: u32 = 6;
-const CELL: u32 = theme::CONTROL;
+const CELL: u32 = theme::CONTROL_L;
+const DAY: u32 = theme::CONTROL_S;
+const DAY_MARGIN: u32 = (CELL - DAY) / 2;
+const INSET: u32 = theme::SPACE_S;
+const TEXT_INSET: u32 = theme::SPACE_S + theme::SPACE_XS;
 const GRID_WIDTH: u32 = COLUMNS * CELL;
-const HEADER_HEIGHT: u32 = theme::CONTROL_L;
+const TIME_HEIGHT: u32 = theme::CONTROL;
+const DATE_HEIGHT: u32 = theme::CONTROL_S;
+const DATE_Y: u32 = INSET + TIME_HEIGHT;
+const MONTH_HEIGHT: u32 = theme::CONTROL;
+const ARROW: u32 = MONTH_HEIGHT;
+const ARROW_MARGIN: u32 = (CELL - ARROW) / 2;
 const WEEKDAY_HEIGHT: u32 = theme::CONTROL_S;
-const DIVIDER_Y: u32 = PADDING + HEADER_HEIGHT + theme::SPACE_XS;
-const MONTH_Y: u32 = DIVIDER_Y + theme::DIVIDER + theme::SPACE_XS;
-const WEEKDAY_Y: u32 = MONTH_Y + CELL;
+const DIVIDER_Y: u32 = DATE_Y + DATE_HEIGHT + theme::SPACE_S;
+const MONTH_Y: u32 = DIVIDER_Y + theme::DIVIDER + theme::SPACE_S;
+const WEEKDAY_Y: u32 = MONTH_Y + MONTH_HEIGHT;
 const DAYS_Y: u32 = WEEKDAY_Y + WEEKDAY_HEIGHT;
-const SIZE: (u32, u32) = (GRID_WIDTH + 2 * PADDING, DAYS_Y + WEEKS * CELL + PADDING);
+const SIZE: (u32, u32) = (GRID_WIDTH + 2 * INSET, DAYS_Y + WEEKS * CELL + INSET);
 const WEEKDAYS: [&str; COLUMNS as usize] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
 #[derive(Default)]
@@ -56,7 +65,7 @@ fn grid_days(month: Date) -> impl Iterator<Item = Date> {
 
 fn cell(column: u32, y: u32, height: u32, content: Element) -> Button {
     let area = Rect {
-        x: PADDING + column * CELL,
+        x: INSET + column * CELL,
         y,
         width: CELL,
         height,
@@ -64,19 +73,26 @@ fn cell(column: u32, y: u32, height: u32, content: Element) -> Button {
     Button::sized(area, content)
 }
 
-fn header(now: &ZonedDateTime) -> Button {
+fn header_line(y: u32, height: u32, content: Element) -> Button {
     let area = Rect {
-        x: PADDING,
-        y: PADDING,
+        x: INSET,
+        y,
         width: GRID_WIDTH,
-        height: HEADER_HEIGHT,
+        height,
     };
+    let mut line = Button::sized(area, content);
+    line.left = true;
+    line.inset = TEXT_INSET;
+    line
+}
+
+fn header(now: &ZonedDateTime) -> [Button; 2] {
     let time = now.strftime("%H:%M:%S").to_string();
     let date = now.strftime("%A, %-d %B %Y").to_string();
-    let content = Element::Stack(vec![label(&time), Element::Muted(date)]);
-    let mut header = Button::sized(area, content);
-    header.left = true;
-    header
+    [
+        header_line(INSET, TIME_HEIGHT, Element::Display(time)),
+        header_line(DATE_Y, DATE_HEIGHT, Element::Muted(date)),
+    ]
 }
 
 fn day_cell(position: u32, day: Date, month: Date, today: Date) -> Button {
@@ -87,32 +103,48 @@ fn day_cell(position: u32, day: Date, month: Date, today: Date) -> Button {
     } else {
         Element::Muted(number)
     };
-    let y = DAYS_Y + position / COLUMNS * CELL;
-    let mut button = cell(position % COLUMNS, y, CELL, content);
+    let area = Rect {
+        x: INSET + position % COLUMNS * CELL + DAY_MARGIN,
+        y: DAYS_Y + position / COLUMNS * CELL + DAY_MARGIN,
+        width: DAY,
+        height: DAY,
+    };
+    let mut button = Button::sized(area, content);
     if within && day == today {
         button.state.show_active();
     }
     button
 }
 
-fn month_controls(month: Date) -> (Vec<Button>, Vec<Action>) {
+fn month_title(month: Date) -> Button {
     let area = Rect {
-        x: PADDING,
+        x: INSET,
         y: MONTH_Y,
         width: GRID_WIDTH - 2 * CELL,
-        height: CELL,
+        height: MONTH_HEIGHT,
     };
     let mut title = Button::sized(area, label(&month.strftime("%B %Y").to_string()));
     title.left = true;
-    let previous = cell(COLUMNS - 2, MONTH_Y, CELL, icon(Icon::Back));
-    let next = cell(COLUMNS - 1, MONTH_Y, CELL, icon(Icon::Next));
+    title.inset = TEXT_INSET;
+    title
+}
+
+fn arrow(column: u32, symbol: Icon) -> Button {
+    let area = Rect {
+        x: INSET + column * CELL + ARROW_MARGIN,
+        y: MONTH_Y,
+        width: ARROW,
+        height: ARROW,
+    };
+    Button::sized(area, icon(symbol))
+}
+
+fn month_arrows() -> (Vec<Button>, Vec<Action>) {
+    let previous = arrow(COLUMNS - 2, Icon::Back);
+    let next = arrow(COLUMNS - 1, Icon::Next);
     (
-        vec![title, previous, next],
-        vec![
-            Action::ThisMonth,
-            Action::StepMonth(-1),
-            Action::StepMonth(1),
-        ],
+        vec![previous, next],
+        vec![Action::StepMonth(-1), Action::StepMonth(1)],
     )
 }
 
@@ -125,10 +157,16 @@ impl Coral {
     pub fn calendar_panel(&self) -> (Popup, Vec<Action>) {
         let now = ZonedDateTime::now();
         let month = self.shown_month();
-        let (items, actions) = month_controls(month);
+        let (mut items, mut actions) = month_arrows();
+        let mut title = Some(month_title(month));
+        if month != now.date().first_of_month() {
+            items.extend(title.take());
+            actions.push(Action::ThisMonth);
+        }
         let mut content = Popup::placed(items, SIZE);
+        content.fixed.extend(title);
         content.dividers.push(DIVIDER_Y);
-        content.fixed.push(header(&now));
+        content.fixed.extend(header(&now));
         let weekdays = (0..).zip(WEEKDAYS).map(|(column, name)| {
             let name = Element::Caption(name.into());
             cell(column, WEEKDAY_Y, WEEKDAY_HEIGHT, name)

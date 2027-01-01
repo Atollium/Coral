@@ -139,9 +139,9 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 ## Calendar
 
-- **Click the clock:** a popup with the time including seconds, the full date and one month.
+- **Click the clock:** a popup with the time including seconds in large text, the full date under it and one month.
 - **Month:** starts on Monday, always six weeks. Today is filled with the accent and days of other months are muted. Days are display only.
-- **Moving:** the arrows or scrolling change the month, and the month name returns to today.
+- **Moving:** the arrows or scrolling change the month, and the month name, clickable only while another month is shown, returns to today.
 - **Keyboard:** `coral calendar` opens or closes it. Page Up and Page Down change the month, Home returns to today, Escape closes.
 - **Idle:** it updates once a second only while open.
 
@@ -167,11 +167,11 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Spacing | 2, 4, 8 |
 | Radius | 4 controls, 8 panels |
 | Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 40, 4 apart |
-| Panel padding | 4 on every side |
+| Panel padding | 4 on every side; 8 in the calendar |
 | Stroke | 1 lines, 2 focus, 3 marks |
 | Shadows | none |
 | Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
-| Text styles | 13 and 12, each as `text` or `muted`, one weight |
+| Text styles | 13 and 12, each as `text` or `muted`, one weight; 20 for the calendar's time |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `accent_text`, `danger` |
 | Motion | 80 ms hover, 120 ms popups |
 

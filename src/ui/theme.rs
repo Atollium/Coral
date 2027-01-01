@@ -33,6 +33,10 @@ pub struct Type {
     muted: bool,
 }
 
+pub const DISPLAY: Type = Type {
+    size: 20,
+    muted: false,
+};
 pub const BODY: Type = Type {
     size: 13,
     muted: false,
