@@ -3,17 +3,19 @@ use std::time::Instant;
 use resvg::tiny_skia::{FillRule, PixmapMut, Transform};
 
 use super::{
+    glow,
     motion::{self, Tween},
     outline, paint, ring,
     state::{mix, Input, Rect, State},
     theme::{self, Theme},
-    Assets,
+    Assets, Glow,
 };
 
+const GLOW_STRENGTH: f32 = 0.32;
 const TRACK: f32 = 6.0;
 const HANDLE: f32 = 12.0;
 const HEIGHT: f32 = 16.0;
-const STRETCH: f32 = 4.0;
+const STRETCH: f32 = 10.0;
 const SQUASH: f32 = 2.0;
 const READOUT: u32 = 36;
 const BEFORE_READOUT: u32 = theme::SPACE_S;
@@ -125,6 +127,34 @@ impl Slider {
         let start = (track.x + EDGE) as f32;
         let end = start + track.width.saturating_sub(2 * EDGE) as f32;
         let at = start + (end - start) * self.shown.value(now);
+        let filled = Rect {
+            x: start.round() as u32,
+            y: (middle - TRACK / 2.0).round() as u32,
+            width: (at - start).max(0.0).round() as u32,
+            height: TRACK as u32,
+        };
+        if filled.width > 0 {
+            let shadow = Glow {
+                offset: 3.0,
+                blur: 12.0,
+                spread: 0.0,
+                strength: GLOW_STRENGTH * self.state.active_level(now),
+            };
+            glow(canvas, filled, theme.glow, shadow, scale);
+        }
+        let nub = Rect {
+            x: (at - HANDLE / 2.0).max(0.0).round() as u32,
+            y: (middle - HEIGHT / 2.0).round() as u32,
+            width: HANDLE as u32,
+            height: HEIGHT as u32,
+        };
+        let nub_shadow = Glow {
+            offset: 3.0,
+            blur: 12.0,
+            spread: 0.0,
+            strength: GLOW_STRENGTH * self.state.active_level(now),
+        };
+        glow(canvas, nub, theme.glow, nub_shadow, scale);
         let mut pill = |from: f32, to: f32, height: f32, color: u32| {
             let pixel = scale as f32;
             let (width, height) = ((to - from) * pixel, height * pixel);
@@ -143,16 +173,16 @@ impl Slider {
         let half = (HANDLE + STRETCH * pressed) / 2.0;
         pill(at - half, at + half, HEIGHT - SQUASH * pressed, color);
 
-        let (width, height) = assets.text.measure(&self.readout, theme::BODY);
+        let (width, height) = assets.text.measure(&self.readout, theme::CAPTION);
         let x = (self.area.x + self.area.width).saturating_sub(width) * scale;
         let y = (self.area.y + self.area.height.saturating_sub(height) / 2) * scale;
         let text = &mut assets.text;
         text.draw(
             canvas,
             &self.readout,
-            theme::BODY,
+            theme::CAPTION,
             scale,
-            theme::BODY.color(theme),
+            theme.accent_text,
             x,
             y,
         );

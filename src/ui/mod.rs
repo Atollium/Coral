@@ -101,6 +101,58 @@ pub fn fill_rounded(canvas: &mut PixmapMut, area: Rect, radius: u32, color: u32,
     }
 }
 
+const SHADOW_REACH: f32 = 2.0;
+
+pub struct Glow {
+    pub offset: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub strength: f32,
+}
+
+fn error_function(value: f32) -> f32 {
+    let magnitude = value.abs();
+    let base =
+        1.0 + magnitude * (0.278393 + magnitude * (0.230389 + magnitude * magnitude * 0.078108));
+    (1.0 - base.powi(-4)).copysign(value)
+}
+
+fn coverage(at: f32, start: f32, end: f32, deviation: f32) -> f32 {
+    let scaled = |edge: f32| (at - edge) / (deviation * std::f32::consts::SQRT_2);
+    (error_function(scaled(start)) - error_function(scaled(end))) / 2.0
+}
+
+pub fn glow(canvas: &mut PixmapMut, area: Rect, color: u32, shadow: Glow, scale: u32) {
+    let factor = scale as f32;
+    let deviation = shadow.blur * factor / 2.0;
+    let left = (area.x as f32 - shadow.spread) * factor;
+    let right = ((area.x + area.width) as f32 + shadow.spread) * factor;
+    let top = (area.y as f32 + shadow.offset - shadow.spread) * factor;
+    let bottom = ((area.y + area.height) as f32 + shadow.offset + shadow.spread) * factor;
+    let reach = deviation * SHADOW_REACH;
+    let (width, height) = (canvas.width(), canvas.height());
+    let columns = (left - reach).max(0.0) as u32..((right + reach).max(0.0) as u32).min(width);
+    let rows = (top - reach).max(0.0) as u32..((bottom + reach).max(0.0) as u32).min(height);
+    let channels = color.to_le_bytes();
+    let data = canvas.data_mut();
+    for row in rows {
+        let vertical = coverage(row as f32 + 0.5, top, bottom, deviation);
+        for column in columns.clone() {
+            let horizontal = coverage(column as f32 + 0.5, left, right, deviation);
+            let alpha = shadow.strength * horizontal * vertical;
+            let start = (row * width + column) as usize * 4;
+            for (index, under) in data[start..start + 4].iter_mut().enumerate() {
+                let over = if index == 3 {
+                    255.0
+                } else {
+                    channels[index] as f32
+                };
+                *under = (over * alpha + *under as f32 * (1.0 - alpha)).round() as u8;
+            }
+        }
+    }
+}
+
 pub fn divider(
     canvas: &mut PixmapMut,
     x: u32,

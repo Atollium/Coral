@@ -7,15 +7,21 @@ use std::{
 use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
 
 use super::{
-    fill_rounded,
+    border, fill_rounded, glow,
     icon::Icon,
     state::{Input, Rect, State},
     text::Text,
     theme::{self, Theme},
-    Assets,
+    Assets, Glow,
 };
 
 const RADIUS: u32 = theme::RADIUS;
+const FOCUS_GLOW: Glow = Glow {
+    offset: 0.0,
+    blur: 4.0,
+    spread: 4.0,
+    strength: 0.06,
+};
 const PADDING: u32 = theme::SPACE_S;
 const ICON: u32 = theme::ICON_S;
 const GAP: u32 = theme::SPACE_S;
@@ -283,7 +289,9 @@ impl TextInput {
     ) {
         let area = self.area;
         if !self.bare {
-            fill_rounded(canvas, area, RADIUS, theme.hover, scale);
+            glow(canvas, area, theme.focus_glow, FOCUS_GLOW, scale);
+            fill_rounded(canvas, area, RADIUS, theme.field, scale);
+            border(canvas, area, RADIUS, theme.field_focus, scale);
         }
         let color = theme::BODY.color(theme);
         if let Some(name) = self.icon {

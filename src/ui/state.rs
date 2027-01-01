@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use super::{motion, theme::Theme};
 
 const FADE: Duration = motion::QUICK;
+const BRISK_FADE: Duration = Duration::from_millis(80);
 
 #[derive(Clone, Copy, Default)]
 pub struct Rect {
@@ -37,11 +38,16 @@ pub struct Response {
 pub struct Fade {
     on: bool,
     since: Option<(f32, Instant)>,
+    brisk: bool,
 }
 
 impl Fade {
     pub fn at(on: bool) -> Self {
-        Self { on, since: None }
+        Self {
+            on,
+            since: None,
+            brisk: false,
+        }
     }
 
     pub fn set(&mut self, on: bool, now: Instant) {
@@ -56,7 +62,8 @@ impl Fade {
         let Some((from, since)) = self.since.filter(|_| !motion::reduced()) else {
             return target;
         };
-        let step = now.saturating_duration_since(since).as_secs_f32() / FADE.as_secs_f32();
+        let length = if self.brisk { BRISK_FADE } else { FADE };
+        let step = now.saturating_duration_since(since).as_secs_f32() / length.as_secs_f32();
         if self.on {
             (from + step).min(target)
         } else {
@@ -84,6 +91,7 @@ pub struct State {
     pub nested: bool,
     pub tinted: bool,
     pub carded: bool,
+    pub menu: bool,
 }
 
 pub fn mix(from: u32, to: u32, t: f32) -> u32 {
@@ -108,6 +116,8 @@ impl State {
                 self.held = false;
             }
         }
+        self.hovered.brisk = true;
+        self.pressed.brisk = true;
         self.hovered.set(hovered, now);
         self.pressed.set(self.held && hovered, now);
         Response {
@@ -127,10 +137,6 @@ impl State {
 
     pub fn hovered(&self) -> bool {
         self.hovered.on
-    }
-
-    pub fn pressed(&self) -> bool {
-        self.pressed.on
     }
 
     pub fn active(&self) -> bool {
@@ -195,14 +201,18 @@ impl State {
         }
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);
-        let base = if self.carded {
+        let base = if self.menu {
+            theme.menu
+        } else if self.carded {
             theme.group
         } else if self.on_surface {
             theme.surface
         } else {
             theme.bg
         };
-        let highlight = if self.nested {
+        let highlight = if self.menu {
+            theme.menu_hover
+        } else if self.nested {
             theme.divider
         } else {
             theme.hover
@@ -264,7 +274,7 @@ mod tests {
             let mut seen = Vec::new();
             for active in [false, true] {
                 for (hovered, pressed) in [(false, false), (true, false), (true, true)] {
-                    let at = |on| Fade { on, since: None };
+                    let at = |on| Fade::at(on);
                     let state = State {
                         active: at(active),
                         hovered: at(hovered),
@@ -303,15 +313,21 @@ mod tests {
         let mut state = State::default();
         state.handle(AREA, Input::At(5.0, 5.0));
         let (_, start) = state.hovered.since.unwrap();
-        assert!(state.animating(start + FADE / 2));
-        assert!(!state.animating(start + FADE));
-        assert_eq!(state.colors(&theme, start + FADE).0, Some(theme.hover));
+        assert!(state.animating(start + BRISK_FADE / 2));
+        assert!(!state.animating(start + BRISK_FADE));
+        assert_eq!(
+            state.colors(&theme, start + BRISK_FADE).0,
+            Some(theme.hover)
+        );
 
         state.handle(AREA, Input::Press);
         let (_, start) = state.pressed.since.unwrap();
-        let half = state.colors(&theme, start + FADE / 2).0;
+        let half = state.colors(&theme, start + BRISK_FADE / 2).0;
         assert_ne!(half, Some(theme.pressed));
-        assert_eq!(state.colors(&theme, start + FADE).0, Some(theme.pressed));
+        assert_eq!(
+            state.colors(&theme, start + BRISK_FADE).0,
+            Some(theme.pressed)
+        );
     }
 
     #[test]

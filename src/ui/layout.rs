@@ -5,6 +5,7 @@ use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef,
 use super::{button, icon::Icon, state::Rect, text::Text, theme, Assets};
 
 const GAP: u32 = theme::SPACE_XS;
+const ICON_GAP: u32 = 6;
 const LINE_GAP: u32 = 0;
 pub const THUMBNAIL: (u32, u32) = (200, 120);
 
@@ -174,7 +175,7 @@ impl Element {
                     .enumerate()
                     .fold((0, 0), |(width, height), (i, child)| {
                         let (w, h) = child.size(text);
-                        let gap = if i == 0 { 0 } else { 2 * GAP };
+                        let gap = if i == 0 { 0 } else { ICON_GAP };
                         (width + gap + w, height.max(h))
                     })
             }
@@ -200,7 +201,7 @@ impl Element {
                 .map(|child| {
                     let (w, h) = child.size(text);
                     let at = (left, y + (height - h) / 2);
-                    left += w + 2 * GAP;
+                    left += w + ICON_GAP;
                     at
                 })
                 .collect(),
@@ -422,7 +423,7 @@ impl Element {
                 for child in children {
                     let (w, h) = child.size(&mut assets.text);
                     child.paint(canvas, assets, style, left, y + (height - h) / 2);
-                    left += w + 2 * GAP;
+                    left += w + ICON_GAP;
                 }
             }
             Element::Column(children) => {
@@ -445,7 +446,7 @@ mod tests {
     fn rows_and_columns_add_their_gaps() {
         let text = &mut Text::default();
         let two = || vec![icon(Icon::Launcher), icon(Icon::Launcher)];
-        assert_eq!(Element::Row(two()).size(text), (44, 18));
+        assert_eq!(Element::Row(two()).size(text), (42, 18));
         assert_eq!(Element::Column(two()).size(text), (18, 40));
         assert_eq!(Element::Row(Vec::new()).size(text), (0, 0));
     }

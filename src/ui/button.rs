@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    faded, fill_rounded,
+    border, faded, fill_rounded, glow,
     icon::Icon,
     layout::{Element, Style},
     motion::{self, Tween},
@@ -11,7 +11,7 @@ use super::{
     state::{mix, Fade, Input, Rect, Response, State},
     text::Text,
     theme::{self, Theme},
-    toggle, Assets,
+    toggle, Assets, Glow,
 };
 
 pub const HEIGHT: u32 = theme::CONTROL;
@@ -24,6 +24,7 @@ const CURSOR_HEIGHT: u32 = 16;
 const RUNNING_LENGTH: f32 = theme::STROKE_MARK as f32;
 const FOCUSED_LENGTH: f32 = 16.0;
 const GHOST: f32 = 0.35;
+const GLOW_STRENGTH: f32 = 0.32;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mark {
@@ -41,6 +42,7 @@ pub struct Drain {
 
 pub struct Button {
     pub drain: Option<Drain>,
+    pub bare: bool,
     pub state: State,
     mark: Mark,
     line: Tween,
@@ -79,6 +81,7 @@ impl Button {
     pub fn sized(area: Rect, content: Element) -> Self {
         Self {
             drain: None,
+            bare: false,
             state: State::default(),
             mark: Mark::None,
             line: Tween::new(0.0),
@@ -231,15 +234,41 @@ impl Button {
         } else {
             color
         };
+        let (background, color, symbol) = if self.bare {
+            let quiet = mix(theme.muted, theme.text, self.state.active_level(now));
+            (None, quiet, quiet)
+        } else {
+            (background, color, symbol)
+        };
         let alarm = self.alarm(now);
         let color = mix(color, theme.danger, alarm);
         let symbol = mix(symbol, theme.danger, alarm);
         let mut area = self.area;
         let shift = self.shift.value(now).round() as i32;
         area.y = area.y.saturating_add_signed(shift);
+        let radius = if self.left {
+            theme::RADIUS_ITEM
+        } else {
+            RADIUS
+        };
+        let primary = !(self.state.row || self.state.subtle || self.state.tinted || self.bare);
+        let lit = self.state.active_level(now) * self.presence;
+        if primary && !self.state.disabled && lit > 0.0 {
+            let shadow = Glow {
+                offset: 3.0,
+                blur: 12.0,
+                spread: 0.0,
+                strength: GLOW_STRENGTH * lit,
+            };
+            glow(canvas, area, theme.glow, shadow, scale);
+        }
         if let Some(background) = background {
             let background = faded(background, self.presence);
-            fill_rounded(canvas, area, RADIUS, background, scale);
+            fill_rounded(canvas, area, radius, background, scale);
+            if primary && lit > 0.0 {
+                let shine = mix(background, theme.highlight, 0.12 * lit);
+                border(canvas, area, radius, shine, scale);
+            }
         }
         let (width, height) = self.content.size(&mut assets.text);
         let style = Style {
@@ -410,7 +439,7 @@ impl Button {
             } else {
                 theme.accent_text
             };
-            ring(canvas, area, RADIUS, color, scale);
+            ring(canvas, area, radius, color, scale);
         }
     }
 }

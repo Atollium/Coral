@@ -17,7 +17,9 @@ use super::{
 
 pub const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::PANEL_PADDING;
-pub const GAP: u32 = theme::MENU_GAP;
+pub const GAP: u32 = 1;
+const ITEM_HEIGHT: u32 = 26;
+const ITEM_INSET: u32 = 9;
 pub const SLIDE: f32 = 4.0;
 const SEPARATOR: u32 = 5;
 
@@ -68,6 +70,7 @@ pub struct Popup {
     pub dividers: Vec<u32>,
     pub cards: Vec<Rect>,
     pub radius: u32,
+    menu: bool,
     pub inset: u32,
     pub list: Option<Listing>,
     pub scrollbar: Scrollbar,
@@ -83,15 +86,26 @@ impl Popup {
             .into_iter()
             .enumerate()
             .map(|(i, content)| {
-                let y = PADDING + i as u32 * (button::HEIGHT + GAP);
+                let y = PADDING + i as u32 * (ITEM_HEIGHT + GAP);
                 let mut item = Button::new(PADDING, y, content, &mut assets.text);
-                item.set_width(WIDTH - 2 * PADDING);
+                item.place(Rect {
+                    x: PADDING,
+                    y,
+                    width: WIDTH - 2 * PADDING,
+                    height: ITEM_HEIGHT,
+                });
+                item.inset = ITEM_INSET;
                 item
             })
             .collect();
         let count = items.len() as u32;
-        let height = count * button::HEIGHT + count.saturating_sub(1) * GAP;
-        Self::placed(items, (WIDTH, height + 2 * PADDING))
+        let height = count * ITEM_HEIGHT + count.saturating_sub(1) * GAP;
+        let mut popup = Self::placed(items, (WIDTH, height + 2 * PADDING));
+        popup.menu = true;
+        for item in &mut popup.items {
+            item.state.menu = true;
+        }
+        popup
     }
 
     pub fn placed(mut items: Vec<Button>, size: (u32, u32)) -> Self {
@@ -108,6 +122,7 @@ impl Popup {
             dividers: Vec::new(),
             cards: Vec::new(),
             radius: theme::RADIUS_PANEL,
+            menu: false,
             inset: theme::DIVIDER_INSET,
             list: None,
             scrollbar: Scrollbar::default(),
@@ -278,6 +293,11 @@ impl Popup {
         appear: f32,
         toward: f32,
     ) {
+        let (back, edge) = if self.menu {
+            (theme.menu, theme.menu_border)
+        } else {
+            (theme.surface, theme.border)
+        };
         let (width, height) = self.size;
         let shown = self
             .panel
@@ -297,7 +317,7 @@ impl Popup {
             }
             panel.height = drawn;
         }
-        fill_rounded(canvas, panel, self.radius, theme.surface, scale);
+        fill_rounded(canvas, panel, self.radius, back, scale);
         if self.panel.is_none() {
             match turn {
                 None => {
@@ -307,13 +327,7 @@ impl Popup {
                 Some(turn) => {
                     let (w, h) = (canvas.width(), canvas.height());
                     if let Some(mut layer) = Pixmap::new(w, h) {
-                        fill_rounded(
-                            &mut layer.as_mut(),
-                            panel,
-                            self.radius,
-                            theme.surface,
-                            scale,
-                        );
+                        fill_rounded(&mut layer.as_mut(), panel, self.radius, back, scale);
                         let lift = if turn.side == 0.0 { lift } else { 0 };
                         let target = &mut layer.as_mut();
                         self.paint_parts(target, theme, assets, panel, lift, scale, now);
@@ -336,22 +350,16 @@ impl Popup {
                     }
                 }
             }
-            border(canvas, panel, self.radius, theme.border, scale);
+            border(canvas, panel, self.radius, edge, scale);
         } else if let Some(mut layer) = Pixmap::new(shown * scale, height * scale) {
             let behind = Rect { x: 0, ..panel };
-            fill_rounded(
-                &mut layer.as_mut(),
-                behind,
-                self.radius,
-                theme.surface,
-                scale,
-            );
+            fill_rounded(&mut layer.as_mut(), behind, self.radius, back, scale);
             for item in &self.items {
                 item.paint(&mut layer.as_mut(), theme, assets, scale, now);
             }
             let (x, same) = ((panel.x * scale) as i32, Transform::identity());
             canvas.draw_pixmap(x, 0, layer.as_ref(), &PixmapPaint::default(), same, None);
-            border(canvas, panel, self.radius, theme.border, scale);
+            border(canvas, panel, self.radius, edge, scale);
         }
         if appear < 1.0 {
             fade_and_slide(

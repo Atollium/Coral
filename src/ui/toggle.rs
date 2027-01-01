@@ -1,14 +1,16 @@
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    fill_rounded, motion,
+    border, fill_rounded, glow, motion,
     state::{mix, Rect},
     theme::{self, Theme},
+    Glow,
 };
 
 const WIDTH: u32 = 32;
 const HEIGHT: u32 = 20;
 const KNOB: u32 = 14;
+const GLOW_STRENGTH: f32 = 0.25;
 const INSET: u32 = (HEIGHT - KNOB) / 2;
 
 pub fn paint(
@@ -30,6 +32,15 @@ pub fn paint(
     } else {
         (theme.accent_fill, theme.muted, theme.on_fill)
     };
+    if !disabled && level > 0.0 {
+        let shadow = Glow {
+            offset: 3.0,
+            blur: 12.0,
+            spread: 0.0,
+            strength: GLOW_STRENGTH * level,
+        };
+        glow(canvas, track, theme.glow, shadow, scale);
+    }
     fill_rounded(canvas, track, HEIGHT / 2, theme.divider, scale);
     let hollow = Rect {
         x: track.x + theme::DIVIDER,
@@ -46,6 +57,10 @@ pub fn paint(
         };
         let color = mix(theme.group, fill, level);
         fill_rounded(canvas, filled, HEIGHT / 2, color, scale);
+        if !disabled {
+            let shine = mix(color, theme.highlight, 0.12 * level);
+            border(canvas, filled, HEIGHT / 2, shine, scale);
+        }
     }
     let travel = (WIDTH - KNOB - 2 * INSET) as f32;
     let knob = Rect {

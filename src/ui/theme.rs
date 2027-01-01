@@ -1,12 +1,13 @@
-use super::color::lch;
+use super::{color::oklch, state::mix};
 
 pub const SPACE_XXS: u32 = 2;
 pub const SPACE_XS: u32 = 4;
 pub const SPACE_S: u32 = 8;
-pub const RADIUS: u32 = 8;
-pub const RADIUS_PANEL: u32 = 12;
-pub const RADIUS_CARD: u32 = 12;
-pub const RADIUS_SHEET: u32 = 16;
+pub const RADIUS: u32 = 9;
+pub const RADIUS_ITEM: u32 = 6;
+pub const RADIUS_PANEL: u32 = 10;
+pub const RADIUS_CARD: u32 = 8;
+pub const RADIUS_SHEET: u32 = 10;
 pub const RADIUS_TOOLTIP: u32 = 6;
 pub const SHEET_EDGE: u32 = 12;
 pub const ICON_XS: u32 = 12;
@@ -20,7 +21,6 @@ pub const CONTROL: u32 = 32;
 pub const CONTROL_L: u32 = 40;
 pub const ROW: u32 = 48;
 pub const ROW_GAP: u32 = SPACE_XS;
-pub const MENU_GAP: u32 = SPACE_XXS;
 pub const PANEL_PADDING: u32 = SPACE_XS;
 pub const ROW_INSET: u32 = SPACE_S;
 pub const DIVIDER_INSET: u32 = PANEL_PADDING + SPACE_S;
@@ -100,34 +100,29 @@ pub const BAR_HEIGHT: u32 = 48;
 pub enum Accent {
     Red,
     Orange,
-    #[default]
     Yellow,
     Green,
     Blue,
+    #[default]
     Purple,
     Pink,
 }
 
 impl Accent {
-    fn lightness_chroma_hue(self) -> (f64, f64, f64) {
+    fn hue_saturation_lightness(self) -> (f64, f64, f64) {
         match self {
-            Self::Red => (0.74, 0.30, 30.0),
-            Self::Orange => (0.79, 0.28, 52.0),
-            Self::Yellow => (0.84, 0.22, 72.0),
-            Self::Green => (0.81, 0.25, 152.0),
-            Self::Blue => (0.75, 0.26, 255.0),
-            Self::Purple => (0.75, 0.27, 292.0),
-            Self::Pink => (0.76, 0.29, 358.0),
+            Self::Red => (19.0, 1.5, 0.84),
+            Self::Orange => (37.0, 1.4, 0.9),
+            Self::Yellow => (73.0, 1.38, 1.07),
+            Self::Green => (145.0, 1.6, 0.95),
+            Self::Blue => (248.0, 1.45, 0.82),
+            Self::Purple => (298.0, 1.28, 0.9),
+            Self::Pink => (340.0, 1.35, 0.93),
         }
     }
 }
 
-const HOVER_LIGHTEN: f64 = 0.04;
-const PRESS_DARKEN: f64 = 0.06;
-const TINT: f64 = 0.03;
-const INK: f64 = 0.06;
-const DARK_TINT: f64 = 0.018;
-const DARK_INK: f64 = 0.028;
+const NEGATIVE: (f64, f64, f64) = (23.0, 1.9, 0.83);
 
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
@@ -156,68 +151,127 @@ pub struct Theme {
     pub tint: u32,
     pub accent_fill: u32,
     pub on_fill: u32,
+    pub glow: u32,
+    pub menu: u32,
+    pub menu_border: u32,
+    pub menu_hover: u32,
+    pub field: u32,
+    pub field_border: u32,
+    pub field_focus: u32,
+    pub focus_glow: u32,
+    pub highlight: u32,
 }
 
 impl Theme {
     pub fn dark(accent: Accent) -> Self {
-        let (lightness, chroma, hue) = accent.lightness_chroma_hue();
-        let gray = |l| lch(l, DARK_TINT, hue);
+        let (hue, saturation, lightness) = accent.hue_saturation_lightness();
+        let surface = |l, chroma: f64| oklch(l, saturation * chroma, hue);
+        let root = surface(0.18, 0.03);
+        let card = surface(0.21, 0.03);
+        let raised = surface(0.26, 0.03);
+        let button = surface(0.29, 0.04);
+        let shade = |l: f64| oklch(lightness * l, saturation * 0.46, hue);
+        let fill = shade(0.7);
+        let deep = shade(0.49);
+        let soft = saturation.min(1.0) * 0.07;
+        let ink = oklch(0.0, 0.0, hue);
+        let (negative_hue, negative_saturation, negative_lightness) = NEGATIVE;
         Self {
-            bg: gray(0.04),
-            surface: gray(0.07),
-            hover: gray(0.14),
-            pressed: gray(0.19),
-            selected: gray(0.13),
-            selected_hover: gray(0.16),
-            selected_pressed: gray(0.22),
-            text: lch(0.88, DARK_INK, hue),
-            muted: lch(0.60, DARK_INK, hue),
-            accent_text: lch(lightness, chroma, hue),
-            accent_line_hover: lch(lightness + HOVER_LIGHTEN, chroma, hue),
-            accent_line_pressed: lch(lightness - PRESS_DARKEN, chroma, hue),
-            on_accent_line: gray(0.07),
-            danger: lch(0.70, 0.34, 28.0),
-            border: gray(0.18),
-            divider: gray(0.15),
-            selection: lch(0.42, 0.12, hue),
-            row: gray(0.15),
-            row_hover: gray(0.18),
-            row_pressed: gray(0.21),
-            group: gray(0.095),
-            tint: lch(0.14, 0.055, hue),
-            accent_fill: lch(lightness, chroma, hue),
-            on_fill: gray(0.07),
+            bg: root,
+            surface: card,
+            hover: mix(card, raised, 0.6),
+            pressed: mix(card, raised, 0.8),
+            selected: mix(card, deep, 0.2),
+            selected_hover: mix(card, deep, 0.3),
+            selected_pressed: mix(card, deep, 0.4),
+            text: oklch(0.87, soft, hue),
+            muted: oklch(0.6, soft, hue),
+            accent_text: fill,
+            accent_line_hover: shade(0.658),
+            accent_line_pressed: shade(0.616),
+            on_accent_line: ink,
+            danger: oklch(
+                negative_lightness * 0.72,
+                negative_saturation * 0.46,
+                negative_hue,
+            ),
+            border: mix(card, button, 0.7),
+            divider: mix(card, button, 0.6),
+            selection: mix(card, deep, 0.5),
+            row: button,
+            row_hover: mix(root, button, 0.9),
+            row_pressed: mix(root, button, 0.8),
+            group: card,
+            tint: mix(card, deep, 0.2),
+            accent_fill: fill,
+            on_fill: ink,
+            glow: deep,
+            menu: oklch(0.16, saturation * 0.02, hue),
+            menu_border: mix(oklch(0.16, saturation * 0.02, hue), button, 0.5),
+            menu_hover: mix(oklch(0.16, saturation * 0.02, hue), raised, 0.6),
+            field: mix(card, button, 0.3),
+            field_border: mix(card, button, 0.6),
+            field_focus: mix(card, shade(0.72), 0.3),
+            focus_glow: shade(0.49),
+            highlight: oklch(lightness * 0.92, saturation * 0.4, hue),
         }
     }
 
     pub fn light(accent: Accent) -> Self {
-        let (lightness, chroma, hue) = accent.lightness_chroma_hue();
-        let gray = |l| lch(l, TINT, hue);
+        let (hue, saturation, lightness) = accent.hue_saturation_lightness();
+        let gray = |l| oklch(l, 0.0, hue);
+        let root = oklch(0.98, saturation * 0.02, hue);
+        let card = gray(1.0);
+        let raised = gray(0.91);
+        let button = gray(0.94);
+        let line = gray(0.82);
+        let shade = |l: f64| oklch(lightness * l, saturation * 0.4, hue);
+        let fill = shade(0.76);
+        let deep = oklch(
+            lightness.clamp(0.7, 1.1) * 0.63,
+            saturation.min(2.0) * 0.6,
+            hue,
+        );
+        let ink = gray(0.0);
+        let (negative_hue, negative_saturation, negative_lightness) = NEGATIVE;
         Self {
-            bg: gray(0.95),
-            surface: gray(0.965),
-            hover: gray(0.93),
-            pressed: gray(0.89),
-            selected: gray(1.0),
-            selected_hover: gray(0.95),
-            selected_pressed: gray(0.91),
-            text: lch(0.24, INK, hue),
-            muted: lch(0.42, INK, hue),
-            accent_text: lch(0.45, 0.20, hue),
-            accent_line_hover: lch(0.50, 0.20, hue),
-            accent_line_pressed: lch(0.38, 0.20, hue),
-            on_accent_line: gray(0.99),
-            danger: lch(0.38, 0.38, 28.0),
-            border: gray(0.82),
-            divider: gray(0.88),
-            selection: lch(0.87, 0.10, hue),
-            row: gray(0.935),
-            row_hover: gray(0.91),
-            row_pressed: gray(0.87),
-            group: gray(1.0),
-            tint: lch(0.92, 0.06, hue),
-            accent_fill: lch(lightness, chroma, hue),
-            on_fill: lch(0.18, INK, hue),
+            bg: root,
+            surface: card,
+            hover: mix(card, raised, 0.6),
+            pressed: mix(card, raised, 0.8),
+            selected: mix(card, deep, 0.2),
+            selected_hover: mix(card, deep, 0.3),
+            selected_pressed: mix(card, deep, 0.4),
+            text: oklch(0.28, saturation * 0.04, hue),
+            muted: oklch(0.55, saturation * 0.02, hue),
+            accent_text: fill,
+            accent_line_hover: mix(fill, deep, 0.2),
+            accent_line_pressed: mix(fill, deep, 0.4),
+            on_accent_line: ink,
+            danger: oklch(
+                negative_lightness * 0.51,
+                negative_saturation * 0.33,
+                negative_hue,
+            ),
+            border: gray(0.87),
+            divider: mix(card, line, 0.55),
+            selection: mix(card, deep, 0.5),
+            row: button,
+            row_hover: mix(root, button, 0.9),
+            row_pressed: mix(root, button, 0.8),
+            group: card,
+            tint: mix(card, deep, 0.2),
+            accent_fill: fill,
+            on_fill: ink,
+            glow: deep,
+            menu: card,
+            menu_border: gray(0.86),
+            menu_hover: mix(card, raised, 0.6),
+            field: mix(card, button, 0.3),
+            field_border: mix(card, button, 0.6),
+            field_focus: mix(card, shade(0.51), 0.3),
+            focus_glow: shade(0.49),
+            highlight: oklch(lightness * 0.92, saturation * 0.4, hue),
         }
     }
 }

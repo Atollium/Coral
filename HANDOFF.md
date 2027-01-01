@@ -21,6 +21,9 @@ Nothing here was built, formatted or tested by the agent.
 
 ## Not done
 
+- bleh match: popup drop shadows, card shadows, button and focus glows, medium
+  weight on the selected tab, bleh tab height and the light palette.
+
 - Launcher restyle.
 - Menu header and submenu arrows.
 - Chip tabs split the width equally instead of fitting their text.

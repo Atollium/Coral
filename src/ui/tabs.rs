@@ -3,20 +3,39 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    border,
     button::{self, Button},
-    divider,
+    divider, fill_rounded, glow,
     icon::Icon,
     layout::{label, Element},
-    state::{mix, Input, Rect},
+    motion::{self, Tween},
+    state::{Input, Rect},
     theme::{self, Theme},
-    Assets,
+    Assets, Glow,
+};
+
+const LINE_HEIGHT: u32 = 3;
+const LINE_INSET: u32 = 9;
+const PILL_HEIGHT: u32 = 16;
+const LINE_GLOW: Glow = Glow {
+    offset: -8.0,
+    blur: 20.0,
+    spread: 2.0,
+    strength: 0.6,
+};
+const PILL_GLOW: Glow = Glow {
+    offset: 0.0,
+    blur: 12.0,
+    spread: 1.0,
+    strength: 0.6,
 };
 
 pub struct Tabs {
     buttons: Vec<Button>,
     dividers: Vec<Rect>,
     top: u32,
+    across: bool,
+    selected: Option<usize>,
+    slide: Tween,
 }
 
 impl Tabs {
@@ -55,6 +74,9 @@ impl Tabs {
             buttons,
             dividers,
             top: 0,
+            across: false,
+            selected: None,
+            slide: Tween::new(0.0),
         }
     }
 
@@ -75,7 +97,7 @@ impl Tabs {
                 let mut tab = Button::sized(area, content);
                 tab.state.on_surface = true;
                 tab.state.row = true;
-                tab.state.tinted = true;
+                tab.bare = true;
                 tab
             })
             .collect();
@@ -83,6 +105,9 @@ impl Tabs {
             buttons,
             dividers: Vec::new(),
             top: 0,
+            across: true,
+            selected: None,
+            slide: Tween::new(0.0),
         };
         tabs.select(0);
         tabs
@@ -108,8 +133,15 @@ impl Tabs {
         let now = Instant::now();
         for (index, tab) in self.buttons.iter_mut().enumerate() {
             tab.state.set_active(index == selected);
-            tab.cursor.set(index == selected && !tab.state.tinted, now);
         }
+        let next = (selected < self.buttons.len()).then_some(selected);
+        if let Some(index) = next {
+            match self.selected {
+                Some(_) => self.slide.go(index as f32, motion::SLOW, now),
+                None => self.slide = Tween::new(index as f32),
+            }
+        }
+        self.selected = next;
     }
 
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
@@ -126,7 +158,7 @@ impl Tabs {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.buttons.iter().any(|tab| tab.animating(now))
+        self.slide.animating(now) || self.buttons.iter().any(|tab| tab.animating(now))
     }
 
     pub fn paint(
@@ -148,12 +180,59 @@ impl Tabs {
                 scale,
             );
         }
+        if self.across {
+            self.paint_rail(canvas, theme, scale);
+        }
         for tab in &self.buttons {
             tab.paint(canvas, theme, assets, scale, now);
-            if tab.state.tinted && !tab.state.focused {
-                let color = mix(theme.divider, theme.tint, tab.state.active_level(now));
-                border(canvas, tab.area(), theme::RADIUS, color, scale);
-            }
         }
+        self.paint_marker(canvas, theme, scale, now);
+    }
+
+    fn paint_rail(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32) {
+        let (Some(first), Some(last)) = (self.buttons.first(), self.buttons.last()) else {
+            return;
+        };
+        let (first, last) = (first.area(), last.area());
+        let x = first.x + LINE_INSET;
+        let length = (last.x + last.width).saturating_sub(x + LINE_INSET);
+        let y = first.y + first.height - theme::DIVIDER;
+        divider(canvas, x, y, length, false, theme.divider, scale);
+    }
+
+    fn paint_marker(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
+        if self.selected.is_none() {
+            return;
+        }
+        let at = self.slide.value(now).max(0.0);
+        let from = self.buttons.get(at.floor() as usize);
+        let to = self.buttons.get(at.ceil() as usize);
+        let (Some(from), Some(to)) = (from, to) else {
+            return;
+        };
+        let (from, to) = (from.area(), to.area());
+        let between = |start: u32, end: u32| {
+            (start as f32 + (end as f32 - start as f32) * at.fract()).round() as u32
+        };
+        let (x, y) = (between(from.x, to.x), between(from.y, to.y));
+        let (marker, shadow, radius) = if self.across {
+            let line = Rect {
+                x: x + LINE_INSET,
+                y: y + from.height - LINE_HEIGHT,
+                width: from.width.saturating_sub(2 * LINE_INSET),
+                height: LINE_HEIGHT,
+            };
+            (line, LINE_GLOW, 0)
+        } else {
+            let pill = Rect {
+                x,
+                y: y + from.height.saturating_sub(PILL_HEIGHT) / 2,
+                width: theme::STROKE_MARK,
+                height: PILL_HEIGHT,
+            };
+            (pill, PILL_GLOW, theme::RADIUS_MARK)
+        };
+        glow(canvas, marker, theme.accent_text, shadow, scale);
+        fill_rounded(canvas, marker, radius, theme.accent_text, scale);
     }
 }
