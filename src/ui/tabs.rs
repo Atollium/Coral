@@ -7,18 +7,23 @@ use super::{
     divider, fill_rounded,
     icon::Icon,
     layout::{label, Element},
+    motion::{self, Tween},
     state::{Input, Rect},
     theme::{self, Theme},
     Assets,
 };
 
 const TRACK_PADDING: u32 = theme::SPACE_XXS;
+const LINE_LENGTH: u32 = 16;
+const LINE_INSET: u32 = theme::SPACE_XXS;
 
 pub struct Tabs {
     buttons: Vec<Button>,
     dividers: Vec<Rect>,
     top: u32,
     across: bool,
+    selected: Option<usize>,
+    slide: Tween,
 }
 
 impl Tabs {
@@ -58,6 +63,8 @@ impl Tabs {
             dividers,
             top: 0,
             across: false,
+            selected: None,
+            slide: Tween::new(0.0),
         }
     }
 
@@ -86,6 +93,8 @@ impl Tabs {
             dividers: Vec::new(),
             top: 0,
             across: true,
+            selected: None,
+            slide: Tween::new(0.0),
         };
         tabs.select(0);
         tabs
@@ -111,6 +120,14 @@ impl Tabs {
         for (index, tab) in self.buttons.iter_mut().enumerate() {
             tab.state.set_active(index == selected);
         }
+        let next = (selected < self.buttons.len()).then_some(selected);
+        if let Some(index) = next {
+            match self.selected {
+                Some(_) => self.slide.go(index as f32, motion::QUICK, Instant::now()),
+                None => self.slide = Tween::new(index as f32),
+            }
+        }
+        self.selected = next;
     }
 
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
@@ -127,7 +144,7 @@ impl Tabs {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.buttons.iter().any(|tab| tab.animating(now))
+        self.slide.animating(now) || self.buttons.iter().any(|tab| tab.animating(now))
     }
 
     pub fn paint(
@@ -155,6 +172,47 @@ impl Tabs {
         for tab in &self.buttons {
             tab.paint(canvas, theme, assets, scale, now);
         }
+        if self.selected.is_some() {
+            self.paint_line(canvas, theme, scale, now);
+        }
+    }
+
+    fn line_beside(&self, area: Rect) -> Rect {
+        if self.across {
+            Rect {
+                x: area.x + area.width.saturating_sub(LINE_LENGTH) / 2,
+                y: area.y + area.height - theme::STROKE_TAB - LINE_INSET,
+                width: LINE_LENGTH,
+                height: theme::STROKE_TAB,
+            }
+        } else {
+            Rect {
+                x: area.x + LINE_INSET,
+                y: area.y + area.height.saturating_sub(LINE_LENGTH) / 2,
+                width: theme::STROKE_TAB,
+                height: LINE_LENGTH,
+            }
+        }
+    }
+
+    fn paint_line(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
+        let at = self.slide.value(now).max(0.0);
+        let from = self.buttons.get(at.floor() as usize);
+        let to = self.buttons.get(at.ceil() as usize);
+        let (Some(from), Some(to)) = (from, to) else {
+            return;
+        };
+        let from = self.line_beside(from.area());
+        let to = self.line_beside(to.area());
+        let between = |start: u32, end: u32| {
+            (start as f32 + (end as f32 - start as f32) * at.fract()).round() as u32
+        };
+        let line = Rect {
+            x: between(from.x, to.x),
+            y: between(from.y, to.y),
+            ..from
+        };
+        fill_rounded(canvas, line, theme::STROKE_TAB / 2, theme.text, scale);
     }
 
     fn paint_track(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32) {

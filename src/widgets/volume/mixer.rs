@@ -35,7 +35,7 @@ const FRAME: u32 = HEAD + theme::SPACE_S + MARGIN;
 const TEXT_EDGE: u32 = MARGIN + theme::SPACE_S;
 const END: u32 = WIDTH - TEXT_EDGE;
 const ICON_X: u32 = TEXT_EDGE - (SMALL - theme::ICON) / 2;
-const NAMED: u32 = WIDTH - 2 * MARGIN - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
+const NAMED: u32 = WIDTH - 2 * MARGIN - 2 * INSET - theme::ICON_S - theme::SPACE_S;
 const DEVICES: usize = 6;
 const APPS: usize = 7;
 const LEAP: i32 = 2;
@@ -984,8 +984,8 @@ fn filled(level: Level) -> f32 {
 }
 
 fn fit(button: &mut Button, text: &str, assets: &mut Assets) {
-    let check = theme::ICON_XS + theme::SPACE_S;
-    let room = button.area().width.saturating_sub(2 * INSET + check);
+    let chevron = theme::ICON_S + theme::SPACE_S;
+    let room = button.area().width.saturating_sub(2 * INSET + chevron);
     button.content = label(&assets.text.truncate(text, room));
 }
 

@@ -385,8 +385,9 @@ impl Button {
                 zoom: 1.0,
                 opacity: self.presence * arrived,
             };
-            let x = area.x + area.width.saturating_sub(theme::ICON_XS + PADDING);
-            let y = area.y + area.height.saturating_sub(theme::ICON_XS) / 2;
+            let side = name.badge_side();
+            let x = area.x + area.width.saturating_sub(side + PADDING);
+            let y = area.y + area.height.saturating_sub(side) / 2;
             Element::Badge(name).paint(canvas, assets, &style, x, y);
         }
         if let Some(switch) = self.switch {

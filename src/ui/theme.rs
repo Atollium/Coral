@@ -21,6 +21,7 @@ pub const ROW_INSET: u32 = SPACE_S;
 pub const DIVIDER_INSET: u32 = PANEL_PADDING + SPACE_S;
 pub const SCREEN_GAP: u32 = SPACE_S;
 pub const STROKE_FOCUS: u32 = 2;
+pub const STROKE_TAB: u32 = 2;
 pub const STROKE_MARK: u32 = 4;
 pub const RADIUS_MARK: u32 = STROKE_MARK / 2;
 

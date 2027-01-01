@@ -17,6 +17,7 @@ in a separate script.
   a scrolled list with the keyboard.
 - Launcher: the empty Pinned tab, and Escape with and without a search.
 - Fact rows with long values in network and Bluetooth details.
+- The sliding line on mixer and launcher tabs, and the larger chevrons.
 - Volume mixer tabs: the segments fade in place, and the old page fades out before the new one fades in.
 - Bluetooth details: the Trusted switch under the state line.
 - The password field when the keyboard moves to Connect.

@@ -140,7 +140,7 @@ impl Element {
             Element::Icon(_) => (theme::ICON, theme::ICON),
             Element::Leading(_) => (theme::ICON_S, theme::ICON_S),
             Element::SmallIcon(_) => (theme::ICON_S, theme::ICON_S),
-            Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
+            Element::Badge(name) => (name.badge_side(), name.badge_side()),
             Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
             Element::Detail(detail) => text.measure(detail, theme::CAPTION),

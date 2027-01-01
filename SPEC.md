@@ -30,7 +30,7 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Open, current and selected things are a step of gray, never a tint. A connected network or device also has an accent icon. Buttons that sit apart from a list have an outline.
 - Status icons on the bar are 32; apps and the launcher are 40.
 - Headings carry no icons. List headings are small muted captions.
-- Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover. The selected side tab is a step of gray.
+- Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover. The selected side tab is a step of gray. A short 2 px line in the text color slides to the selected tab in 120 ms, under a row tab and at the left of a side tab.
 - Facts are a muted name at the left and the value at the right.
 - Context menus are text only, in at most three groups. An item that asks for more ends with an ellipsis. The power menu keeps an icon on every row.
 - The current choice in a menu has a check mark.
@@ -197,7 +197,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Panel width | 320; 240 for the calendar |
 | Stroke | 1 lines, 2 focus and tab lines, 4 marks |
 | Shadows and glows | none |
-| Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
+| Icon size | 12 marks, 16 chevrons and beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
 | Text styles | 14 and 12, each as `text` or `muted`, in regular; 14 medium for titles; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
 | Motion | 60 ms hover and press, 120 ms states, 180 ms popups; movement eases with cubic-bezier(.205, .06, .05, .965), switches with (.59, .01, .1, 1) |
 

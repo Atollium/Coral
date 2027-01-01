@@ -19,7 +19,7 @@ pub const BODY: u32 = MARGIN + theme::ICON_S + theme::SPACE_S;
 pub const INSET: u32 = theme::ROW_INSET;
 pub const LISTED: usize = 5;
 pub const INNER: u32 = WIDTH - 2 * MARGIN;
-pub const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
+pub const NAME: u32 = WIDTH - MARGIN - BODY - 2 * INSET - theme::ICON_S - theme::SPACE_S;
 const DETAIL: u32 = INNER - 2 * INSET;
 const HEIGHT: u32 = 2 * MARGIN
     + theme::CONTROL

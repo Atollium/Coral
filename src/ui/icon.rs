@@ -8,6 +8,8 @@ use resvg::{
     usvg,
 };
 
+use super::theme;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Launcher,
@@ -65,6 +67,13 @@ pub enum Icon {
 }
 
 impl Icon {
+    pub fn badge_side(self) -> u32 {
+        match self {
+            Icon::Back | Icon::Down | Icon::Next => theme::ICON_S,
+            _ => theme::ICON_XS,
+        }
+    }
+
     fn svg(self, filled: bool) -> &'static str {
         match (self, filled) {
             (Icon::Bell, false) => include_str!("../../assets/icons/bell.svg"),
