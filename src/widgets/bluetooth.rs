@@ -430,6 +430,10 @@ impl Coral {
                     let state = with_battery(label(state), device.battery, line);
                     sheet.reading(state, theme::CONTROL_S);
                 }
+                let trust = Action::ToggleTrust(path.clone());
+                let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
+                row.switch = Some(Fade::at(device.trusted));
+                sheet.divide();
                 let mut facts = vec![
                     ("Type", describe(device.kind).to_string()),
                     ("Address", device.address.clone()),
@@ -471,9 +475,6 @@ impl Coral {
                         }
                     }
                 }
-                let trust = Action::ToggleTrust(path.clone());
-                let row = sheet.push(label("Trusted"), theme::CONTROL, trust);
-                row.switch = Some(Fade::at(device.trusted));
                 let rename = Action::ShowDevices(Page::Rename(path.clone()));
                 sheet.action(Icon::Rename, "Rename…", rename);
                 let forget = Action::ShowDevices(Page::Forget(path.clone()));

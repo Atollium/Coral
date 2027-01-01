@@ -139,7 +139,7 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 - **Click:** a popup, kept 8 px from the screen edge, with a Bluetooth toggle and devices: connected first and marked, then paired, then nearby, each by name. Five show at a time; scroll for more.
 - **Discovery:** only while the popup is open, paused while pairing or connecting.
 - **Connecting:** a click connects a paired device, or pairs, trusts and connects a new one. A code to confirm or type is shown in the popup, and a PIN is entered there. A failure is shown there. Closing the popup cancels a pairing.
-- **Details:** opened by a click on a connected device or the chevron of a paired one. State and battery, then type, address, services and signal where known, then Connect or Disconnect, Send file, a Trusted switch, Rename and Forget (asks first).
+- **Details:** opened by a click on a connected device or the chevron of a paired one. State and battery with a Trusted switch directly under them, then type, address, services and signal where known, then Connect or Disconnect, Send file, Rename and Forget (asks first).
 - **Incoming pairing:** while the popup is open this machine can be found, and another device's request is confirmed there.
 - **Adapters:** with more than one, a row switches which one the toggle, list and icon follow.
 - **Right-click:** turns Bluetooth on or off.

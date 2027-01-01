@@ -3,12 +3,10 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    border,
     button::{self, Button},
     divider, fill_rounded,
     icon::Icon,
     layout::{label, Element},
-    motion::{self, Tween},
     state::{Input, Rect},
     theme::{self, Theme},
     Assets,
@@ -21,8 +19,6 @@ pub struct Tabs {
     dividers: Vec<Rect>,
     top: u32,
     across: bool,
-    selected: Option<usize>,
-    slide: Tween,
 }
 
 impl Tabs {
@@ -62,8 +58,6 @@ impl Tabs {
             dividers,
             top: 0,
             across: false,
-            selected: None,
-            slide: Tween::new(0.0),
         }
     }
 
@@ -92,8 +86,6 @@ impl Tabs {
             dividers: Vec::new(),
             top: 0,
             across: true,
-            selected: None,
-            slide: Tween::new(0.0),
         };
         tabs.select(0);
         tabs
@@ -116,18 +108,9 @@ impl Tabs {
     }
 
     pub fn select(&mut self, selected: usize) {
-        let now = Instant::now();
         for (index, tab) in self.buttons.iter_mut().enumerate() {
             tab.state.set_active(index == selected);
         }
-        let next = (selected < self.buttons.len()).then_some(selected);
-        if let Some(index) = next {
-            match self.selected {
-                Some(_) => self.slide.go(index as f32, motion::SLOW, now),
-                None => self.slide = Tween::new(index as f32),
-            }
-        }
-        self.selected = next;
     }
 
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
@@ -144,7 +127,7 @@ impl Tabs {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.slide.animating(now) || self.buttons.iter().any(|tab| tab.animating(now))
+        self.buttons.iter().any(|tab| tab.animating(now))
     }
 
     pub fn paint(
@@ -167,14 +150,14 @@ impl Tabs {
             );
         }
         if self.across {
-            self.paint_track(canvas, theme, scale, now);
+            self.paint_track(canvas, theme, scale);
         }
         for tab in &self.buttons {
             tab.paint(canvas, theme, assets, scale, now);
         }
     }
 
-    fn paint_track(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
+    fn paint_track(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32) {
         let (Some(first), Some(last)) = (self.buttons.first(), self.buttons.last()) else {
             return;
         };
@@ -187,25 +170,5 @@ impl Tabs {
         };
         let radius = theme::RADIUS + TRACK_PADDING;
         fill_rounded(canvas, track, radius, theme.bg, scale);
-        if self.selected.is_some() {
-            self.paint_segment(canvas, theme, scale, now);
-        }
-    }
-
-    fn paint_segment(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
-        let at = self.slide.value(now).max(0.0);
-        let from = self.buttons.get(at.floor() as usize);
-        let to = self.buttons.get(at.ceil() as usize);
-        let (Some(from), Some(to)) = (from, to) else {
-            return;
-        };
-        let (from, to) = (from.area(), to.area());
-        let travel = to.x as f32 - from.x as f32;
-        let segment = Rect {
-            x: (from.x as f32 + travel * at.fract()).round() as u32,
-            ..from
-        };
-        fill_rounded(canvas, segment, theme::RADIUS, theme.thumb, scale);
-        border(canvas, segment, theme::RADIUS, theme.border, scale);
     }
 }

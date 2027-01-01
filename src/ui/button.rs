@@ -200,6 +200,21 @@ impl Button {
                 .is_some_and(|(_, at)| at.animating(now))
     }
 
+    fn paint_segment(&self, canvas: &mut PixmapMut, theme: &Theme, scale: u32, now: Instant) {
+        let (hovered, pressed) = self.state.pointer_levels(now);
+        let chosen = self.state.active_level(now);
+        if hovered.max(pressed).max(chosen) == 0.0 {
+            return;
+        }
+        let wash = mix(mix(theme.bg, theme.hover, hovered), theme.pressed, pressed);
+        let fill = mix(wash, theme.thumb, chosen);
+        fill_rounded(canvas, self.area, theme::RADIUS, fill, scale);
+        if chosen > 0.0 {
+            let edge = mix(fill, theme.border, chosen);
+            border(canvas, self.area, theme::RADIUS, edge, scale);
+        }
+    }
+
     fn alarm(&self, now: Instant) -> f32 {
         let level = self.danger.level(now);
         if !self.warns {
@@ -220,6 +235,9 @@ impl Button {
         scale: u32,
         now: Instant,
     ) {
+        if self.bare {
+            self.paint_segment(canvas, theme, scale, now);
+        }
         let (background, color) = self.state.colors(theme, now);
         let symbol = if self.state.on_surface {
             let lit = if self.state.marked {
@@ -232,13 +250,10 @@ impl Button {
             color
         };
         let (background, color, symbol) = if self.bare {
-            let (hovered, pressed) = self.state.pointer_levels(now);
-            let chosen = self.state.active();
-            let wash = mix(mix(theme.bg, theme.hover, hovered), theme.pressed, pressed);
+            let (hovered, _) = self.state.pointer_levels(now);
             let lit = self.state.active_level(now).max(hovered);
             let quiet = mix(theme.muted, theme.text, lit);
-            let washed = !chosen && hovered.max(pressed) > 0.0;
-            (washed.then_some(wash), quiet, quiet)
+            (None, quiet, quiet)
         } else {
             (background, color, symbol)
         };

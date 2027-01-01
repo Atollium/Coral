@@ -42,6 +42,7 @@ const LEAP: i32 = 2;
 const WHOLE: i32 = 200;
 const DEVICES_TAB: usize = 0;
 const APPS_TAB: usize = 1;
+const HALFWAY: f32 = 0.5;
 pub const SIZE: (u32, u32) = (
     WIDTH,
     FRAME + (APPS as u32 + 2) * (ENTRY + SPLIT + theme::SPACE_S) + CHOICE * DEVICES as u32,
@@ -819,12 +820,18 @@ impl Mixer {
             return;
         };
         let panel = self.panel(now);
-        self.draw_body(turn.from, canvas, theme, assets, scale, now);
+        let left = turn.at.remaining(now).unwrap_or_default();
+        let progress = 1.0 - left.as_secs_f32() / motion::SLOW.as_secs_f32();
+        let (tab, opacity) = if progress < HALFWAY {
+            (turn.from, 1.0 - progress / HALFWAY)
+        } else {
+            (self.tab, (progress - HALFWAY) / (1.0 - HALFWAY))
+        };
         let into = &mut layer.as_mut();
         fill_rounded(into, panel, theme::RADIUS_PANEL, theme.surface, scale);
-        self.draw_body(self.tab, into, theme, assets, scale, now);
+        self.draw_body(tab, into, theme, assets, scale, now);
         let paint = PixmapPaint {
-            opacity: turn.at.value(now),
+            opacity,
             ..PixmapPaint::default()
         };
         let same = Transform::identity();
