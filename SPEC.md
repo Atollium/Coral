@@ -29,7 +29,11 @@ Taken as inspiration from [bleh](https://github.com/katelyynn/bleh). No code or 
 - Neutrals carry a clear tint of the accent, which is amber by default. Icons beside text are the accent color.
 - Panel titles and lists have a heading with an icon, above their card.
 - Rows that belong together sit in a bordered card, a shade above the panel, with hairlines between them. A panel's title row stays outside its cards.
-- The selected tab in a row of tabs is an accent-tinted pill that slides.
+- Tabs in a row are outlined chips; the selected one is tinted, with accent text and icon.
+- Dark surfaces are near black; cards are set off by a faint border more than by fill.
+- Icons are muted. Accent marks headings and the selected item.
+- Lists have no hairlines between rows; groups of settings, actions and menu items do.
+- A dialog that destroys nothing ends under a hairline: Cancel at the left, a filled button at the right.
 - Switches are 32 by 20 pills; the accent fills them from the left. Sliders have a thin track and a pill handle that widens while pressed.
 
 ## Bar
@@ -83,13 +87,13 @@ Modelled on Windows 11. It is finished when everything below works.
 
 | What | Motion |
 |---|---|
-| Hover, press, focus highlight | 80 ms fade |
-| Indicator line | 80 ms change of length and color |
-| Tooltip text changes | 80 ms change of width |
-| App opens or closes | 120 ms: icon scales and fades, neighbors slide to re-center |
-| Click | icon shrinks while held and springs back on release |
+| Hover, press, focus highlight | 200 ms fade |
+| Indicator line | 200 ms change of length and color |
+| Tooltip text changes | 200 ms change of width |
+| App opens or closes | 300 ms: icon scales and fades, neighbors slide to re-center |
+| Click | the fill darkens while held; nothing moves |
 | Drag | other icons slide out of the way |
-| Popup, menu and launcher | 120 ms fade and short slide, in and out |
+| Popup, menu and launcher | 300 ms fade and 4 px slide, in and out |
 | Minimize and restore | the compositor is told where the button is, so its animation can aim there |
 
 The reduced motion option turns all of these off. No frames are requested when nothing moves.
@@ -162,7 +166,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 ## Interactions
 
-- **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 80 ms.
+- **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 200 ms.
 - **Headers:** a panel with a switch or a way back has it as a header, with a dividing line under it. The launcher and volume have none.
 - **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
@@ -190,7 +194,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Icon size | 12 marks, 16 beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
 | Text styles | 14 and 12, each as `text` or `muted`, in regular; 16 medium for headings; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
 | Color | `bg`, `surface`, `hover`, `text`, `muted`, `accent`, `accent_text`, `danger` |
-| Motion | 80 ms hover, 120 ms popups |
+| Motion | 200 ms states, 300 ms popups; movement eases with cubic-bezier(.205, .06, .05, .965), switches and tab lines with (.59, .01, .1, 1) |
 
 - **Dense:** little rounding and padding, the same everywhere. Sizes are tokens in `ui/theme.rs`.
 - **Solid colors:** every state and text color is a token. Opacity is only for motion.
@@ -212,7 +216,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Purple | #C0ADFF | 0.75 0.27 292 |
 | Pink | #FF9FC2 | 0.76 0.29 358 |
 - **Fonts:** Hanken Grotesk (default) and Geist Mono, bundled with their license.
-- **Icons:** Phosphor. Regular by default, Fill for active. Embed only those used.
+- **Icons:** MingCute. Line by default, Fill for active. Embed only those used.
 
 ## Interaction states
 
@@ -226,7 +230,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Active** means on, open, selected or focused, depending on the component (toggle on, popup open, focused app).
 - States are built into the shared components and color tokens, so widgets never define them.
 - Each of the six must be visibly distinct, in dark and light themes.
-- Hover, press and active changes use the 80 ms transition.
+- Hover, press and active changes use the 200 ms transition.
 - A keyboard focus ring is drawn on top of any state. A text field shows its caret instead.
 
 **Exceptions:** disabled is a single dimmed style with no hover or press response. A text field keeps one fill, or none as the header of a panel, so selected text stays visible.

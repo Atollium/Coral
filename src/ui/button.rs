@@ -44,7 +44,6 @@ pub struct Button {
     pub state: State,
     mark: Mark,
     line: Tween,
-    zoom: Tween,
     pub presence: f32,
     pub left: bool,
     pub inset: u32,
@@ -83,7 +82,6 @@ impl Button {
             state: State::default(),
             mark: Mark::None,
             line: Tween::new(0.0),
-            zoom: Tween::new(1.0),
             presence: 1.0,
             left: false,
             inset: PADDING,
@@ -146,7 +144,6 @@ impl Button {
 
     pub fn carry(&mut self, old: &Button, now: Instant) {
         self.state.carry(&old.state);
-        self.zoom = old.zoom;
         for (new, old) in [
             (&mut self.cursor, old.cursor),
             (&mut self.danger, old.danger),
@@ -183,16 +180,7 @@ impl Button {
     }
 
     pub fn handle(&mut self, input: Input) -> Response {
-        let response = self.state.handle(self.area, input);
-        if self.state.subtle {
-            let now = Instant::now();
-            if self.state.pressed() {
-                self.zoom.go(0.82, motion::QUICK, now);
-            } else {
-                self.zoom.spring(1.0, motion::SLOW, now);
-            }
-        }
-        response
+        self.state.handle(self.area, input)
     }
 
     pub fn animating(&self, now: Instant) -> bool {
@@ -202,7 +190,6 @@ impl Button {
             || self.badged.animating(now)
             || self.switch.is_some_and(|switch| switch.animating(now))
             || self.line.animating(now)
-            || self.zoom.animating(now)
             || self.shift.animating(now)
             || self
                 .change
@@ -231,12 +218,19 @@ impl Button {
         now: Instant,
     ) {
         let (background, color) = self.state.colors(theme, now);
-        let filled = if self.state.subtle || self.state.row {
-            0.0
+        let heading = matches!(
+            &self.content,
+            Element::Row(parts) if parts.iter().any(|part| matches!(part, Element::Title(_)))
+        );
+        let symbol = if heading {
+            theme.accent_text
+        } else if self.state.on_surface {
+            let quiet = self.state.subtle || self.state.row || self.state.tinted;
+            let lit = if quiet { theme.accent_text } else { color };
+            mix(theme.muted, lit, self.state.active_level(now))
         } else {
-            self.state.active_level(now)
+            color
         };
-        let symbol = mix(theme.accent_text, color, filled);
         let alarm = self.alarm(now);
         let color = mix(color, theme.danger, alarm);
         let symbol = mix(symbol, theme.danger, alarm);
@@ -256,7 +250,7 @@ impl Button {
             danger: theme.danger,
             fill: self.state.active_level(now),
             scale,
-            zoom: self.zoom.value(now) * (0.5 + 0.5 * self.presence),
+            zoom: 0.5 + 0.5 * self.presence,
             opacity: self.presence,
         };
         let x = if self.left {

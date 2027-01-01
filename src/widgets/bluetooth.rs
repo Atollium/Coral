@@ -535,24 +535,27 @@ impl Coral {
                             Element::Row(vec![Element::Display(code.clone())]),
                             theme::CONTROL,
                         );
-                        sheet.divide();
-                        sheet.action(Icon::Connect, "Pair", Action::ConfirmPairing);
-                        sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
+                        sheet.answers([
+                            (Icon::Close, "Cancel", Action::CancelPairing),
+                            (Icon::Connect, "Pair", Action::ConfirmPairing),
+                        ]);
                     }
                     Ask::Receive(file) => {
                         let question = "Receive this file?";
                         sheet.fact(text, question, theme::CONTROL_S);
                         sheet.fact(text, file, theme::CONTROL_S);
-                        sheet.divide();
-                        sheet.action(Icon::Check, "Receive", Action::ConfirmPairing);
-                        sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
+                        sheet.answers([
+                            (Icon::Close, "Cancel", Action::CancelPairing),
+                            (Icon::Check, "Receive", Action::ConfirmPairing),
+                        ]);
                     }
                     Ask::Allow => {
                         let question = "Allow this device to pair?";
                         sheet.fact(text, question, theme::CONTROL_S);
-                        sheet.divide();
-                        sheet.action(Icon::Connect, "Pair", Action::ConfirmPairing);
-                        sheet.action(Icon::Close, "Cancel", Action::CancelPairing);
+                        sheet.answers([
+                            (Icon::Close, "Cancel", Action::CancelPairing),
+                            (Icon::Connect, "Pair", Action::ConfirmPairing),
+                        ]);
                     }
                     Ask::Show(code) => {
                         let request = "Type this on the device, then Enter:";

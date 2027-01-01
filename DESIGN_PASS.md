@@ -60,7 +60,7 @@ Breaking these is a blocker.
 
 ## Motion
 
-- 80 ms for states, 120 ms for popups. No other durations without a reason in
+- 200 ms for states, 300 ms for popups. No other durations without a reason in
   SPEC.md.
 - Nothing flickers, jumps or replays its entrance when content updates.
 - Reduced motion turns all of it off.

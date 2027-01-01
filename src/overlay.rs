@@ -27,7 +27,7 @@ use crate::{
 };
 
 const MARGIN: u32 = theme::SCREEN_GAP;
-const SLIDE: f32 = 8.0;
+const SLIDE: f32 = 4.0;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_LEFT: u32 = 0x110;
 

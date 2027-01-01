@@ -3,10 +3,52 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const QUICK: Duration = Duration::from_millis(80);
-pub const SLOW: Duration = Duration::from_millis(120);
+pub const QUICK: Duration = Duration::from_millis(200);
+pub const SLOW: Duration = Duration::from_millis(300);
 
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(400);
+
+#[derive(Clone, Copy)]
+pub struct Curve {
+    first: (f32, f32),
+    second: (f32, f32),
+}
+
+pub const STATE: Curve = Curve {
+    first: (0.59, 0.01),
+    second: (0.1, 1.0),
+};
+const MOVE: Curve = Curve {
+    first: (0.205, 0.06),
+    second: (0.05, 0.965),
+};
+const HALVINGS: u32 = 20;
+
+fn bezier(first: f32, second: f32, at: f32) -> f32 {
+    let left = 1.0 - at;
+    3.0 * left * left * at * first + 3.0 * left * at * at * second + at * at * at
+}
+
+impl Curve {
+    pub fn ease(self, time: f32) -> f32 {
+        if time <= 0.0 {
+            return 0.0;
+        }
+        if time >= 1.0 {
+            return 1.0;
+        }
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..HALVINGS {
+            let middle = (low + high) / 2.0;
+            if bezier(self.first.0, self.second.0, middle) < time {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        bezier(self.first.1, self.second.1, low)
+    }
+}
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
@@ -23,7 +65,7 @@ pub struct Tween {
     from: f32,
     to: f32,
     run: Option<(Instant, Duration)>,
-    spring: bool,
+    chasing: bool,
 }
 
 impl Tween {
@@ -51,17 +93,10 @@ impl Tween {
 
     pub fn go(&mut self, to: f32, length: Duration, now: Instant) {
         if to != self.to {
+            self.chasing = self.animating(now);
             self.from = self.value(now);
             self.to = to;
             self.run = (!reduced()).then_some((now, length));
-            self.spring = false;
-        }
-    }
-
-    pub fn spring(&mut self, to: f32, length: Duration, now: Instant) {
-        if to != self.to {
-            self.go(to, length, now);
-            self.spring = true;
         }
     }
 
@@ -73,11 +108,10 @@ impl Tween {
         if t >= 1.0 {
             return self.to;
         }
-        let u = t - 1.0;
-        let eased = if self.spring {
-            1.0 + 2.7 * u * u * u + 1.7 * u * u
+        let eased = if self.chasing {
+            1.0 - (1.0 - t).powi(3)
         } else {
-            1.0 + u * u * u
+            MOVE.ease(t)
         };
         self.from + (self.to - self.from) * eased
     }

@@ -63,16 +63,29 @@ struct Row {
     presence: Tween,
 }
 
+fn card_of(panel: Rect) -> Rect {
+    Rect {
+        x: theme::SHEET_EDGE,
+        y: panel.y + HEAD + theme::SPACE_XS,
+        width: WIDTH - 2 * theme::SHEET_EDGE,
+        height: panel
+            .height
+            .saturating_sub(HEAD + theme::SPACE_XS + theme::SHEET_EDGE),
+    }
+}
+
 impl Row {
     fn new(target: Target, name: String, level: Level, picture: Option<Element>) -> Self {
         let mut mute = Button::sized(Rect::default(), icon(Icon::App));
         mute.state.subtle = true;
         mute.state.on_surface = true;
+        mute.state.carded = true;
         let pick = (!matches!(target, Target::App(_))).then(|| {
             let mut pick = Button::sized(Rect::default(), label(""));
             pick.state.row = true;
             pick.left = true;
             pick.state.on_surface = true;
+            pick.state.carded = true;
             pick
         });
         let mut row = Self {
@@ -810,6 +823,7 @@ impl Mixer {
         toward: f32,
     ) {
         self.prune(now);
+        self.layout(now);
         let panel = self.panel(now);
         fill_rounded(canvas, panel, theme::RADIUS_SHEET, theme.surface, scale);
         match self.turn {
@@ -848,6 +862,8 @@ impl Mixer {
             ..PixmapPaint::default()
         };
         let same = Transform::identity();
+        let card = card_of(panel);
+        fill_rounded(canvas, card, theme::RADIUS_CARD, theme.group, scale);
         canvas.draw_pixmap(0, 0, layer.as_ref(), &paint, same, None);
     }
 
@@ -861,14 +877,7 @@ impl Mixer {
     ) {
         let panel = self.panel(now);
         let end = panel.y + panel.height - MARGIN;
-        let card = Rect {
-            x: theme::SHEET_EDGE,
-            y: panel.y + HEAD + theme::SPACE_XS,
-            width: WIDTH - 2 * theme::SHEET_EDGE,
-            height: panel
-                .height
-                .saturating_sub(HEAD + theme::SPACE_XS + theme::SHEET_EDGE),
-        };
+        let card = card_of(panel);
         fill_rounded(canvas, card, theme::RADIUS_CARD, theme.group, scale);
         for (block, y, height, full) in self.placed(now) {
             if height == 0 {

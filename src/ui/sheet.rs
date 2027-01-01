@@ -29,6 +29,7 @@ const HEIGHT: u32 = 2 * MARGIN
     + 2 * SECTION
     + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 3);
 const NOTCH: f64 = 15.0;
+const ANSWER: u32 = 104;
 
 pub struct Sheet<A> {
     items: Vec<Button>,
@@ -141,8 +142,9 @@ impl<A: Default> Sheet<A> {
 
     pub fn push(&mut self, content: Element, height: u32, action: A) -> &mut Button {
         self.leave_header();
+        let listing = self.list.as_ref().is_some_and(|list| list.bottom == 0);
         if self.spaced {
-            if self.block.is_some() {
+            if self.block.is_some() && !listing {
                 self.dividers.push(self.bottom + theme::ROW_GAP / 2);
             }
             self.bottom += theme::ROW_GAP;
@@ -249,6 +251,37 @@ impl<A: Default> Sheet<A> {
     pub fn action(&mut self, symbol: Icon, text: &str, action: A) -> &mut Button {
         let content = Element::Row(vec![Element::SmallIcon(symbol), label(text)]);
         self.push(content, theme::CONTROL, action)
+    }
+
+    pub fn answers(&mut self, [back, forward]: [(Icon, &str, A); 2]) {
+        let block = self.block.unwrap_or(self.bottom);
+        for row in &mut self.items {
+            if row.state.disabled && row.area().y >= block {
+                row.left = false;
+            }
+        }
+        self.divide();
+        self.dividers.push(self.bottom - BETWEEN / 2);
+        self.answer(MARGIN, back);
+        self.answer(MARGIN + INNER - ANSWER, forward)
+            .state
+            .show_active();
+        self.bottom += theme::CONTROL;
+        self.spaced = true;
+    }
+
+    fn answer(&mut self, x: u32, (symbol, name, action): (Icon, &str, A)) -> &mut Button {
+        let area = Rect {
+            x,
+            y: self.bottom,
+            width: ANSWER,
+            height: theme::CONTROL,
+        };
+        let content = Element::Row(vec![Element::SmallIcon(symbol), label(name)]);
+        self.items.push(Button::sized(area, content));
+        self.actions.push(action);
+        let last = self.items.len() - 1;
+        &mut self.items[last]
     }
 
     pub fn heading(&mut self, text: &mut Text, name: &str, action: A) {

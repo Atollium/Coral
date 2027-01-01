@@ -1,7 +1,7 @@
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
-    fill_rounded,
+    fill_rounded, motion,
     state::{mix, Rect},
     theme::{self, Theme},
 };
@@ -18,6 +18,7 @@ pub fn paint(
     (level, disabled): (f32, bool),
     scale: u32,
 ) {
+    let level = motion::STATE.ease(level);
     let track = Rect {
         x: row.x + row.width.saturating_sub(WIDTH + theme::SPACE_S),
         y: row.y + row.height.saturating_sub(HEIGHT) / 2,
@@ -29,7 +30,7 @@ pub fn paint(
     } else {
         (theme.accent_fill, theme.muted, theme.on_fill)
     };
-    fill_rounded(canvas, track, HEIGHT / 2, theme.border, scale);
+    fill_rounded(canvas, track, HEIGHT / 2, theme.divider, scale);
     let hollow = Rect {
         x: track.x + theme::DIVIDER,
         y: track.y + theme::DIVIDER,

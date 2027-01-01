@@ -167,6 +167,20 @@ impl State {
                 .any(|fade| fade.animating(now))
     }
 
+    fn chip_colors(&self, theme: &Theme, now: Instant) -> (Option<u32>, u32) {
+        let active = self.active.level(now);
+        let hovered = self.hovered.level(now);
+        let pressed = self.pressed.level(now);
+        let idle = mix(theme.surface, theme.hover, hovered);
+        let chosen = mix(idle, theme.tint, active);
+        let background = mix(chosen, theme.pressed, pressed * (1.0 - active));
+        let resting = active == 0.0 && hovered == 0.0 && pressed == 0.0;
+        (
+            (!resting).then_some(background),
+            mix(theme.text, theme.accent_text, active),
+        )
+    }
+
     pub fn colors(&self, theme: &Theme, now: Instant) -> (Option<u32>, u32) {
         if self.disabled {
             let color = if self.readable {
@@ -176,8 +190,8 @@ impl State {
             };
             return (None, color);
         }
-        if self.tinted && self.active.on {
-            return (None, theme.accent_text);
+        if self.tinted {
+            return self.chip_colors(theme, now);
         }
         let active = self.active.level(now);
         let hovered = self.hovered.level(now);

@@ -7,6 +7,7 @@ pub const RADIUS: u32 = 8;
 pub const RADIUS_PANEL: u32 = 12;
 pub const RADIUS_CARD: u32 = 12;
 pub const RADIUS_SHEET: u32 = 16;
+pub const RADIUS_TOOLTIP: u32 = 6;
 pub const SHEET_EDGE: u32 = 12;
 pub const ICON_XS: u32 = 12;
 pub const ICON_S: u32 = 16;
@@ -125,6 +126,8 @@ const HOVER_LIGHTEN: f64 = 0.04;
 const PRESS_DARKEN: f64 = 0.06;
 const TINT: f64 = 0.03;
 const INK: f64 = 0.06;
+const DARK_TINT: f64 = 0.018;
+const DARK_INK: f64 = 0.028;
 
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
@@ -158,32 +161,32 @@ pub struct Theme {
 impl Theme {
     pub fn dark(accent: Accent) -> Self {
         let (lightness, chroma, hue) = accent.lightness_chroma_hue();
-        let gray = |l| lch(l, TINT, hue);
+        let gray = |l| lch(l, DARK_TINT, hue);
         Self {
-            bg: gray(0.09),
-            surface: gray(0.12),
-            hover: gray(0.235),
-            pressed: gray(0.29),
-            selected: gray(0.21),
-            selected_hover: gray(0.26),
-            selected_pressed: gray(0.30),
-            text: lch(0.93, INK, hue),
-            muted: lch(0.70, INK, hue),
+            bg: gray(0.04),
+            surface: gray(0.07),
+            hover: gray(0.14),
+            pressed: gray(0.19),
+            selected: gray(0.13),
+            selected_hover: gray(0.16),
+            selected_pressed: gray(0.22),
+            text: lch(0.88, DARK_INK, hue),
+            muted: lch(0.60, DARK_INK, hue),
             accent_text: lch(lightness, chroma, hue),
             accent_line_hover: lch(lightness + HOVER_LIGHTEN, chroma, hue),
             accent_line_pressed: lch(lightness - PRESS_DARKEN, chroma, hue),
-            on_accent_line: gray(0.12),
+            on_accent_line: gray(0.07),
             danger: lch(0.70, 0.34, 28.0),
-            border: gray(0.33),
-            divider: gray(0.27),
+            border: gray(0.18),
+            divider: gray(0.15),
             selection: lch(0.42, 0.12, hue),
-            row: gray(0.255),
-            row_hover: gray(0.29),
-            row_pressed: gray(0.33),
-            group: gray(0.175),
-            tint: lch(0.27, 0.07, hue),
+            row: gray(0.15),
+            row_hover: gray(0.18),
+            row_pressed: gray(0.21),
+            group: gray(0.095),
+            tint: lch(0.14, 0.055, hue),
             accent_fill: lch(lightness, chroma, hue),
-            on_fill: gray(0.12),
+            on_fill: gray(0.07),
         }
     }
 

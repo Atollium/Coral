@@ -90,7 +90,7 @@ impl Footer {
     ) {
         let style = Style {
             color: theme.text,
-            symbol: theme.accent_text,
+            symbol: theme.muted,
             muted: theme.muted,
             line: theme.divider,
             danger: theme.danger,

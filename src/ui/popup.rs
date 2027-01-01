@@ -18,7 +18,8 @@ use super::{
 pub const WIDTH: u32 = 220;
 pub const PADDING: u32 = theme::PANEL_PADDING;
 pub const GAP: u32 = theme::MENU_GAP;
-pub const SLIDE: f32 = 8.0;
+pub const SLIDE: f32 = 4.0;
+const SEPARATOR: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
@@ -117,6 +118,17 @@ impl Popup {
         }
     }
 
+    pub fn separate(&mut self, before: usize) {
+        let Some(top) = self.items.get(before).map(|item| item.area().y) else {
+            return;
+        };
+        for item in &mut self.items[before..] {
+            item.set_y(item.area().y + SEPARATOR);
+        }
+        self.dividers.push(top + (SEPARATOR - GAP) / 2);
+        self.size.1 += SEPARATOR;
+    }
+
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
@@ -136,6 +148,7 @@ impl Popup {
             Some(panel) => panel.go(width, motion::QUICK, Instant::now()),
             None => self.panel = Some(Tween::new(width)),
         }
+        self.radius = theme::RADIUS_TOOLTIP;
         if let Some(item) = self.items.first_mut() {
             item.content = parted(text);
         }

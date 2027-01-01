@@ -262,7 +262,9 @@ impl Coral {
         }
         content.items[0].state.disabled = !can_launch;
         content.items[0].state.readable = true;
+        content.separate(1);
         if windows > 0 {
+            content.separate(content.items.len() - 1);
             if let Some(close) = content.items.last_mut() {
                 close.warns = true;
             }
