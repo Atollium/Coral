@@ -177,6 +177,18 @@ fn joining(status: &Status, ssid: &[u8]) -> bool {
     status.joining.as_deref() == Some(ssid)
 }
 
+fn hold_order(new: &mut Status, old: &Status) {
+    let (Some(new), Some(old)) = (&mut new.wifi, &old.wifi) else {
+        return;
+    };
+    new.stations.sort_by_key(|station| {
+        let mut before = old.stations.iter();
+        before
+            .position(|other| other.ssid == station.ssid)
+            .unwrap_or(old.stations.len())
+    });
+}
+
 fn health(internet: Internet) -> Element {
     match internet {
         Internet::Reachable => parted_caption(reach(internet)),
@@ -284,12 +296,21 @@ impl Coral {
         );
         button.ghost = weak.then_some(Icon::WifiHigh);
         button.danger.set(troubled(connection), Instant::now());
+        button.badge = Some(Icon::Dot);
+        button.badged.set(troubled(connection), Instant::now());
     }
 
-    pub fn network_changed(&mut self, qh: &QueueHandle<Self>, status: Status) {
+    pub fn network_changed(&mut self, qh: &QueueHandle<Self>, mut status: Status) {
+        let hovered = self
+            .popup
+            .as_ref()
+            .is_some_and(|open| open.kind == Kind::Network && open.content.pointer.is_some());
         let Some(widget) = &mut self.network else {
             return;
         };
+        if hovered {
+            hold_order(&mut status, &widget.status);
+        }
         let renamed = text(&widget.status.connection) != text(&status.connection);
         let marked = widget.status.connection != status.connection;
         widget.status = status;
@@ -499,6 +520,8 @@ impl Coral {
         sheet.fact(&mut self.assets.text, warning, theme::CONTROL);
         let action = Action::Forget(ssid.to_vec());
         sheet.action(Icon::Forget, "Forget network", action).danger = Fade::at(true);
+        let back = Action::Show(Page::Station(ssid.to_vec()));
+        sheet.action(Icon::Close, "Cancel", back);
     }
 
     fn password_page(

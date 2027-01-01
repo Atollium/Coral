@@ -25,7 +25,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    popup::{Action, Kind},
+    popup::{bell_name, Action, Kind, Tool},
     services::{
         apps,
         notifications::{Control, Event, Note, Reason},
@@ -39,6 +39,7 @@ use crate::{
         popup::{Key, Popup},
         sheet::{Scroll, Sheet, LISTED, NAME},
         state::Fade,
+        text::Text,
         theme,
     },
 };
@@ -48,6 +49,7 @@ const SHOWN: usize = 3;
 const LASTS: Duration = Duration::from_secs(5);
 const PANEL: u32 = 500;
 const TITLE: u32 = NAME - theme::CONTROL_S;
+const RULED: u32 = 2 * theme::SPACE_S + theme::DIVIDER;
 
 struct Entry {
     note: Note,
@@ -174,6 +176,26 @@ fn stamp(at: &ZonedDateTime) -> String {
         "%-d %b"
     };
     at.strftime(format).to_string()
+}
+
+fn about(text: &mut Text, entry: &Entry) -> Element {
+    let mut parts = vec![Element::Caption(stamp(&entry.at))];
+    if entry.note.critical {
+        parts.push(Element::Rule);
+        parts.push(Element::Alert("Critical".into(), theme::CAPTION));
+    }
+    if !entry.note.body.is_empty() {
+        let lead = Element::Row(parts.clone()).size(text).0;
+        let room = TITLE.saturating_sub(lead + RULED);
+        let body = entry.note.body.replace('\n', " ");
+        parts.push(Element::Rule);
+        parts.push(Element::Detail(text.truncate_at(
+            &body,
+            room,
+            theme::CAPTION,
+        )));
+    }
+    Element::Row(parts)
 }
 
 fn title(note: &Note) -> &str {
@@ -464,6 +486,7 @@ impl Coral {
             return;
         };
         widget.quiet = !widget.quiet;
+        let named = bell_name(widget.quiet);
         let mut hushed = Vec::new();
         if widget.quiet {
             let entries = &widget.entries;
@@ -484,6 +507,7 @@ impl Coral {
         self.update_toast(qh);
         self.refresh_notification_panel(qh);
         self.update_bells(qh);
+        self.retitle_tip(qh, Tool::Notifications, Some(named.into()));
     }
 
     pub fn read_notes(&mut self, qh: &QueueHandle<Self>) {
@@ -545,6 +569,7 @@ impl Coral {
             sheet.fact(text, warning, theme::CONTROL);
             let clear = sheet.action(Icon::Forget, "Clear all", Action::ClearNotes);
             clear.danger = Fade::at(true);
+            sheet.action(Icon::Close, "Cancel", Action::AskToClear(false));
             return Some(sheet.finish(self.edge == Anchor::TOP));
         }
         let row = sheet.push(label("Do not disturb"), theme::CONTROL, Action::ToggleQuiet);
@@ -558,12 +583,7 @@ impl Coral {
             for entry in widget.history().skip(widget.scroll.first).take(LISTED) {
                 let id = entry.note.id;
                 let mut lines = vec![label(&text.truncate(title(&entry.note), TITLE))];
-                let mut detail = stamp(&entry.at);
-                if !entry.note.body.is_empty() {
-                    detail = format!("{detail} · {}", entry.note.body.replace('\n', " "));
-                }
-                let detail = text.truncate_at(&detail, TITLE, theme::CAPTION_MUTED);
-                lines.push(Element::Caption(detail));
+                lines.push(about(text, entry));
                 let content = Element::Row(vec![
                     Element::Image(entry.picture.clone(), theme::ICON_L),
                     Element::Stack(lines),

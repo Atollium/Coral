@@ -27,6 +27,7 @@ use crate::{
 };
 
 const LEAVE_DELAY: Duration = Duration::from_millis(200);
+const KEEP_OPEN: usize = 2;
 
 #[derive(Default)]
 pub struct Control {
@@ -39,6 +40,7 @@ pub struct Control {
     middle: Option<String>,
     popup_button: u32,
     keys: Option<(wl_surface::WlSurface, usize)>,
+    panel_keys: bool,
     last_bar: Option<wl_surface::WlSurface>,
 }
 
@@ -383,7 +385,7 @@ impl Coral {
         match (action, button) {
             (Action::Focus(window), BTN_MIDDLE) => window.close(),
             (Action::Activate(app), BTN_RIGHT) => {
-                self.open_popup(qh, index, Kind::Menu(app), serial);
+                self.follow_up(qh, index, Kind::Menu(app), serial, 0);
             }
             (Action::Nothing, _) => {}
             (Action::Station(ssid), _) => self.choose_station(qh, &ssid, button),
@@ -449,6 +451,11 @@ impl Coral {
                 self.order.save();
                 self.update_taskbars(qh);
             }
+            (Action::AskToClose(app), _) => {
+                self.follow_up(qh, index, Kind::CloseAll(app), serial, KEEP_OPEN);
+            }
+            (Action::Cancel, _) => self.close_popup(qh),
+            (Action::MoveApp(app, place), _) => self.move_app(qh, index, &app, place),
             (Action::CloseAll(app), _) => {
                 self.close_popup(qh);
                 for window in self.windows.of(&app) {
@@ -548,7 +555,7 @@ impl Coral {
             Kind::Notifications => bar.tool_at(x, y) == Some(Tool::Notifications),
             Kind::Calendar => bar.clock.area().contains(x, y),
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
-            Kind::Menu(_) | Kind::Tooltip(_) => false,
+            Kind::Menu(_) | Kind::CloseAll(_) | Kind::Name(_) | Kind::Tooltip(_) => false,
         });
         if !keep {
             self.close_popup(qh);
@@ -714,10 +721,61 @@ impl Coral {
         }
     }
 
+    fn follow_up(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        index: usize,
+        kind: Kind,
+        serial: Option<u32>,
+        focus: usize,
+    ) {
+        let open = self.popup.as_ref();
+        let keyed = open.is_some_and(|open| open.content.focus().is_some());
+        self.open_popup(qh, index, kind, serial);
+        if let Some(open) = self.popup.as_mut().filter(|_| keyed) {
+            open.content.set_focus(Some(focus));
+            self.draw_popup(qh);
+        }
+    }
+
+    fn move_app(&mut self, qh: &QueueHandle<Self>, index: usize, app: &str, place: usize) {
+        self.close_popup(qh);
+        self.order.reorder(app, place);
+        self.order.save();
+        self.update_taskbars(qh);
+        if self.control.keys.is_some() {
+            if let Some(task) = self.bars[index].taskbar.index_of(app) {
+                self.focus_stop(qh, index, Stop::Task(task));
+            }
+        }
+    }
+
+    pub fn keep_bar_focus(&mut self, index: usize) {
+        let surface = self.bars[index].layer.wl_surface();
+        let keys = self.control.keys.as_ref();
+        let keys = keys.filter(|keys| &keys.0 == surface && !self.control.panel_keys);
+        let Some(position) = keys.map(|keys| keys.1) else {
+            return;
+        };
+        let stops = self.bars[index].stops();
+        let position = position.min(stops.len().saturating_sub(1));
+        self.bars[index].focus(stops.get(position).copied());
+    }
+
+    pub fn leave_panel_keys(&mut self, qh: &QueueHandle<Self>) {
+        if self.control.panel_keys {
+            self.leave_keys(qh);
+        }
+    }
+
     pub fn leave_keys(&mut self, qh: &QueueHandle<Self>) {
+        self.control.panel_keys = false;
         let Some((surface, _)) = self.control.keys.take() else {
             return;
         };
+        if self.popup.as_ref().is_some_and(|open| open.kind.is_tip()) {
+            self.close_popup(qh);
+        }
         if let Some(index) = self.bar_index(&surface) {
             self.bars[index].focus(None);
             self.update_keyboard(index);
@@ -728,14 +786,37 @@ impl Coral {
     fn focus_key(&mut self, qh: &QueueHandle<Self>, index: usize, position: usize) {
         let surface = self.bars[index].layer.wl_surface().clone();
         self.control.keys = Some((surface, position));
+        self.control.panel_keys = false;
         let stop = self.bars[index].stops().get(position).copied();
         self.bars[index].focus(stop);
         self.update_keyboard(index);
         self.draw(qh, index);
+        match stop.and_then(|stop| self.stop_tip(index, stop)) {
+            Some(tip) => self.open_popup(qh, index, tip, None),
+            None => self.close_popup(qh),
+        }
+    }
+
+    fn focus_stop(&mut self, qh: &QueueHandle<Self>, index: usize, stop: Stop) {
+        let stops = self.bars[index].stops();
+        let position = stops.iter().position(|&other| other == stop);
+        self.focus_key(qh, index, position.unwrap_or(0));
+    }
+
+    fn stop_tip(&self, index: usize, stop: Stop) -> Option<Kind> {
+        match stop {
+            Stop::Launcher => Some(Kind::Tooltip(Tool::Launcher)),
+            Stop::Task(position) => Some(match self.bars[index].taskbar.app(position) {
+                Some(app) => Kind::Name(app.into()),
+                None => Kind::Tooltip(Tool::More),
+            }),
+            Stop::Tool(tool) => Some(Kind::Tooltip(tool)),
+            Stop::Clock => None,
+        }
     }
 
     pub fn key(&mut self, qh: &QueueHandle<Self>, key: Key, serial: u32) {
-        if let Some(open) = &mut self.popup {
+        if let Some(open) = self.popup.as_mut().filter(|open| !open.kind.is_tip()) {
             if let Some(mixer) = open
                 .mixer
                 .as_mut()
@@ -752,6 +833,15 @@ impl Coral {
                 self.scroll_devices_for_key(qh, key);
                 self.scroll_notes_for_key(qh, key);
                 self.scroll_calendar_for_key(qh, key);
+                let today = key == Key::Home;
+                if today
+                    && self
+                        .popup
+                        .as_ref()
+                        .is_some_and(|p| p.kind == Kind::Calendar)
+                {
+                    return;
+                }
                 let Some(open) = &mut self.popup else {
                     return;
                 };
@@ -783,7 +873,11 @@ impl Coral {
             return;
         };
         if key == Key::Close {
-            self.leave_keys(qh);
+            if self.popup.as_ref().is_some_and(|open| open.kind.is_tip()) {
+                self.close_popup(qh);
+            } else {
+                self.leave_keys(qh);
+            }
             return;
         }
         let stops = self.bars[index].stops();
@@ -794,6 +888,8 @@ impl Coral {
                 self.focus_key(qh, index, (position + count - 1) % count);
             }
             Key::Right | Key::Next => self.focus_key(qh, index, (position + 1) % count),
+            Key::Home => self.focus_key(qh, index, 0),
+            Key::End => self.focus_key(qh, index, count - 1),
             Key::Activate => self.activate_stop(qh, index, stops[position], serial),
             Key::Menu => self.stop_options(qh, index, stops[position], serial),
             _ => {}
@@ -805,9 +901,13 @@ impl Coral {
             Stop::Launcher => self.toggle_launcher(qh, index),
             Stop::Task(position) => {
                 let app = self.bars[index].taskbar.app(position).map(str::to_string);
-                match app {
-                    Some(app) => self.activate(qh, index, &app, None),
-                    None => self.open_popup(qh, index, Kind::Overflow, Some(serial)),
+                let Some(app) = app else {
+                    self.open_from_keys(qh, index, Kind::Overflow, serial);
+                    return;
+                };
+                self.activate(qh, index, &app, None);
+                if self.previewing().is_some() {
+                    self.focus_entry(qh);
                 }
             }
             Stop::Clock => self.open_from_keys(qh, index, Kind::Calendar, serial),
@@ -827,8 +927,12 @@ impl Coral {
 
     fn open_from_keys(&mut self, qh: &QueueHandle<Self>, index: usize, kind: Kind, serial: u32) {
         self.open_popup(qh, index, kind, Some(serial));
+        self.focus_entry(qh);
+    }
+
+    fn focus_entry(&mut self, qh: &QueueHandle<Self>) {
         if let Some(open) = &mut self.popup {
-            open.content.set_focus(Some(0));
+            open.content.set_focus(open.content.entry());
         }
         self.draw_popup(qh);
     }
@@ -838,7 +942,7 @@ impl Coral {
             Stop::Task(position) => {
                 let app = self.bars[index].taskbar.app(position).map(str::to_string);
                 if let Some(app) = app {
-                    self.open_popup(qh, index, Kind::Menu(app), Some(serial));
+                    self.open_from_keys(qh, index, Kind::Menu(app), serial);
                 }
             }
             Stop::Tool(Tool::Volume) => self.toggle_mute(qh),
@@ -860,9 +964,10 @@ impl Coral {
         let Some(open) = &mut self.popup else {
             return;
         };
-        open.content.set_focus(Some(0));
+        open.content.set_focus(open.content.entry());
         let surface = self.bars[index].layer.wl_surface().clone();
         self.control.keys = Some((surface, 0));
+        self.control.panel_keys = true;
         self.update_keyboard(index);
     }
 
@@ -888,21 +993,14 @@ impl Coral {
                 self.close_popup(&qh);
                 let focused = self.windows.apps().into_iter().find(|a| a.focused);
                 let task = focused.and_then(|a| self.bars[index].taskbar.index_of(&a.id));
-                let stop = Stop::Task(task.unwrap_or(0));
-                let stops = self.bars[index].stops();
-                let position = stops.iter().position(|&other| other == stop);
-                self.focus_key(&qh, index, position.unwrap_or(0));
+                self.focus_stop(&qh, index, Stop::Task(task.unwrap_or(0)));
             }
             Command::Activate(number) => {
                 let entries = self.order.entries(&self.windows.apps());
                 if let Some(entry) = entries.get(number - 1) {
                     let position = self.bars[index].taskbar.index_of(&entry.id);
                     if let Some(position) = position.filter(|_| entry.windows > 1) {
-                        let stops = self.bars[index].stops();
-                        let stop = Stop::Task(position);
-                        if let Some(at) = stops.iter().position(|&other| other == stop) {
-                            self.focus_key(&qh, index, at);
-                        }
+                        self.focus_stop(&qh, index, Stop::Task(position));
                     }
                     self.activate(&qh, index, &entry.id, None);
                 }

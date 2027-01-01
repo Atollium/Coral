@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
@@ -8,7 +8,7 @@ use crate::{
         icon::Icon,
         layout::{label, Element},
         motion::Tween,
-        popup::{Key, Popup},
+        popup::Popup,
         state::Fade,
         theme::Theme,
         Assets,
@@ -21,8 +21,9 @@ pub enum Target {
     Confirm(Action),
 }
 
-const CANCEL: usize = 1;
-const CONFIRM: usize = 2;
+const CONFIRM: usize = 1;
+const CANCEL: usize = 2;
+const SETTLE: Duration = Duration::from_millis(400);
 
 pub enum Choice {
     Nothing,
@@ -65,6 +66,7 @@ pub struct Menu {
     pub y: u32,
     pub target: Target,
     pub appear: Tween,
+    opened: Instant,
     toward: f32,
 }
 
@@ -80,6 +82,7 @@ impl Menu {
             y: 0,
             target,
             appear: Tween::appear(Instant::now()),
+            opened: Instant::now(),
             toward,
         }
     }
@@ -106,17 +109,19 @@ impl Menu {
 
     pub fn confirm(action: Action, keyed: bool, assets: &mut Assets) -> Self {
         let question = format!("{}?", action.name());
-        let rows = vec![label(&question), label("Cancel"), action_row(action)];
+        let rows = vec![label(&question), action_row(action), label("Cancel")];
         let mut menu = Self::new(rows, Target::Confirm(action), 1.0, assets);
         menu.popup.items[0].state.disabled = true;
         menu.popup.items[0].state.readable = true;
         menu.popup.items[CONFIRM].danger = Fade::at(true);
         if keyed {
-            for _ in 0..=CANCEL {
-                menu.popup.key(Key::Next);
-            }
+            menu.popup.set_focus(Some(CANCEL));
         }
         menu
+    }
+
+    pub fn hasty(&self) -> bool {
+        matches!(self.target, Target::Confirm(_)) && self.opened.elapsed() < SETTLE
     }
 
     pub fn animating(&self, now: Instant) -> bool {

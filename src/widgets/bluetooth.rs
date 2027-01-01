@@ -173,6 +173,15 @@ impl Widget {
     }
 }
 
+fn hold_order(new: &mut Status, old: &Status) {
+    new.devices.sort_by_key(|device| {
+        let mut before = old.devices.iter();
+        before
+            .position(|other| other.path == device.path)
+            .unwrap_or(old.devices.len())
+    });
+}
+
 fn with_battery(
     state: Element,
     battery: Option<u8>,
@@ -276,11 +285,18 @@ impl Coral {
         button.content = icon(symbol);
     }
 
-    pub fn bluetooth_changed(&mut self, qh: &QueueHandle<Self>, status: Status) {
+    pub fn bluetooth_changed(&mut self, qh: &QueueHandle<Self>, mut status: Status) {
+        let hovered = self
+            .popup
+            .as_ref()
+            .is_some_and(|open| open.kind == Kind::Bluetooth && open.content.pointer.is_some());
         let before = self.bluetooth_tip();
         let Some(widget) = &mut self.bluetooth else {
             return;
         };
+        if hovered {
+            hold_order(&mut status, &widget.status);
+        }
         let asked = status.prompt.is_some() && widget.status.prompt != status.prompt;
         let browse = status.browse.clone();
         if let Some(path) = browse.filter(|_| widget.status.browse != status.browse) {
@@ -449,6 +465,7 @@ impl Coral {
                         Some(running) if running.device == *path => {
                             let stop = Action::StopTransfer;
                             let row = sheet.action(Icon::Close, "Cancel transfer", stop);
+                            row.warns = true;
                             row.state.disabled = running.stage == Stage::Choosing;
                         }
                         _ => {
@@ -490,11 +507,12 @@ impl Coral {
             Page::Forget(path) => {
                 let device = widget.device(path)?;
                 let back = Action::ShowDevices(Page::Details(path.clone()));
-                sheet.heading(text, &device.name, back);
+                sheet.heading(text, &device.name, back.clone());
                 let warning = "It will have to be paired again.";
                 sheet.fact(text, warning, theme::CONTROL);
                 let action = Action::ForgetDevice(path.clone());
                 sheet.action(Icon::Forget, "Forget device", action).danger = Fade::at(true);
+                sheet.action(Icon::Close, "Cancel", back);
             }
             Page::Rename(path) => {
                 let device = widget.device(path)?;

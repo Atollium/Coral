@@ -31,7 +31,7 @@ Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Volume (output and 
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab, which also reach the foot row. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. A foot row has the user name, settings and power options; options that end the session ask first. No shortcut hints are written in the interface.
+- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab, which also reach the foot row. Type to search all apps; arrows, Page Up and Page Down move; Enter starts; Escape or a click outside closes. Right-click pins to the taskbar. A foot row has the user name and power options; options that end the session ask first, with Cancel focused. No shortcut hints are written in the interface.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -54,7 +54,7 @@ Modelled on Windows 11. It is finished when everything below works.
 - **Left-click, several windows:** open the previews to pick one.
 - **Left-click, pinned and closed:** start the app.
 - **Middle-click or Shift+click:** start a new window.
-- **Right-click:** menu with the app's name (new window), Pin or Unpin, and Close window or Close all.
+- **Right-click:** menu with the app's name (new window), Pin or Unpin, Move left or right, and Close window or Close all (asks first).
 - **Drag:** reorder. The order of pinned apps is saved.
 
 ### Hover popup and window previews
@@ -85,7 +85,10 @@ The reduced motion option turns all of these off. No frames are requested when n
 ### Keyboard
 
 - Compositor shortcuts run commands such as `coral taskbar focus` and `coral taskbar activate 3`.
-- Arrows move along the whole bar: launcher, apps, widgets, clock and minimize. Enter activates, the menu key does what a right-click does, Escape leaves.
+- Arrows move along the whole bar: launcher, apps, widgets, clock and minimize. Home and End jump to its ends. Enter activates, the menu key does what a right-click does, Escape leaves.
+- The focused button shows its tooltip at once; Escape hides it first.
+- Popups opened from the keyboard start on a control that changes nothing, and closing one returns to the bar.
+- Sliders take Left and Right, Page Up and Page Down, Home and End.
 
 ### What previews need
 
@@ -140,7 +143,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 ## Calendar
 
 - **Click the clock:** a popup with the time including seconds in large text, the full date under it and one month.
-- **Month:** starts on Monday, always six weeks. Today is filled with the accent and days of other months are muted. Days are display only.
+- **Month:** starts on Monday, always six weeks. Today is filled with the accent, in its deeper shade in light mode, and days of other months are muted. Days are display only.
 - **Moving:** the arrows or scrolling change the month, and the month name, clickable only while another month is shown, returns to today.
 - **Keyboard:** `coral calendar` opens or closes it. Page Up and Page Down change the month, Home returns to today, Escape closes.
 - **Idle:** it updates once a second only while open.
@@ -152,6 +155,8 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
 - **Reduced motion:** a config option turns animations off.
+- **Confirming:** Cancel sits where the click that asked was, and the power menu ignores clicks on its confirmation for 400 ms.
+- **Lists under the pointer:** networks and devices keep their order while the pointer is over them.
 
 ## Also in version 1
 

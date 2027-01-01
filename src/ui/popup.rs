@@ -9,7 +9,7 @@ use super::{
     layout::{parted, Element},
     motion::{self, Tween},
     scrollbar::{self, Scrollbar},
-    state::{Input, Rect},
+    state::{Fade, Input, Rect},
     text_input::TextInput,
     theme::{self, Theme},
     Assets,
@@ -33,6 +33,7 @@ pub enum Key {
     PageUp,
     PageDown,
     Home,
+    End,
 }
 
 #[derive(Default)]
@@ -166,7 +167,19 @@ impl Popup {
         match key {
             Key::Close => response.close = true,
             Key::Activate | Key::Menu => response.chosen = self.focus,
-            Key::PageUp | Key::PageDown | Key::Home => {}
+            Key::PageUp | Key::PageDown => {}
+            Key::Home | Key::End => {
+                let open = |item: &Button| !item.state.disabled;
+                let end = if key == Key::Home {
+                    self.items.iter().position(open)
+                } else {
+                    self.items.iter().rposition(open)
+                };
+                if end.is_some() {
+                    self.set_focus(end);
+                    response.redraw = true;
+                }
+            }
             _ if count > 0 => {
                 let back = matches!(key, Key::Previous | Key::Left);
                 let from = self.focus.unwrap_or(if back { 0 } else { count - 1 });
@@ -209,6 +222,16 @@ impl Popup {
 
     pub fn focus(&self) -> Option<usize> {
         self.focus
+    }
+
+    pub fn entry(&self) -> Option<usize> {
+        let open = |item: &Button| !item.state.disabled;
+        let calm = |item: &Button| {
+            let destroys = item.warns || item.danger != Fade::at(false);
+            open(item) && item.switch.is_none() && !destroys
+        };
+        let safe = self.items.iter().position(calm);
+        safe.or_else(|| self.items.iter().position(open))
     }
 
     pub fn set_focus(&mut self, focus: Option<usize>) {

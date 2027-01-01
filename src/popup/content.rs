@@ -13,7 +13,7 @@ use crate::{
         icon::Icon,
         layout::{image, label, parted, Element},
         popup::{Popup, GAP, PADDING},
-        state::Rect,
+        state::{Fade, Rect},
         theme,
     },
 };
@@ -27,6 +27,8 @@ const CLOSE: u32 = theme::CONTROL_S;
 #[derive(Clone, PartialEq)]
 pub enum Kind {
     Menu(String),
+    CloseAll(String),
+    Name(String),
     Previews(String),
     Overflow,
     Mixer,
@@ -35,6 +37,20 @@ pub enum Kind {
     Bluetooth,
     Notifications,
     Calendar,
+}
+
+impl Kind {
+    pub fn is_tip(&self) -> bool {
+        matches!(self, Kind::Tooltip(_) | Kind::Name(_))
+    }
+}
+
+pub fn bell_name(quiet: bool) -> &'static str {
+    if quiet {
+        "Do not disturb"
+    } else {
+        Tool::Notifications.name()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -98,7 +114,10 @@ pub enum Action {
     Show(crate::widgets::network::Page),
     Launch(String),
     Pin(String, bool),
+    AskToClose(String),
     CloseAll(String),
+    Cancel,
+    MoveApp(String, usize),
     Focus(Window),
     Close(Window),
     Activate(String),
@@ -132,7 +151,7 @@ impl Coral {
         let windows = self.windows.of(app);
 
         if windows.is_empty() {
-            return Some(self.tooltip(&name, []));
+            return Some(self.tooltip_within(&name, TIP, []));
         }
 
         let count = windows.len() as u32;
@@ -214,13 +233,22 @@ impl Coral {
         }];
         rows.push(label(if pinned { "Unpin" } else { "Pin" }));
         actions.push(Action::Pin(app.into(), !pinned));
-        if windows > 0 {
-            rows.push(label(if windows == 1 {
-                "Close window"
-            } else {
-                "Close all"
-            }));
+        if let Some((place, count)) = self.bars[index].taskbar.place_in_group(app) {
+            if place > 0 {
+                rows.push(label("Move left"));
+                actions.push(Action::MoveApp(app.into(), place - 1));
+            }
+            if place + 1 < count {
+                rows.push(label("Move right"));
+                actions.push(Action::MoveApp(app.into(), place + 1));
+            }
+        }
+        if windows == 1 {
+            rows.push(label("Close window"));
             actions.push(Action::CloseAll(app.into()));
+        } else if windows > 1 {
+            rows.push(label("Close all"));
+            actions.push(Action::AskToClose(app.into()));
         }
         let mut content = Popup::new(rows, &mut self.assets);
         for item in &mut content.items {
@@ -236,6 +264,32 @@ impl Coral {
         Some(Built {
             content,
             actions,
+            windows: Vec::new(),
+            passive: false,
+        })
+    }
+
+    fn confirm_close(&mut self, app: &str) -> Option<Built> {
+        let count = self.windows.of(app).len();
+        if count == 0 {
+            return None;
+        }
+        let question = format!("Close {count} windows?");
+        let rows = vec![label(&question), label("Close all"), label("Cancel")];
+        let mut content = Popup::new(rows, &mut self.assets);
+        for item in &mut content.items {
+            item.left = true;
+        }
+        content.items[0].state.disabled = true;
+        content.items[0].state.readable = true;
+        content.items[1].danger = Fade::at(true);
+        Some(Built {
+            content,
+            actions: vec![
+                Action::Nothing,
+                Action::CloseAll(app.into()),
+                Action::Cancel,
+            ],
             windows: Vec::new(),
             passive: false,
         })
@@ -335,16 +389,17 @@ impl Coral {
             }
             Kind::Tooltip(Tool::Notifications) => {
                 let quiet = self.notifications.as_ref()?.quiet();
-                let name = if quiet {
-                    "Do not disturb"
-                } else {
-                    Tool::Notifications.name()
-                };
-                Some(self.tooltip(name, []))
+                Some(self.tooltip(bell_name(quiet), []))
             }
             Kind::Tooltip(tool) => Some(self.tooltip(tool.name(), [])),
             Kind::Previews(app) => self.previews(index, app),
             Kind::Menu(app) => self.menu(index, app),
+            Kind::CloseAll(app) => self.confirm_close(app),
+            Kind::Name(app) => {
+                let info = self.bars[index].taskbar.info(app);
+                let name = info.map_or_else(|| app.clone(), |i| i.name.clone());
+                Some(self.tooltip_within(&name, TIP, []))
+            }
             Kind::Overflow => {
                 let apps = self.bars[index].taskbar.hidden().to_vec();
                 if apps.is_empty() {

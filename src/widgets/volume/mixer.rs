@@ -38,6 +38,8 @@ const ICON_X: u32 = theme::DIVIDER_INSET - (SMALL - theme::ICON) / 2;
 const NAMED: u32 = WIDTH - 2 * MARGIN - 2 * INSET - theme::ICON_XS - theme::SPACE_S;
 const DEVICES: usize = 6;
 const APPS: usize = 7;
+const LEAP: i32 = 2;
+const WHOLE: i32 = 200;
 const DEVICES_TAB: usize = 0;
 const APPS_TAB: usize = 1;
 pub const SIZE: (u32, u32) = (
@@ -733,6 +735,10 @@ impl Mixer {
             }
             (Key::Left, Stop::Slider(target)) => self.step(*target, -1),
             (Key::Right, Stop::Slider(target)) => self.step(*target, 1),
+            (Key::PageDown, Stop::Slider(target)) => self.step(*target, -LEAP),
+            (Key::PageUp, Stop::Slider(target)) => self.step(*target, LEAP),
+            (Key::Home, Stop::Slider(target)) => self.step(*target, -WHOLE),
+            (Key::End, Stop::Slider(target)) => self.step(*target, WHOLE),
             (Key::Activate, Stop::Slider(target)) => self
                 .rows
                 .iter()

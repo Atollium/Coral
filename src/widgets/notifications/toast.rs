@@ -75,7 +75,7 @@ fn wrap(text: &mut Text, body: &str) -> Vec<String> {
     if words.is_empty() {
         return Vec::new();
     }
-    let style = theme::CAPTION_MUTED;
+    let style = theme::CAPTION;
     let mut fit = 1;
     while fit < words.len() && text.measure(&words[..=fit].join(" "), style).0 <= TITLE {
         fit += 1;
@@ -118,7 +118,10 @@ impl Coral {
             let note = &entry.note;
             let (start, first) = (y, items.len());
             let mut lines = vec![label(&text.truncate(title(note), TITLE))];
-            lines.extend(wrap(text, &note.body).into_iter().map(Element::Caption));
+            if note.critical {
+                lines.push(Element::Alert("Critical".into(), theme::CAPTION));
+            }
+            lines.extend(wrap(text, &note.body).into_iter().map(Element::Detail));
             let content = Element::Row(vec![
                 Element::Image(entry.picture.clone(), theme::ICON_L),
                 Element::Stack(lines),

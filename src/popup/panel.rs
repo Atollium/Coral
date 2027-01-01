@@ -48,7 +48,10 @@ impl Coral {
         for (i, (item, action)) in content.items.iter_mut().zip(&actions).enumerate() {
             let listed = content.list.as_ref().is_some_and(|l| l.items.contains(&i));
             let length = if listed { motion::QUICK } else { motion::SLOW };
-            let Some(at) = open.actions.iter().position(|old| old == action) else {
+            let nth = actions[..i].iter().filter(|new| *new == action).count();
+            let alike = open.actions.iter().enumerate();
+            let found = alike.filter(|(_, old)| *old == action).nth(nth);
+            let Some((at, _)) = found else {
                 if listed && scrolled != 0.0 {
                     item.glide_from(item.area().y as f32 + scrolled, length, now);
                 } else if moving {
@@ -93,7 +96,8 @@ impl Coral {
         }
         if let Some(focused) = focused {
             let same = actions.iter().position(|action| *action == focused);
-            content.set_focus(same.or(content.field.is_none().then_some(0)));
+            let entry = content.entry().filter(|_| content.field.is_none());
+            content.set_focus(same.or(entry));
         }
         if !opening {
             content.turn_from(&open.content, side, now);

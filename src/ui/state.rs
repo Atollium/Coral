@@ -198,10 +198,10 @@ impl State {
             )
         } else {
             (
-                theme.accent,
-                theme.accent_hover,
-                theme.accent_pressed,
-                theme.on_accent,
+                theme.accent_text,
+                theme.accent_line_hover,
+                theme.accent_line_pressed,
+                theme.on_accent_line,
             )
         };
         let background = mix(

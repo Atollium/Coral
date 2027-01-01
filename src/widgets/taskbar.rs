@@ -14,7 +14,7 @@ use crate::{
     },
 };
 
-const MIN_TILE: u32 = 28;
+const MIN_TILE: u32 = theme::CONTROL;
 const DRAG_START: f64 = 8.0;
 
 struct Item {
@@ -53,15 +53,24 @@ pub struct Response {
 }
 
 fn fit(count: usize, room: u32) -> (usize, u32) {
-    if count == 0 {
-        return (0, TILE);
+    let full = (count as u32 * (TILE + SPACING)).saturating_sub(SPACING);
+    if full <= room {
+        return (count, TILE);
     }
     let slots = ((room + SPACING) / (MIN_TILE + SPACING)) as usize;
     if count > slots {
         return (slots.saturating_sub(1), MIN_TILE);
     }
-    let width = ((room + SPACING) / count as u32).saturating_sub(SPACING);
-    (count, width.clamp(MIN_TILE, TILE))
+    (count, MIN_TILE)
+}
+
+fn square(x: u32, y: u32, side: u32) -> Rect {
+    Rect {
+        x,
+        y: y + (TILE - side) / 2,
+        width: side,
+        height: side,
+    }
 }
 
 fn start(count: usize, width: u32, bar_width: u32, min: u32, max: u32) -> u32 {
@@ -131,7 +140,7 @@ impl Taskbar {
             item.button.state.set_active(entry.focused);
             changed |= item.x.target() != x as f32 || item.button.area().width != width;
             item.x.go(x as f32, motion::SLOW, now);
-            item.button.set_width(width);
+            item.button.place(square(x, y, width));
             x += width + SPACING;
             self.items.push(item);
         }
@@ -157,8 +166,7 @@ impl Taskbar {
                 .more
                 .get_or_insert_with(|| Button::tile(x, y, icon(crate::ui::icon::Icon::More)));
             changed |= more.area().x != x;
-            more.set_x(x);
-            more.set_width(width);
+            more.place(square(x, y, width));
         } else {
             self.more = None;
         }
@@ -221,6 +229,13 @@ impl Taskbar {
 
     pub fn index_of(&self, app: &str) -> Option<usize> {
         self.open().position(|item| item.app == app)
+    }
+
+    pub fn place_in_group(&self, app: &str) -> Option<(usize, usize)> {
+        let pinned = self.open().find(|item| item.app == app)?.pinned;
+        let group = || self.open().filter(move |item| item.pinned == pinned);
+        let place = group().position(|item| item.app == app)?;
+        Some((place, group().count()))
     }
 
     pub fn app(&self, index: usize) -> Option<&str> {
@@ -359,8 +374,8 @@ mod tests {
         assert_eq!(start(30, TILE, 1000, 48, 900), 48);
         assert_eq!(start(10, TILE, 1000, 48, 600), 164);
         assert_eq!(fit(2, 500), (2, TILE));
-        assert_eq!(fit(12, 424), (12, 31));
-        assert_eq!(fit(30, 316), (9, MIN_TILE));
+        assert_eq!(fit(11, 392), (11, MIN_TILE));
+        assert_eq!(fit(30, 316), (7, MIN_TILE));
     }
 
     #[test]

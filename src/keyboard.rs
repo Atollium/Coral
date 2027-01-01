@@ -72,6 +72,7 @@ impl Keyboard {
                 syms::Page_Up => Some(Key::PageUp),
                 syms::Page_Down => Some(Key::PageDown),
                 syms::Home => Some(Key::Home),
+                syms::End => Some(Key::End),
                 syms::Left => Some(Key::Left),
                 syms::Right => Some(Key::Right),
                 syms::Menu => Some(Key::Menu),

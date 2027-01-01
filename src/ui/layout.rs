@@ -16,6 +16,7 @@ pub enum Element {
     Badge(Icon),
     Label(String),
     Caption(String),
+    Detail(String),
     Muted(String),
     Display(String),
     Alert(String, theme::Type),
@@ -103,6 +104,7 @@ impl Element {
             Element::Badge(_) => (theme::ICON_XS, theme::ICON_XS),
             Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
+            Element::Detail(detail) => text.measure(detail, theme::CAPTION),
             Element::Muted(muted) => text.measure(muted, theme::BODY_MUTED),
             Element::Display(display) => text.measure(display, theme::DISPLAY),
             Element::Alert(alert, size) => text.measure(alert, *size),
@@ -208,6 +210,7 @@ impl Element {
             }
             (Element::Label(a), Element::Label(b))
             | (Element::Caption(a), Element::Caption(b))
+            | (Element::Detail(a), Element::Detail(b))
             | (Element::Alert(a, _), Element::Alert(b, _))
                 if words(a).eq(words(b)) =>
             {
@@ -302,6 +305,18 @@ impl Element {
                     theme::CAPTION_MUTED,
                     scale,
                     super::faded(style.muted, style.opacity),
+                    x * scale,
+                    y * scale,
+                );
+            }
+            Element::Detail(text) => {
+                let scale = style.scale;
+                assets.text.draw(
+                    canvas,
+                    text,
+                    theme::CAPTION,
+                    scale,
+                    super::faded(style.color, style.opacity),
                     x * scale,
                     y * scale,
                 );

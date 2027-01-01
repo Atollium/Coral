@@ -16,7 +16,7 @@ const HEIGHT: f32 = 12.0;
 const GROW: f32 = 3.0;
 const GAP: f32 = 3.0;
 const READOUT: u32 = 36;
-const BEFORE_READOUT: u32 = theme::SPACE_S + theme::SPACE_XS;
+const BEFORE_READOUT: u32 = theme::SPACE_S;
 pub const EDGE: u32 = 2;
 
 pub struct Slider {
@@ -148,16 +148,16 @@ impl Slider {
         let height = HEIGHT + GROW * (hovered + pressed);
         pill(at - HANDLE / 2.0, at + HANDLE / 2.0, height, color);
 
-        let (width, height) = assets.text.measure(&self.readout, theme::BODY_MUTED);
+        let (width, height) = assets.text.measure(&self.readout, theme::BODY);
         let x = (self.area.x + self.area.width).saturating_sub(width) * scale;
         let y = (self.area.y + self.area.height.saturating_sub(height) / 2) * scale;
         let text = &mut assets.text;
         text.draw(
             canvas,
             &self.readout,
-            theme::BODY_MUTED,
+            theme::BODY,
             scale,
-            theme::BODY_MUTED.color(theme),
+            theme::BODY.color(theme),
             x,
             y,
         );

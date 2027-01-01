@@ -259,6 +259,7 @@ impl Coral {
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         self.place_clock(index);
+        self.keep_bar_focus(index);
         let top_edge = self.edge == Anchor::TOP;
         let opened = self
             .popup

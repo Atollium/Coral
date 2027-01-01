@@ -42,9 +42,8 @@ const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
     (Icon::Gear, "System", &["System", "Settings"]),
     (Icon::Wrench, "Utilities", &["Utility", "Office"]),
 ];
-const SETTINGS: usize = 0;
-const POWER: usize = 1;
-const BUTTONS: [Icon; 2] = [Icon::Gear, Icon::Power];
+const POWER: usize = 0;
+const BUTTONS: [Icon; 1] = [Icon::Power];
 const PINNED: usize = 0;
 const ALL: usize = 1;
 
@@ -136,7 +135,6 @@ impl Launcher {
             matches: Vec::new(),
             icons: HashMap::new(),
         };
-        launcher.footer.disable(SETTINGS);
         launcher.refresh(order, assets);
         launcher
     }
@@ -272,22 +270,18 @@ impl Launcher {
         true
     }
 
-    fn press_button(&mut self, button: usize, keyed: bool, assets: &mut Assets) {
-        match button {
-            SETTINGS => {}
-            _ => {
-                let mut menu = Menu::power(session::actions(), assets);
-                if keyed {
-                    menu.popup.key(Key::Next);
-                }
-                self.open_power_menu(menu);
-            }
+    fn press_power(&mut self, keyed: bool, assets: &mut Assets) {
+        let mut menu = Menu::power(session::actions(), assets);
+        if keyed {
+            menu.popup.key(Key::Next);
         }
+        self.open_power_menu(menu);
     }
 
     fn focus_button(&mut self, button: Option<usize>) {
         self.focus = button;
         self.footer.focus(button);
+        self.tabs.focus(None);
     }
 
     fn cycle(&mut self, back: bool) {
@@ -295,13 +289,11 @@ impl Launcher {
         let count = tabs + BUTTONS.len();
         let at = self.focus.map_or(self.tab, |button| tabs + button);
         let step = if back { count - 1 } else { 1 };
-        let mut next = (at + step) % count;
-        if next == tabs + SETTINGS {
-            next = (next + step) % count;
-        }
+        let next = (at + step) % count;
         if next < tabs {
             self.focus_button(None);
             self.show(next);
+            self.tabs.focus(Some(next));
         } else {
             self.focus_button(Some(next - tabs));
         }
@@ -318,7 +310,8 @@ impl Launcher {
             return Outcome::Idle;
         };
         let choice = menu.target.choice(item);
-        if matches!(choice, Choice::Nothing) {
+        let hasty = !keyed && menu.hasty() && matches!(choice, Choice::Run(_));
+        if hasty || matches!(choice, Choice::Nothing) {
             return Outcome::Redraw;
         }
         self.close_menu();
@@ -371,8 +364,8 @@ impl Launcher {
             self.focus_button(None);
         }
         let (footer, button) = self.footer.handle(input);
-        if let Some(button) = button {
-            self.press_button(button, false, assets);
+        if button.is_some() {
+            self.press_power(false, assets);
         }
         let field = self.panel.input.handle(input, &mut assets.text);
         let (rows, chosen) = self.panel.list.handle(input);
@@ -411,8 +404,8 @@ impl Launcher {
                 return Outcome::Redraw;
             }
             Edit::Submit => {
-                if let Some(button) = self.focus {
-                    self.press_button(button, true, assets);
+                if self.focus.is_some() {
+                    self.press_power(true, assets);
                     return Outcome::Redraw;
                 }
             }

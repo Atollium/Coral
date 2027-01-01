@@ -46,7 +46,7 @@ use crate::{
     widgets::volume::mixer::Mixer,
 };
 
-pub use content::{Action, Kind, Tool};
+pub use content::{bell_name, Action, Kind, Tool};
 
 const OFFSET: i32 = theme::SCREEN_GAP as i32;
 
@@ -185,7 +185,9 @@ impl Coral {
         };
         let bar = &self.bars[index];
         let area = match &kind {
-            Kind::Menu(app) | Kind::Previews(app) => bar.taskbar.anchor(app),
+            Kind::Menu(app) | Kind::CloseAll(app) | Kind::Name(app) | Kind::Previews(app) => {
+                bar.taskbar.anchor(app)
+            }
             Kind::Overflow => bar.taskbar.more_area(),
             Kind::Mixer => bar.tool_area(Tool::Volume),
             Kind::Network => bar.tool_area(Tool::Network),
@@ -295,11 +297,11 @@ impl Coral {
         }
         if open.kind == Kind::Notifications {
             self.rewind_notes();
-            self.leave_keys(qh);
+            self.leave_panel_keys(qh);
         }
         if open.kind == Kind::Calendar {
             self.stop_calendar();
-            self.leave_keys(qh);
+            self.leave_panel_keys(qh);
         }
         if let Some(index) = self.bar_index(&open.parent) {
             self.update_keyboard(index);
@@ -470,6 +472,7 @@ impl PopupHandler for Coral {
             .is_some_and(|open| &open.surface == surface)
         {
             self.close_popup(qh);
+            self.leave_keys(qh);
         }
         if self
             .closing_popup
