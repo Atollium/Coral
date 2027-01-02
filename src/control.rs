@@ -40,6 +40,7 @@ pub struct Control {
     middle: Option<String>,
     right: Option<Tool>,
     popup_button: u32,
+    press_serial: u32,
     keys: Option<(wl_surface::WlSurface, usize)>,
     panel_keys: bool,
     last_bar: Option<wl_surface::WlSurface>,
@@ -59,7 +60,9 @@ impl Coral {
             .as_ref()
             .is_some_and(|p| p.grabbed && &p.parent == surface);
         let keys = self.control.keys.as_ref().is_some_and(|k| &k.0 == surface);
-        let mode = if popup || keys {
+        let mode = if popup {
+            KeyboardInteractivity::OnDemand
+        } else if keys {
             KeyboardInteractivity::Exclusive
         } else {
             KeyboardInteractivity::None
@@ -323,8 +326,11 @@ impl Coral {
         let (input, button, serial) = match event.kind {
             Enter { .. } | Motion { .. } => (Input::At(x, y), 0, 0),
             Leave { .. } => (Input::Gone, 0, 0),
-            Press { button, serial, .. } => (Input::Press, button, serial),
-            Release { button, serial, .. } => (Input::Release, button, serial),
+            Press { button, serial, .. } => {
+                self.control.press_serial = serial;
+                (Input::Press, button, serial)
+            }
+            Release { button, .. } => (Input::Release, button, self.control.press_serial),
             _ => return,
         };
         if !matches!(button, 0 | BTN_LEFT | BTN_MIDDLE | BTN_RIGHT) {

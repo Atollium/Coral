@@ -1,6 +1,6 @@
 pub mod mixer;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use smithay_client_toolkit::reexports::client::QueueHandle;
 
@@ -19,11 +19,13 @@ use crate::{
 
 const STEP: u32 = 5;
 const QUIET_LIMIT: u32 = 49;
+const SCROLL_QUIET: Duration = Duration::from_secs(1);
 
 pub struct Volume {
     control: Control,
     pub sound: Sound,
     scrolled: f64,
+    scrolled_at: Option<Instant>,
 }
 
 impl Volume {
@@ -32,6 +34,7 @@ impl Volume {
             control,
             sound: Sound::default(),
             scrolled: 0.0,
+            scrolled_at: None,
         }
     }
 }
@@ -112,11 +115,14 @@ impl Coral {
         let bar_changed =
             volume.sound.output != sound.output || muted(&volume.sound) != muted(&sound);
         volume.sound = sound;
+        let scrolling = volume
+            .scrolled_at
+            .is_some_and(|at| at.elapsed() < SCROLL_QUIET);
         if bar_changed {
             self.show_output(qh);
         }
         self.refresh_volume_popup(qh);
-        if let Some(notice) = notice.filter(|_| !self.showing_volume()) {
+        if let Some(notice) = notice.filter(|_| !scrolling && !self.showing_volume()) {
             self.show_osd(qh, notice);
         }
     }
@@ -225,6 +231,9 @@ impl Coral {
         }
         let mut new = old.at(stepped(old.percent(), steps));
         new.muted = false;
+        if let Some(volume) = &mut self.volume {
+            volume.scrolled_at = Some(Instant::now());
+        }
         self.apply_volume(qh, Change::Volume(Target::Output, new));
     }
 }
