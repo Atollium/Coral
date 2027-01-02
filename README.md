@@ -152,6 +152,7 @@ theme = "dark"
 bar = "bottom"
 clock = "24-hour"
 reduced_motion = false
+hide_date = false
 ```
 
 `theme` can be `"light"`, `bar` can be `"top"` and `clock` can be `"12-hour"`.
@@ -167,6 +168,7 @@ Bind these to keys in your compositor:
 - `coral notifications`: opens or closes the notification history.
 - `coral calendar`: opens or closes the calendar.
 - `coral clipboard`: opens or closes the clipboard history.
+- `coral settings`: opens the settings window.
 - `coral timer 10m`: starts a countdown. `90s`, `1h30m` and plain minutes work too.
 - `coral timer toggle` and `coral timer reset`: pause, resume, repeat or reset it.
 - `coral stopwatch toggle` and `coral stopwatch reset`: the same for the stopwatch.

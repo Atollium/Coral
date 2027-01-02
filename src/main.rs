@@ -8,6 +8,7 @@ mod keyboard;
 mod overlay;
 mod popup;
 mod services;
+mod transition;
 mod ui;
 mod widgets;
 
@@ -43,6 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "notifications",
             "calendar",
             "clipboard",
+            "settings",
             "timer",
             "stopwatch",
         ]
@@ -51,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let line = args.join(" ");
         if ipc::parse(&line).is_none() {
             return Err(
-                "usage: coral launcher | coral notifications | coral calendar | coral clipboard | coral timer <length, like 10m or 1h30m> | coral timer toggle | coral timer reset | coral stopwatch toggle | coral stopwatch reset | coral taskbar focus | coral taskbar activate <number>"
+                "usage: coral launcher | coral notifications | coral calendar | coral clipboard | coral settings | coral timer <length, like 10m or 1h30m> | coral timer toggle | coral timer reset | coral stopwatch toggle | coral stopwatch reset | coral taskbar focus | coral taskbar activate <number>"
                     .into(),
             );
         }
@@ -85,6 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         theme: config.theme(),
         config,
         settings: None,
+        transition: None,
         seats: SeatState::new(&globals, &qh),
         pointer: None,
         cursor: CursorIcon::Default,

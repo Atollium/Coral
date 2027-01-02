@@ -30,6 +30,7 @@ const MARGIN: u32 = theme::SPACE_S;
 const CLOCK_PADDING: u32 = theme::SPACE_S;
 const CLOCK_TEXT: theme::Type = theme::CAPTION;
 const DATE_TEXT: theme::Type = theme::CAPTION_MUTED;
+const WIDEST_TIME: &str = "00:00 PM";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Stop {
@@ -201,8 +202,10 @@ impl Coral {
     fn clock_width(&mut self) -> u32 {
         let [time, date] = &self.time;
         let text = &mut self.assets.text;
+        let widest = text.measure(WIDEST_TIME, CLOCK_TEXT).0;
         time.width(text, CLOCK_TEXT)
             .max(date.width(text, DATE_TEXT))
+            .max(widest)
     }
 
     fn place_clock(&mut self, index: usize) -> u32 {
@@ -362,7 +365,11 @@ impl Coral {
             let [time, date] = &self.time;
             let text = &mut self.assets.text;
             let time_height = text.measure("", CLOCK_TEXT).1;
-            let date_height = text.measure("", DATE_TEXT).1;
+            let date_height = if clock::date_hidden() {
+                0
+            } else {
+                text.measure("", DATE_TEXT).1
+            };
             let right = bar.clock.area().x + bar.clock.area().width - CLOCK_PADDING;
             let top = theme::BAR_HEIGHT.saturating_sub(time_height + date_height) / 2;
             for (line, size, y) in [

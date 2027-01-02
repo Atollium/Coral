@@ -135,7 +135,7 @@ fn gray(lightness: f64) -> u32 {
     lch(lightness, 0.0, 0.0)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Theme {
     pub bg: u32,
     pub surface: u32,
@@ -160,6 +160,32 @@ pub struct Theme {
 }
 
 impl Theme {
+    pub fn blend(&self, to: &Self, amount: f32) -> Self {
+        let between = |from: u32, to: u32| mix(from, to, amount);
+        Self {
+            bg: between(self.bg, to.bg),
+            surface: between(self.surface, to.surface),
+            hover: between(self.hover, to.hover),
+            pressed: between(self.pressed, to.pressed),
+            selected: between(self.selected, to.selected),
+            selected_hover: between(self.selected_hover, to.selected_hover),
+            selected_pressed: between(self.selected_pressed, to.selected_pressed),
+            thumb: between(self.thumb, to.thumb),
+            border: between(self.border, to.border),
+            divider: between(self.divider, to.divider),
+            outline: between(self.outline, to.outline),
+            faint: between(self.faint, to.faint),
+            text: between(self.text, to.text),
+            muted: between(self.muted, to.muted),
+            accent: between(self.accent, to.accent),
+            accent_hover: between(self.accent_hover, to.accent_hover),
+            accent_pressed: between(self.accent_pressed, to.accent_pressed),
+            on_accent: between(self.on_accent, to.on_accent),
+            danger: between(self.danger, to.danger),
+            selection: between(self.selection, to.selection),
+        }
+    }
+
     pub fn dark(accent: Accent) -> Self {
         let (chroma, hue) = accent.chroma_hue();
         let fill = lch(DARK_ACCENT, chroma, hue);

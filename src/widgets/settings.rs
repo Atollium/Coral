@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-use resvg::tiny_skia::PixmapMut;
+use jiff::ZonedDateTime;
+use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
 use smithay_client_toolkit::{
     delegate_xdg_window,
     reexports::{
@@ -25,20 +26,50 @@ use crate::{
     app::Coral,
     config::{Appearance, Config, Hours, Position},
     ui::{
+        border,
         button::Button,
         dialog::{Dialog, Picked},
+        fill_rounded,
         icon::Icon,
         layout::{label, Element},
         popup::Key,
         state::{Fade, Input, Rect},
-        theme::{self, Accent},
+        theme::{self, Accent, Theme},
+        Assets,
     },
 };
 
-const SIZE: (u32, u32) = (520, 360);
-const TABS: [(Icon, &str); 2] = [(Icon::Brightness, "Appearance"), (Icon::Desktop, "Bar")];
+const SIZE: (u32, u32) = (560, 500);
+const TABS: [(Icon, &str); 3] = [
+    (Icon::Brightness, "Appearance"),
+    (Icon::Desktop, "Bar"),
+    (Icon::Gear, "About"),
+];
 const APPEARANCE: usize = 0;
-const COLUMNS: u32 = 4;
+const BAR: usize = 1;
+const INSET: u32 = theme::SPACE_S;
+const PREVIEW: u32 = 48;
+const SAMPLE: u32 = theme::CONTROL_S;
+const SWATCH: u32 = theme::CONTROL;
+const DOT: u32 = 24;
+const ACCENTS: [(&str, Accent); 7] = [
+    ("Red", Accent::Red),
+    ("Orange", Accent::Orange),
+    ("Yellow", Accent::Yellow),
+    ("Green", Accent::Green),
+    ("Blue", Accent::Blue),
+    ("Purple", Accent::Purple),
+    ("Pink", Accent::Pink),
+];
+const ABOUT: [&str; 7] = [
+    "A minimal, fast Wayland desktop shell",
+    "By Atollium, MIT license",
+    "github.com/Atollium/Coral",
+    "Icons by MingCute",
+    "Hanken Grotesk and Geist Mono fonts",
+    "Text rendering by Clearstem",
+    "Settings: ~/.config/coral/config.toml",
+];
 
 #[derive(Clone, Copy)]
 enum Choice {
@@ -47,6 +78,10 @@ enum Choice {
     ReducedMotion,
     Bar(Position),
     Clock(Hours),
+    ShowDate,
+    AskReset,
+    KeepSettings,
+    Reset,
 }
 
 impl Choice {
@@ -57,6 +92,8 @@ impl Choice {
             Self::ReducedMotion => config.reduced_motion = !config.reduced_motion,
             Self::Bar(bar) => config.bar = bar,
             Self::Clock(clock) => config.clock = clock,
+            Self::ShowDate => config.hide_date = !config.hide_date,
+            Self::AskReset | Self::KeepSettings | Self::Reset => {}
         }
     }
 
@@ -67,16 +104,118 @@ impl Choice {
             Self::ReducedMotion => config.reduced_motion,
             Self::Bar(bar) => config.bar == bar,
             Self::Clock(clock) => config.clock == clock,
+            Self::ShowDate => !config.hide_date,
+            Self::AskReset | Self::KeepSettings | Self::Reset => false,
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Art {
+    Card(Rect),
+    Theme(Rect, Appearance),
+    Screen(Rect, Position),
+    Sample(Rect),
+    Swatch(Rect, Accent, bool),
+}
+
+fn inside(area: Rect, x: u32, y: u32, width: u32, height: u32) -> Rect {
+    Rect {
+        x: area.x + x,
+        y: area.y + y,
+        width,
+        height,
+    }
+}
+
+impl Art {
+    fn under(self, canvas: &mut PixmapMut, theme: &Theme, config: &Config, scale: u32) {
+        match self {
+            Self::Card(area) => border(canvas, area, theme::RADIUS, theme.divider, scale),
+            Self::Theme(area, appearance) => {
+                let shown = match appearance {
+                    Appearance::Dark => Theme::dark(config.accent),
+                    Appearance::Light => Theme::light(config.accent),
+                };
+                fill_rounded(canvas, area, theme::RADIUS, shown.bg, scale);
+                border(canvas, area, theme::RADIUS, theme.border, scale);
+                let panel = inside(area, 8, 8, area.width - 16, area.height - 16);
+                fill_rounded(canvas, panel, theme::RADIUS, shown.surface, scale);
+                let words = inside(panel, 8, 8, panel.width / 2, 4);
+                fill_rounded(canvas, words, 2, shown.text, scale);
+                let more = inside(panel, 8, 20, panel.width / 3, 4);
+                fill_rounded(canvas, more, 2, shown.muted, scale);
+                let mark = inside(panel, panel.width - 24, 8, 16, 16);
+                fill_rounded(canvas, mark, 8, shown.accent, scale);
+            }
+            Self::Screen(area, position) => {
+                fill_rounded(canvas, area, theme::RADIUS, theme.bg, scale);
+                border(canvas, area, theme::RADIUS, theme.border, scale);
+                let y = match position {
+                    Position::Top => 4,
+                    Position::Bottom => area.height - 12,
+                };
+                let bar = inside(area, 4, y, area.width - 8, 8);
+                fill_rounded(canvas, bar, 2, theme.accent, scale);
+            }
+            Self::Sample(area) => {
+                let track = inside(area, 0, 2, 32, 20);
+                fill_rounded(canvas, track, 10, theme.accent, scale);
+                fill_rounded(
+                    canvas,
+                    inside(track, 15, 3, 14, 14),
+                    7,
+                    theme.on_accent,
+                    scale,
+                );
+                let rail = inside(area, 48, 10, 160, 4);
+                fill_rounded(canvas, rail, 2, theme.border, scale);
+                fill_rounded(canvas, inside(rail, 0, 0, 96, 4), 2, theme.accent, scale);
+                fill_rounded(canvas, inside(area, 138, 6, 12, 12), 6, theme.accent, scale);
+                let pill = inside(area, 224, 0, 72, area.height);
+                fill_rounded(canvas, pill, theme::RADIUS, theme.accent, scale);
+            }
+            Self::Swatch(..) => {}
+        }
+    }
+
+    fn over(self, canvas: &mut PixmapMut, assets: &mut Assets, config: &Config, scale: u32) {
+        let Self::Swatch(area, accent, chosen) = self else {
+            return;
+        };
+        let shown = match config.theme {
+            Appearance::Dark => Theme::dark(accent),
+            Appearance::Light => Theme::light(accent),
+        };
+        let margin = (SWATCH - DOT) / 2;
+        let dot = inside(area, margin, margin, DOT, DOT);
+        fill_rounded(canvas, dot, DOT / 2, shown.accent, scale);
+        if !chosen {
+            return;
+        }
+        let check = assets
+            .icons
+            .get(Icon::Check, true, theme::ICON_S * scale, shown.on_accent);
+        let offset = (DOT - theme::ICON_S) / 2;
+        canvas.draw_pixmap(
+            ((dot.x + offset) * scale) as i32,
+            ((dot.y + offset) * scale) as i32,
+            check,
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
     }
 }
 
 struct Page {
     area: Rect,
     bottom: u32,
+    card: u32,
     notes: Vec<Button>,
     items: Vec<Button>,
     choices: Vec<Choice>,
+    art: Vec<Art>,
 }
 
 impl Page {
@@ -84,23 +223,43 @@ impl Page {
         Self {
             area,
             bottom: area.y,
+            card: area.y,
             notes: Vec::new(),
             items: Vec::new(),
             choices: Vec::new(),
+            art: Vec::new(),
         }
     }
 
+    fn row(&self, height: u32) -> Rect {
+        Rect {
+            x: self.area.x + INSET,
+            y: self.bottom,
+            width: self.area.width - 2 * INSET,
+            height,
+        }
+    }
+
+    fn open(&mut self) {
+        self.card = self.bottom;
+        self.bottom += INSET;
+    }
+
+    fn close(&mut self) {
+        self.bottom += INSET;
+        self.art.push(Art::Card(Rect {
+            x: self.area.x,
+            y: self.card,
+            width: self.area.width,
+            height: self.bottom - self.card,
+        }));
+        self.bottom += INSET;
+    }
+
     fn note(&mut self, content: Element) -> &mut Button {
-        let mut note = Button::sized(
-            Rect {
-                x: self.area.x,
-                y: self.bottom,
-                width: self.area.width,
-                height: theme::CONTROL_S,
-            },
-            content,
-        );
+        let mut note = Button::sized(self.row(theme::CONTROL_S), content);
         note.left = true;
+        note.inset = 0;
         note.state.subtle = true;
         note.state.on_surface = true;
         self.bottom += theme::CONTROL_S;
@@ -109,84 +268,168 @@ impl Page {
         &mut self.notes[last]
     }
 
-    fn group(&mut self, name: &str, choices: &[(&str, Choice)], config: &Config) {
-        self.note(Element::Caption(name.into()));
-        let width = (self.area.width - (COLUMNS - 1) * theme::SPACE_XS) / COLUMNS;
-        for (index, &(text, choice)) in (0..).zip(choices) {
-            let area = Rect {
-                x: self.area.x + index % COLUMNS * (width + theme::SPACE_XS),
-                y: self.bottom + index / COLUMNS * (theme::CONTROL + theme::SPACE_XS),
-                width,
-                height: theme::CONTROL,
-            };
-            let mut button = Button::sized(area, label(text));
-            button.state.subtle = true;
+    fn caption(&mut self, text: &str) {
+        self.note(Element::Caption(text.into()));
+    }
+
+    fn add(&mut self, area: Rect, content: Element, choice: Choice) -> &mut Button {
+        let mut button = Button::sized(area, content);
+        button.state.subtle = true;
+        self.items.push(button);
+        self.choices.push(choice);
+        let last = self.items.len() - 1;
+        &mut self.items[last]
+    }
+
+    fn tiles(&mut self, tiles: [(&str, Choice, fn(Rect) -> Art); 2], config: &Config) {
+        let row = self.row(PREVIEW);
+        let width = (row.width - theme::SPACE_XS) / 2;
+        for (index, (text, choice, art)) in (0..).zip(tiles) {
+            let x = index * (width + theme::SPACE_XS);
+            self.art.push(art(inside(row, x, 0, width, PREVIEW)));
+            let under = inside(row, x, PREVIEW + theme::SPACE_XS, width, theme::CONTROL);
+            let button = self.add(under, label(text), choice);
             button.outlined = true;
             if choice.current(config) {
                 button.state.show_active();
             }
-            self.items.push(button);
-            self.choices.push(choice);
         }
-        let rows = (choices.len() as u32).div_ceil(COLUMNS);
-        self.bottom += rows * (theme::CONTROL + theme::SPACE_XS) + theme::SPACE_S;
+        self.bottom += PREVIEW + theme::SPACE_XS + theme::CONTROL;
     }
 
-    fn switch(&mut self, name: &str, choice: Choice, config: &Config) {
-        let area = Rect {
-            x: self.area.x,
-            y: self.bottom,
-            width: self.area.width,
-            height: theme::CONTROL,
-        };
-        let mut button = Button::sized(area, label(name));
+    fn switch(&mut self, name: &str, choice: Choice, example: &str, config: &Config) {
+        let area = self.row(theme::CONTROL);
+        let on = choice.current(config);
+        let button = self.add(area, label(name), choice);
         button.left = true;
-        button.state.subtle = true;
-        button.switch = Some(Fade::at(choice.current(config)));
-        self.items.push(button);
-        self.choices.push(choice);
-        self.bottom += theme::CONTROL + theme::SPACE_S;
+        button.inset = 0;
+        button.switch = Some(Fade::at(on));
+        self.bottom += theme::CONTROL;
+        self.caption(example);
     }
-}
 
-fn page(tab: usize, area: Rect, config: &Config) -> Page {
-    let mut page = Page::new(area);
-    if tab == APPEARANCE {
-        let themes = [
-            ("Dark", Choice::Theme(Appearance::Dark)),
-            ("Light", Choice::Theme(Appearance::Light)),
-        ];
-        page.group("Theme", &themes, config);
-        let accents = [
-            ("Red", Choice::Accent(Accent::Red)),
-            ("Orange", Choice::Accent(Accent::Orange)),
-            ("Yellow", Choice::Accent(Accent::Yellow)),
-            ("Green", Choice::Accent(Accent::Green)),
-            ("Blue", Choice::Accent(Accent::Blue)),
-            ("Purple", Choice::Accent(Accent::Purple)),
-            ("Pink", Choice::Accent(Accent::Pink)),
-        ];
-        page.group("Accent color", &accents, config);
-        page.switch("Reduced motion", Choice::ReducedMotion, config);
-    } else {
-        let positions = [
-            ("Bottom", Choice::Bar(Position::Bottom)),
-            ("Top", Choice::Bar(Position::Top)),
-        ];
-        page.group("Position", &positions, config);
-        let clocks = [
-            ("24-hour", Choice::Clock(Hours::TwentyFour)),
-            ("12-hour", Choice::Clock(Hours::Twelve)),
-        ];
-        page.group("Clock", &clocks, config);
+    fn accents(&mut self, config: &Config) {
+        let name = ACCENTS
+            .iter()
+            .find(|(_, accent)| *accent == config.accent)
+            .map_or("", |(name, _)| name);
+        self.caption(&format!("Accent color: {name}"));
+        self.art.push(Art::Sample(self.row(SAMPLE)));
+        self.bottom += SAMPLE + INSET;
+        let row = self.row(SWATCH);
+        for (index, (_, accent)) in (0..).zip(ACCENTS) {
+            let area = inside(row, index * (SWATCH + theme::SPACE_XS), 0, SWATCH, SWATCH);
+            let chosen = accent == config.accent;
+            let choice = Choice::Accent(accent);
+            let button = self.add(area, Element::Row(Vec::new()), choice);
+            if chosen {
+                button.state.show_active();
+            }
+            self.art.push(Art::Swatch(area, accent, chosen));
+        }
+        self.bottom += SWATCH;
     }
-    page
+
+    fn appearance(&mut self, config: &Config) {
+        self.open();
+        self.caption("Theme");
+        self.tiles(
+            [
+                ("Dark", Choice::Theme(Appearance::Dark), |area| {
+                    Art::Theme(area, Appearance::Dark)
+                }),
+                ("Light", Choice::Theme(Appearance::Light), |area| {
+                    Art::Theme(area, Appearance::Light)
+                }),
+            ],
+            config,
+        );
+        self.close();
+        self.open();
+        self.accents(config);
+        self.close();
+        self.open();
+        let example = "Panels and the bar change at once, without sliding";
+        self.switch("Reduced motion", Choice::ReducedMotion, example, config);
+        self.close();
+    }
+
+    fn bar(&mut self, config: &Config) {
+        self.open();
+        self.caption("Position");
+        self.tiles(
+            [
+                ("Bottom", Choice::Bar(Position::Bottom), |area| {
+                    Art::Screen(area, Position::Bottom)
+                }),
+                ("Top", Choice::Bar(Position::Top), |area| {
+                    Art::Screen(area, Position::Top)
+                }),
+            ],
+            config,
+        );
+        self.close();
+        self.open();
+        self.caption("Clock format");
+        let row = self.row(theme::CONTROL);
+        let width = (row.width - theme::SPACE_XS) / 2;
+        let formats = [("21:04", Hours::TwentyFour), ("9:04 PM", Hours::Twelve)];
+        for (index, (text, hours)) in (0..).zip(formats) {
+            let x = index * (width + theme::SPACE_XS);
+            let area = inside(row, x, 0, width, theme::CONTROL);
+            let choice = Choice::Clock(hours);
+            let button = self.add(area, label(text), choice);
+            button.outlined = true;
+            if choice.current(config) {
+                button.state.show_active();
+            }
+        }
+        self.bottom += theme::CONTROL + INSET;
+        let today = ZonedDateTime::now().strftime("%a %-d %b").to_string();
+        let example = format!("Shows {today} under the time");
+        self.switch("Show date", Choice::ShowDate, &example, config);
+        self.close();
+    }
+
+    fn about(&mut self, confirming: bool) {
+        self.open();
+        self.note(Element::Title(format!(
+            "Coral {}",
+            env!("CARGO_PKG_VERSION")
+        )));
+        for line in ABOUT {
+            self.caption(line);
+        }
+        self.close();
+        self.open();
+        self.caption("Puts every setting back to how Coral came");
+        let first = self.row(theme::CONTROL);
+        if !confirming {
+            let button = self.add(first, label("Reset settings"), Choice::AskReset);
+            button.outlined = true;
+            button.danger = Fade::at(true);
+            self.bottom += theme::CONTROL;
+            self.close();
+            return;
+        }
+        self.add(first, label("Cancel"), Choice::KeepSettings)
+            .outlined = true;
+        self.bottom += theme::CONTROL + theme::SPACE_XS;
+        let second = self.row(theme::CONTROL);
+        let button = self.add(second, label("Reset all settings"), Choice::Reset);
+        button.outlined = true;
+        button.danger = Fade::at(true);
+        self.bottom += theme::CONTROL;
+        self.close();
+    }
 }
 
 pub struct Settings {
     window: Window,
     dialog: Dialog,
     choices: Vec<Choice>,
+    art: Vec<Art>,
+    confirming: bool,
     error: Option<String>,
     size: (u32, u32),
     scale: i32,
@@ -201,12 +444,18 @@ impl Settings {
     }
 
     fn refresh(&mut self, config: &Config) {
-        let mut page = page(self.dialog.tab(), self.dialog.content(), config);
+        let mut page = Page::new(self.dialog.content());
+        match self.dialog.tab() {
+            APPEARANCE => page.appearance(config),
+            BAR => page.bar(config),
+            _ => page.about(self.confirming),
+        }
         if let Some(error) = &self.error {
             let note = page.note(Element::Caption(error.clone()));
             note.danger = Fade::at(true);
         }
         self.choices = page.choices;
+        self.art = page.art;
         self.dialog.fill(page.notes, page.items);
     }
 }
@@ -229,6 +478,8 @@ impl Coral {
             window,
             dialog: Dialog::new("Settings", &TABS, SIZE),
             choices: Vec::new(),
+            art: Vec::new(),
+            confirming: false,
             error: None,
             size: SIZE,
             scale: 1,
@@ -260,6 +511,7 @@ impl Coral {
             Picked::Redraw => {}
             Picked::Close => return self.close_settings(),
             Picked::Tab(tab) => {
+                settings.confirming = false;
                 settings.dialog.select(tab);
                 settings.refresh(&self.config);
             }
@@ -267,7 +519,13 @@ impl Coral {
                 let Some(&choice) = settings.choices.get(item) else {
                     return;
                 };
-                settings.error = Config::save(|config| choice.apply(config)).err();
+                settings.confirming = matches!(choice, Choice::AskReset);
+                let saved = match choice {
+                    Choice::AskReset | Choice::KeepSettings => Ok(()),
+                    Choice::Reset => Config::reset(),
+                    _ => Config::save(|config| choice.apply(config)),
+                };
+                settings.error = saved.err();
                 settings.refresh(&self.config);
             }
         }
@@ -332,7 +590,7 @@ impl Coral {
         true
     }
 
-    fn draw_settings(&mut self, qh: &QueueHandle<Self>) {
+    pub fn draw_settings(&mut self, qh: &QueueHandle<Self>) {
         let Some(settings) = self.settings.as_mut().filter(|s| s.configured) else {
             return;
         };
@@ -347,9 +605,24 @@ impl Coral {
         let now = Instant::now();
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
             let scale = settings.scale as u32;
-            settings
-                .dialog
-                .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
+            let (theme, config, art) = (&self.theme, &self.config, &settings.art);
+            settings.dialog.paint(
+                &mut pixmap,
+                theme,
+                &mut self.assets,
+                scale,
+                now,
+                |canvas, _| {
+                    for piece in art {
+                        piece.under(canvas, theme, config, scale);
+                    }
+                },
+                |canvas, assets| {
+                    for piece in art {
+                        piece.over(canvas, assets, config, scale);
+                    }
+                },
+            );
         }
         let surface = settings.window.wl_surface();
         if !settings.frame_pending && settings.dialog.animating(now) {

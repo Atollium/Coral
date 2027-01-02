@@ -13,6 +13,15 @@ use jiff::ZonedDateTime;
 use crate::ui::ticker::Ticker;
 
 static TWELVE_HOURS: AtomicBool = AtomicBool::new(false);
+static DATE_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+pub fn hide_date(hidden: bool) {
+    DATE_HIDDEN.store(hidden, Ordering::Relaxed);
+}
+
+pub fn date_hidden() -> bool {
+    DATE_HIDDEN.load(Ordering::Relaxed)
+}
 
 pub fn use_twelve_hours(twelve: bool) {
     TWELVE_HOURS.store(twelve, Ordering::Relaxed);
@@ -41,7 +50,7 @@ pub fn show([time, date]: &mut [Ticker; 2]) {
     let (hours, day) = text.split_once('\n').unwrap_or((&text, ""));
     let now = Instant::now();
     time.set(hours, now);
-    date.set(day, now);
+    date.set(if date_hidden() { "" } else { day }, now);
 }
 
 fn format(time: &ZonedDateTime) -> String {

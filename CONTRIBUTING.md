@@ -7,6 +7,7 @@ Read [SPEC.md](SPEC.md) first. It holds the decisions and rules.
     src/
       main.rs      startup and event loop
       config.rs    the config file
+      transition.rs theme and bar position animations
       app.rs       shared state and Wayland event handlers
       bar.rs       the bar surface and drawing
       popup.rs     popup surfaces; popup/ holds what goes in them

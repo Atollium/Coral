@@ -31,6 +31,7 @@ pub struct Config {
     pub bar: Position,
     pub clock: Hours,
     pub reduced_motion: bool,
+    pub hide_date: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -94,10 +95,19 @@ impl Config {
         let path = file().ok_or("No home folder")?;
         let mut config = Self::read(Some(&path)).ok_or("Fix config.toml before saving")?;
         change(&mut config);
-        let text = toml::to_string(&config).map_err(|error| error.to_string())?;
+        config.write(&path)
+    }
+
+    pub fn reset() -> Result<(), String> {
+        let path = file().ok_or("No home folder")?;
+        Self::default().write(&path)
+    }
+
+    fn write(&self, path: &Path) -> Result<(), String> {
+        let text = toml::to_string(self).map_err(|error| error.to_string())?;
         path.parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(&path, text))
+            .and_then(|()| fs::write(path, text))
             .map_err(|error| {
                 eprintln!("coral: could not save {}: {error}", path.display());
                 "Could not save config.toml".into()
@@ -133,6 +143,7 @@ impl Config {
     pub fn apply_globals(&self) {
         motion::set_reduced(self.reduced_motion);
         clock::use_twelve_hours(self.clock == Hours::Twelve);
+        clock::hide_date(self.hide_date);
     }
 }
 
@@ -188,16 +199,9 @@ impl Coral {
         self.take_popup(qh);
         self.closing_popup = None;
         config.apply_globals();
-        self.theme = config.theme();
-        self.edge = config.edge();
         self.config = config;
-        for bar in &self.bars {
-            bar.layer
-                .set_anchor(self.edge | Anchor::LEFT | Anchor::RIGHT);
-        }
+        self.restyle(qh, config.theme(), config.edge());
         self.tick_clock(qh);
-        self.move_toast(qh);
-        self.move_osds(qh);
         self.refresh_settings(qh);
     }
 }

@@ -1,12 +1,13 @@
 use std::time::Instant;
 
-use resvg::tiny_skia::PixmapMut;
+use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
 use super::{
     button::Button,
     divider, fill_rounded,
     icon::Icon,
     layout::Element,
+    motion::{self, Tween},
     popup::Key,
     state::{Input, Rect},
     tabs::Tabs,
@@ -17,6 +18,7 @@ use super::{
 const HEADER: u32 = theme::CONTROL_L;
 const SIDEBAR: u32 = 136;
 const PADDING: u32 = theme::SPACE_S;
+const TURN: f32 = 16.0;
 
 pub enum Picked {
     Idle,
@@ -36,6 +38,7 @@ pub struct Dialog {
     notes: Vec<Button>,
     items: Vec<Button>,
     focus: Option<usize>,
+    turned: Tween,
 }
 
 impl Dialog {
@@ -75,6 +78,7 @@ impl Dialog {
             notes: Vec::new(),
             items: Vec::new(),
             focus: None,
+            turned: Tween::new(1.0),
         }
     }
 
@@ -94,6 +98,11 @@ impl Dialog {
     }
 
     pub fn select(&mut self, tab: usize) {
+        if tab != self.tab {
+            self.turned = Tween::new(0.0);
+            self.turned.go(1.0, motion::SLOW, Instant::now());
+            self.items.clear();
+        }
         self.tab = tab;
         self.tabs.select(tab);
     }
@@ -190,10 +199,12 @@ impl Dialog {
 
     pub fn animating(&self, now: Instant) -> bool {
         self.tabs.animating(now)
+            || self.turned.animating(now)
             || self.close.animating(now)
             || self.items.iter().any(|item| item.animating(now))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &self,
         canvas: &mut PixmapMut,
@@ -201,6 +212,8 @@ impl Dialog {
         assets: &mut Assets,
         scale: u32,
         now: Instant,
+        under: impl FnOnce(&mut PixmapMut, &mut Assets),
+        over: impl FnOnce(&mut PixmapMut, &mut Assets),
     ) {
         let whole = Rect {
             x: 0,
@@ -209,13 +222,28 @@ impl Dialog {
             height: canvas.height() / scale,
         };
         fill_rounded(canvas, whole, 0, theme.surface, scale);
+        let Some(mut page) = Pixmap::new(canvas.width(), canvas.height()) else {
+            return;
+        };
+        let mut layer = page.as_mut();
+        under(&mut layer, assets);
+        for button in self.notes.iter().chain(&self.items) {
+            button.paint(&mut layer, theme, assets, scale, now);
+        }
+        over(&mut layer, assets);
+        let turned = self.turned.value(now).clamp(0.0, 1.0);
+        let paint = PixmapPaint {
+            opacity: turned,
+            ..PixmapPaint::default()
+        };
+        let down = (TURN * (1.0 - turned) * scale as f32).round() as i32;
+        canvas.draw_pixmap(0, down, page.as_ref(), &paint, Transform::identity(), None);
         divider(canvas, 0, HEADER, whole.width, false, theme.divider, scale);
         let side = PADDING + SIDEBAR + PADDING;
         let below = whole.height.saturating_sub(HEADER);
         divider(canvas, side, HEADER, below, true, theme.divider, scale);
         self.tabs.paint(canvas, theme, assets, scale, now);
-        let header = [&self.title, &self.close];
-        for button in header.into_iter().chain(&self.notes).chain(&self.items) {
+        for button in [&self.title, &self.close] {
             button.paint(canvas, theme, assets, scale, now);
         }
     }

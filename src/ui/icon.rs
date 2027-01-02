@@ -248,6 +248,10 @@ impl Icons {
             .map(Pixmap::as_ref)
     }
 
+    pub fn forget_tinted(&mut self) {
+        self.cache.clear();
+    }
+
     pub fn get(&mut self, icon: Icon, filled: bool, size: u32, color: u32) -> PixmapRef<'_> {
         self.cache
             .entry((icon, filled, size, color))

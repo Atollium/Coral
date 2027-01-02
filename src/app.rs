@@ -52,6 +52,7 @@ pub struct Coral {
     pub theme: theme::Theme,
     pub config: crate::config::Config,
     pub settings: Option<crate::widgets::settings::Settings>,
+    pub transition: Option<crate::transition::Transition>,
     pub seats: SeatState,
     pub pointer: Option<ThemedPointer>,
     pub cursor: CursorIcon,

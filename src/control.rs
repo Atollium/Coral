@@ -1044,6 +1044,7 @@ impl Coral {
             Command::Notifications => self.toggle_panel(&qh, index, Kind::Notifications),
             Command::Calendar => self.toggle_panel(&qh, index, Kind::Calendar),
             Command::Clipboard => self.toggle_panel(&qh, index, Kind::Clipboard),
+            Command::Settings => self.open_settings(&qh),
             Command::Timer(length) => self.start_countdown(&qh, length),
             Command::ToggleTimer => self.toggle_countdown(&qh),
             Command::ResetTimer => self.reset_countdown(&qh),
