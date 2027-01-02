@@ -405,7 +405,6 @@ impl Coral {
             (Action::DismissNote(id), _) => self.dismiss_note(qh, id),
             (Action::ClearNotes, _) => self.clear_notes(qh),
             (Action::AskToClear(clearing), _) => self.ask_to_clear(qh, clearing),
-            (Action::ThisMonth, _) => self.show_this_month(qh),
             (Action::StepMonth(months), _) => self.step_month(qh, months),
             (Action::ToggleWifi, _) => self.toggle_wifi(),
             (Action::ToggleBluetooth, _) => self.toggle_bluetooth(),

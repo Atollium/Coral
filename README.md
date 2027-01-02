@@ -88,9 +88,9 @@ show them while another notification server is running.
 
 ## Calendar
 
-Click the clock for the time, the date and a month that starts on Monday. The
-arrows and the wheel change the month, and its name returns to today. Page Up,
-Page Down and Home do the same from the keyboard, and Escape closes.
+Click the clock for the time and a month that starts on Monday. The arrows and the wheel change the month, and reopening returns
+to this one. Page Up and Page Down change it from the keyboard, Home returns to
+this month, and Escape closes.
 
 ## Launcher
 

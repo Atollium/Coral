@@ -25,21 +25,20 @@ use crate::{
 
 const COLUMNS: u32 = 7;
 const WEEKS: u32 = 6;
-const CELL: u32 = theme::CONTROL;
-const DAY: u32 = theme::CONTROL_S;
+const CELL: u32 = theme::CONTROL_L;
+const DAY: u32 = theme::CONTROL;
 const DAY_MARGIN: u32 = (CELL - DAY) / 2;
 const INSET: u32 = theme::SPACE_S;
 const TEXT_INSET: u32 = theme::SPACE_S;
 const GRID_WIDTH: u32 = COLUMNS * CELL;
-const HEADER_HEIGHT: u32 = theme::CONTROL;
-const TODAY_WIDTH: u32 = 48;
+const CLOCK_HEIGHT: u32 = theme::CONTROL;
 const MONTH_HEIGHT: u32 = theme::CONTROL;
 const ARROW: u32 = MONTH_HEIGHT;
 const ARROW_MARGIN: u32 = (CELL - ARROW) / 2;
 const WEEKDAY_HEIGHT: u32 = theme::CONTROL_S;
-const DIVIDER_Y: u32 = INSET + HEADER_HEIGHT + theme::SPACE_XS;
-const MONTH_Y: u32 = DIVIDER_Y + theme::DIVIDER + theme::SPACE_XS;
-const WEEKDAY_Y: u32 = MONTH_Y + MONTH_HEIGHT;
+const DIVIDER_Y: u32 = INSET + CLOCK_HEIGHT + theme::SPACE_S;
+const MONTH_Y: u32 = DIVIDER_Y + theme::DIVIDER + theme::SPACE_S;
+const WEEKDAY_Y: u32 = MONTH_Y + MONTH_HEIGHT + theme::SPACE_S;
 const DAYS_Y: u32 = WEEKDAY_Y + WEEKDAY_HEIGHT;
 const SIZE: (u32, u32) = (GRID_WIDTH + 2 * INSET, DAYS_Y + WEEKS * CELL + INSET);
 const WEEKDAYS: [&str; COLUMNS as usize] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
@@ -74,18 +73,15 @@ fn cell(column: u32, y: u32, height: u32, content: Element) -> Button {
     Button::sized(area, content)
 }
 
-fn header(now: &ZonedDateTime) -> Button {
+fn clock(now: &ZonedDateTime) -> Button {
     let area = Rect {
         x: INSET,
         y: INSET,
         width: GRID_WIDTH,
-        height: HEADER_HEIGHT,
+        height: CLOCK_HEIGHT,
     };
-    let date = Element::Title(now.strftime("%a, %-d %B").to_string());
-    let time = Element::RollingCaption(now.strftime("%H:%M:%S").to_string());
-    let width = GRID_WIDTH - 2 * TEXT_INSET;
-    let content = Element::Spread(Box::new(date), Box::new(time), width);
-    let mut line = Button::sized(area, content);
+    let time = Element::RollingDisplay(now.strftime("%H:%M:%S").to_string());
+    let mut line = Button::sized(area, time);
     line.left = true;
     line.inset = TEXT_INSET;
     line
@@ -97,7 +93,7 @@ fn day_cell(position: u32, day: Date, month: Date, today: Date) -> Button {
     let content = if within {
         label(&number)
     } else {
-        Element::Muted(number)
+        Element::Caption(number)
     };
     let area = Rect {
         x: INSET + position % COLUMNS * CELL + DAY_MARGIN,
@@ -116,10 +112,10 @@ fn month_title(month: Date) -> Button {
     let area = Rect {
         x: INSET,
         y: MONTH_Y,
-        width: GRID_WIDTH - 2 * CELL - TODAY_WIDTH,
+        width: GRID_WIDTH - 2 * CELL,
         height: MONTH_HEIGHT,
     };
-    let name = Element::Title(month.strftime("%b %Y").to_string());
+    let name = Element::Title(month.strftime("%B %Y").to_string());
     let mut title = Button::sized(area, name);
     title.left = true;
     title.inset = TEXT_INSET;
@@ -134,18 +130,6 @@ fn arrow(column: u32, symbol: Icon) -> Button {
         height: ARROW,
     };
     Button::sized(area, icon(symbol))
-}
-
-fn today_button() -> Button {
-    let area = Rect {
-        x: INSET + (COLUMNS - 2) * CELL - TODAY_WIDTH,
-        y: MONTH_Y + (MONTH_HEIGHT - DAY) / 2,
-        width: TODAY_WIDTH,
-        height: DAY,
-    };
-    let mut button = Button::sized(area, label("Today"));
-    button.outlined = true;
-    button
 }
 
 fn month_arrows() -> (Vec<Button>, Vec<Action>) {
@@ -166,13 +150,9 @@ impl Coral {
     pub fn calendar_panel(&self) -> (Popup, Vec<Action>) {
         let now = ZonedDateTime::now();
         let month = self.shown_month();
-        let (mut items, mut actions) = month_arrows();
-        if month != now.date().first_of_month() {
-            items.push(today_button());
-            actions.push(Action::ThisMonth);
-        }
+        let (items, actions) = month_arrows();
         let mut content = Popup::placed(items, SIZE);
-        content.fixed.push(header(&now));
+        content.fixed.push(clock(&now));
         content.fixed.push(month_title(month));
         content.inset = INSET;
         content.dividers.push(DIVIDER_Y);
@@ -207,8 +187,8 @@ impl Coral {
             .popup
             .as_ref()
             .and_then(|open| open.content.fixed.first());
-        if let (Some(header), Some(old)) = (content.fixed.first_mut(), shown) {
-            header.carry(old, Instant::now());
+        if let (Some(clock), Some(old)) = (content.fixed.first_mut(), shown) {
+            clock.carry(old, Instant::now());
         }
         self.replace_panel(qh, content, actions, 0.0);
     }
@@ -230,7 +210,7 @@ impl Coral {
         self.browse(qh, month);
     }
 
-    pub fn show_this_month(&mut self, qh: &QueueHandle<Self>) {
+    fn show_this_month(&mut self, qh: &QueueHandle<Self>) {
         self.browse(qh, ZonedDateTime::now().date().first_of_month());
     }
 

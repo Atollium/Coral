@@ -90,7 +90,6 @@ pub enum Action {
     DismissNote(u32),
     ClearNotes,
     AskToClear(bool),
-    ThisMonth,
     StepMonth(i32),
     PairDevice(String),
     ConnectDevice(String),
