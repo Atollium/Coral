@@ -3,7 +3,6 @@
 pkgs.rustPlatform.buildRustPackage {
   pname = "coral";
   version = (pkgs.lib.importTOML ./Cargo.toml).package.version;
-  # Leaves out build output, which is large.
   src = pkgs.lib.cleanSourceWith {
     src = pkgs.lib.cleanSource ./.;
     filter = path: type: !(type == "directory" && baseNameOf path == "target");
@@ -11,10 +10,8 @@ pkgs.rustPlatform.buildRustPackage {
 
   cargoLock = {
     lockFile = ./Cargo.lock;
-    # Clearstem comes from git.
     allowBuiltinFetchGit = true;
   };
-  # Tests run during development, not while installing.
   doCheck = false;
 
   nativeBuildInputs = [ pkgs.makeWrapper ];
