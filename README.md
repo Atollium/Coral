@@ -88,11 +88,13 @@ show them while another notification server is running.
 
 ## Clipboard
 
-The clipboard left of the bell keeps the last 50 texts you copied, until Coral
-closes. Click one to copy it again, then paste as usual. The X removes one, and
-Clear all asks first. Anything a password manager marks as secret is skipped, as
-is text over 64 KiB. It needs a compositor with `wlr-data-control`, and is
-hidden without one.
+The clipboard left of the bell keeps the last 50 texts and PNG images you
+copied, until Coral closes. Click one to copy it again, then paste as usual. The
+X removes one, and Clear all asks first. Anything a password manager marks as
+secret is skipped, as is text over 64 KiB or an image over 16 MiB. Images share
+64 MiB, and the oldest go first. When the app you copied from closes, Coral
+keeps the text or image pasteable. It needs a compositor with `wlr-data-control`,
+and is hidden without one.
 
 ## Calendar
 

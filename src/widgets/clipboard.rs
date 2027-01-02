@@ -3,12 +3,14 @@ use smithay_client_toolkit::{reexports::client::QueueHandle, shell::wlr_layer::A
 use crate::{
     app::Coral,
     popup::{Action, Kind},
+    services::history::Content,
     ui::{
         icon::Icon,
-        layout::label,
+        layout::{label, Element},
         popup::{Key, Popup},
         sheet::{self, Scroll, Sheet, LISTED},
         state::Fade,
+        text::Text,
         theme,
     },
 };
@@ -27,6 +29,20 @@ fn preview(text: &str) -> String {
     words.join(" ")
 }
 
+fn row(text: &mut Text, content: &Content) -> Element {
+    match content {
+        Content::Text(copied) => label(&text.truncate(&preview(copied), ENTRY_WIDTH)),
+        Content::Image(picture) => {
+            let size = format!("{} × {}", picture.width, picture.height);
+            Element::Row(vec![
+                Element::Preview(picture.thumbnail.clone()),
+                label("Image"),
+                Element::Caption(size),
+            ])
+        }
+    }
+}
+
 impl Coral {
     fn browsing_clipboard(&self) -> bool {
         self.popup
@@ -37,6 +53,7 @@ impl Coral {
     pub fn clipboard_panel(&mut self) -> (Popup, Vec<Action>) {
         let count = self.history.entries.len();
         self.clipboard_view.clearing &= count > 0;
+        self.clipboard_view.scroll.clamp(count);
         let text = &mut self.assets.text;
         let mut sheet = Sheet::<Action>::new();
         if self.clipboard_view.clearing {
@@ -48,17 +65,18 @@ impl Coral {
             sheet.action(Icon::Close, "Cancel", Action::AskToClearHistory(false));
             return sheet.finish(self.edge == Anchor::TOP);
         }
-        sheet.section("Clipboard");
+        sheet.title("Clipboard");
         if count == 0 {
             sheet.notice(text, "Nothing copied yet", theme::CONTROL);
             return sheet.finish(self.edge == Anchor::TOP);
         }
+        sheet.section("History");
         let first = self.clipboard_view.scroll.first;
         sheet.start_list(first);
         sheet.scrollable(count);
         for entry in self.history.entries.iter().skip(first).take(LISTED) {
-            let name = text.truncate(&preview(&entry.text), ENTRY_WIDTH);
-            sheet.push(label(&name), theme::ROW, Action::CopyEntry(entry.id));
+            let content = row(text, &entry.content);
+            sheet.push(content, theme::CONTROL, Action::CopyEntry(entry.id));
             sheet.corner(Icon::Close, Action::DropEntry(entry.id));
         }
         sheet.end_list();

@@ -1,4 +1,4 @@
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
@@ -9,6 +9,7 @@ const ICON_GAP: u32 = theme::SPACE_S;
 const LINE_GAP: u32 = 0;
 const LIVE_SPINNER_DROP: u32 = theme::SPACE_XXS;
 pub const THUMBNAIL: (u32, u32) = (200, 120);
+const PREVIEW: (u32, u32) = (theme::CONTROL_L, theme::CONTROL_S);
 
 #[derive(Clone, PartialEq)]
 pub enum Element {
@@ -26,6 +27,7 @@ pub enum Element {
     Pair(String, String, u32),
     Image(Option<PathBuf>, u32),
     Thumbnail(Option<Rc<Pixmap>>),
+    Preview(Arc<Pixmap>),
     Rule,
     Spinner,
     Rolling(String),
@@ -112,6 +114,21 @@ fn stamp(canvas: &mut PixmapMut, image: PixmapRef, x: u32, y: u32, zoom: f32, op
     canvas.draw_pixmap(x as i32, y as i32, image, &paint, transform, None);
 }
 
+fn preview_frame(image: &Pixmap, x: u32, y: u32) -> Rect {
+    let (box_width, box_height) = PREVIEW;
+    let fit = (box_width as f32 / image.width() as f32)
+        .min(box_height as f32 / image.height() as f32)
+        .min(1.0);
+    let fitted = |side: u32| ((side as f32 * fit).round() as u32).max(1);
+    let (width, height) = (fitted(image.width()), fitted(image.height()));
+    Rect {
+        x: x + box_width.saturating_sub(width) / 2,
+        y: y + box_height.saturating_sub(height) / 2,
+        width,
+        height,
+    }
+}
+
 fn thumbnail_frame(image: Option<&Pixmap>, x: u32, y: u32) -> Rect {
     let (box_width, box_height) = THUMBNAIL;
     let (width, height) = image.map_or(THUMBNAIL, |image| {
@@ -130,21 +147,29 @@ fn thumbnail_frame(image: Option<&Pixmap>, x: u32, y: u32) -> Rect {
 
 fn paint_thumbnail(canvas: &mut PixmapMut, image: Option<&Pixmap>, style: &Style, x: u32, y: u32) {
     let frame = thumbnail_frame(image, x, y);
-    let scale = style.scale;
     if let Some(image) = image {
-        let across = (frame.width * scale) as f32 / image.width() as f32;
-        let down = (frame.height * scale) as f32 / image.height() as f32;
-        let (left, top) = ((frame.x * scale) as f32, (frame.y * scale) as f32);
-        let transform = Transform::from_row(across, 0.0, 0.0, down, left, top);
-        let paint = PixmapPaint {
-            quality: FilterQuality::Bilinear,
-            opacity: style.opacity,
-            ..PixmapPaint::default()
-        };
-        canvas.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
+        paint_fitted(canvas, image, frame, style);
     }
+    paint_outline(canvas, frame, style);
+}
+
+fn paint_fitted(canvas: &mut PixmapMut, image: &Pixmap, frame: Rect, style: &Style) {
+    let scale = style.scale;
+    let across = (frame.width * scale) as f32 / image.width() as f32;
+    let down = (frame.height * scale) as f32 / image.height() as f32;
+    let (left, top) = ((frame.x * scale) as f32, (frame.y * scale) as f32);
+    let transform = Transform::from_row(across, 0.0, 0.0, down, left, top);
+    let paint = PixmapPaint {
+        quality: FilterQuality::Bilinear,
+        opacity: style.opacity,
+        ..PixmapPaint::default()
+    };
+    canvas.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
+}
+
+fn paint_outline(canvas: &mut PixmapMut, frame: Rect, style: &Style) {
     let color = super::faded(style.line, style.opacity);
-    super::border(canvas, frame, 0, color, scale);
+    super::border(canvas, frame, 0, color, style.scale);
 }
 
 fn paint_graph(
@@ -183,6 +208,7 @@ impl Element {
                     })
             }
             Element::Thumbnail(_) => THUMBNAIL,
+            Element::Preview(_) => PREVIEW,
             Element::Rule => (theme::DIVIDER, theme::ICON_XS),
             Element::Spinner => (spinner::SIDE, spinner::SIDE),
             Element::Rolling(value) => text.measure(value, theme::BODY),
@@ -509,6 +535,11 @@ impl Element {
             }
             Element::Thumbnail(image) => {
                 paint_thumbnail(canvas, image.as_deref(), style, x, y);
+            }
+            Element::Preview(image) => {
+                let frame = preview_frame(image, x, y);
+                paint_fitted(canvas, image, frame, style);
+                paint_outline(canvas, frame, style);
             }
             Element::Title(text) => {
                 let scale = style.scale;

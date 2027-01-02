@@ -280,6 +280,11 @@ impl<A: Default> Sheet<A> {
         self.head();
     }
 
+    pub fn title(&mut self, name: &str) {
+        self.reading(Element::Title(name.into()), theme::CONTROL);
+        self.head();
+    }
+
     fn still(&mut self, content: Element, height: u32) -> &mut Button {
         self.spaced = false;
         let row = self.push(content, height, A::default());

@@ -33,7 +33,9 @@ impl Coral {
         let scrolled = match (&open.content.list, &content.list) {
             (Some(old), Some(new)) if moving => {
                 let rows = new.first as f32 - old.first as f32;
-                let by = rows * (theme::ROW + theme::ROW_GAP) as f32;
+                let first = content.items.get(new.items.start);
+                let height = first.map_or(theme::ROW, |row| row.area().height);
+                let by = rows * (height + theme::ROW_GAP) as f32;
                 let fits = by.abs() <= (new.bottom - new.top) as f32;
                 if fits {
                     by

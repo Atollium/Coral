@@ -167,7 +167,10 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 ## Clipboard
 
 - **Icon:** a clipboard left of the bell. Hidden when the compositor has no `wlr-data-control`.
-- **History:** the last 50 copied texts, newest first, five at a time. Text over 64 KiB and anything a password manager marks as secret are left out. Memory only. Images come later.
+- **History:** the last 50 copied texts and PNG images, newest first, five at a time. Text over 64 KiB, images over 16 MiB and anything a password manager marks as secret are left out. Images share 64 MiB, and the oldest go first. A copy offered as both is kept as text. Memory only.
+- **Images:** a row shows a small outlined preview and the size in pixels.
+- **Rows:** 32 high, the same as Clear all.
+- **Closing apps:** when the clipboard empties, Coral offers the last copy again if it is in the history. Secret, removed and cleared copies stay gone.
 - **Choosing:** a click copies the entry again, which moves it to the top, and closes the popup. Each entry has a remove button, and Clear all asks first.
 - **Keyboard:** `coral clipboard` opens or closes it. Arrows move, Enter chooses, Escape goes back, then closes.
 
@@ -182,7 +185,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 ## Interactions
 
 - **Tooltips:** on icon-only controls, after a short delay. As wide as their content. When that changes while one is open, the width glides over 120 ms.
-- **Headers:** a panel with a switch or a way back has it as a header, with a dividing line under it. The launcher and volume have none.
+- **Headers:** a panel with a switch or a way back has it as a header, with a dividing line under it. The clipboard has its name there. The launcher and volume have none.
 - **Empty states:** an empty launcher list says why, and how to pin when nothing is pinned.
 - **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
 - **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
@@ -203,7 +206,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 |---|---|
 | Spacing | 2, 4, 8 |
 | Radius | 6 controls, rows and tooltips; 10 panels |
-| Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 44, 2 apart |
+| Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 44 (32 in the clipboard), 2 apart |
 | Padding | 4 in menus and the launcher; 8 in panels |
 | Panel width | 320; 296 for the calendar |
 | Stroke | 1 lines, 2 focus and tab lines, 4 marks |

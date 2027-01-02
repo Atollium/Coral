@@ -83,6 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let subcompositor =
         SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh)?;
     let pool = SlotPool::new(4096, &shm)?;
+    let (decoded, pictures) = channel::channel();
     let mut coral = Coral {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -100,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         seat: None,
         keyboard_device: None,
         clipboard: services::clipboard::Clipboard::bind(&globals, &qh),
-        history: services::history::History::bind(&globals, &qh),
+        history: services::history::History::bind(&globals, &qh, decoded),
         clipboard_view: widgets::clipboard::Panel::default(),
         calendar: widgets::clock::calendar::Calendar::default(),
         keyboard: keyboard::Keyboard::default(),
@@ -177,6 +178,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(notifications, move |event, _, coral| {
         if let channel::Event::Msg(event) = event {
             coral.notified(&notifications_qh, event);
+        }
+    })?;
+    handle.insert_source(pictures, |event, _, coral| {
+        if let channel::Event::Msg((id, picture)) = event {
+            coral.picture_decoded(id, picture);
         }
     })?;
     WaylandSource::new(connection, queue).insert(handle)?;

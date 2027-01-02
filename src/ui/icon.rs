@@ -253,7 +253,7 @@ fn load(path: &Path, size: u32) -> Option<Pixmap> {
     Some(pixmap)
 }
 
-fn halve(source: &Pixmap) -> Option<Pixmap> {
+pub fn halve(source: &Pixmap) -> Option<Pixmap> {
     let (width, height) = (source.width(), source.height());
     let mut half = Pixmap::new(width.div_ceil(2), height.div_ceil(2))?;
     let row = half.width() as usize;
