@@ -520,9 +520,9 @@ impl Coral {
                 sheet.heading(text, &device.name, back.clone());
                 let warning = "It will have to be paired again.";
                 sheet.fact(text, warning, theme::CONTROL);
+                sheet.action(Icon::Close, "Cancel", back);
                 let action = Action::ForgetDevice(path.clone());
                 sheet.action(Icon::Forget, "Forget device", action).danger = Fade::at(true);
-                sheet.action(Icon::Close, "Cancel", back);
             }
             Page::Rename(path) => {
                 let device = widget.device(path)?;
