@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use crate::ui::layout::ELAPSED_LIMIT;
+
 const SECOND: Duration = Duration::from_secs(1);
 const MINUTE_SECONDS: u64 = 60;
 const HOUR_SECONDS: u64 = 60 * MINUTE_SECONDS;
@@ -23,7 +25,7 @@ impl Stopwatch {
 
     pub fn elapsed(&self, now: Duration) -> Duration {
         let current = self.since.map(|since| now.saturating_sub(since));
-        self.banked + current.unwrap_or_default()
+        (self.banked + current.unwrap_or_default()).min(ELAPSED_LIMIT)
     }
 
     pub fn running(&self) -> bool {
@@ -38,8 +40,18 @@ impl Stopwatch {
         if self.running() {
             self.banked = self.elapsed(now);
             self.since = None;
-        } else {
+        } else if !self.full(now) {
             self.since = Some(now);
+        }
+    }
+
+    pub fn full(&self, now: Duration) -> bool {
+        self.elapsed(now) >= ELAPSED_LIMIT
+    }
+
+    pub fn stop_if_full(&mut self, now: Duration) {
+        if self.running() && self.full(now) {
+            self.toggle(now);
         }
     }
 
@@ -118,7 +130,7 @@ impl Countdown {
         self.length
     }
 
-    fn can_shorten(&self, by: Duration, now: Duration) -> bool {
+    pub fn can_shorten(&self, by: Duration, now: Duration) -> bool {
         self.remaining(now) > by
     }
 
@@ -272,6 +284,17 @@ mod tests {
         assert_eq!(countdown.seconds_left(at(130)), 60);
         countdown.reset();
         assert_eq!(countdown.seconds_left(at(131)), 120);
+    }
+
+    #[test]
+    fn stopwatch_stops_at_its_limit() {
+        let mut stopwatch = Stopwatch::default();
+        stopwatch.toggle(at(0));
+        stopwatch.stop_if_full(at(400_000));
+        assert!(!stopwatch.running());
+        assert_eq!(stopwatch.elapsed(at(400_000)), ELAPSED_LIMIT);
+        stopwatch.toggle(at(400_001));
+        assert!(!stopwatch.running());
     }
 
     #[test]

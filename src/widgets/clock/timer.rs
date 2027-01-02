@@ -41,11 +41,13 @@ const START_X: u32 = RIGHT - SQUARE;
 const RESET_X: u32 = START_X - SQUARE;
 const LONGER_X: u32 = RESET_X - SQUARE;
 const FIELD_X: u32 = LONGER_X - FIELD_WIDTH;
-const NAME_WIDTH: u32 = FIELD_X - INSET;
+const SHORTER_X: u32 = FIELD_X - SQUARE;
+const NAME_WIDTH: u32 = SHORTER_X - INSET;
 const STOPWATCH_Y: u32 = ROWS_Y + ROW_SPACING;
 pub const ROWS_HEIGHT: u32 = ROW_SPACING + SQUARE;
 const MINUTES: usize = 1;
 const HOUR: Duration = Duration::from_secs(60 * 60);
+const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct Timing {
@@ -97,12 +99,9 @@ fn control(x: u32, y: u32, content: Element, enabled: bool) -> Button {
 }
 
 fn restart(y: u32, started: bool) -> Button {
-    let content = if started {
-        icon(Icon::Restart)
-    } else {
-        Element::Row(Vec::new())
-    };
-    control(RESET_X, y, content, started)
+    let mut button = control(RESET_X, y, icon(Icon::Restart), started);
+    button.concealed = Fade::at(!started);
+    button
 }
 
 fn readable(area: Rect, content: Element) -> Button {
@@ -196,20 +195,23 @@ impl Coral {
     pub(super) fn timing_controls(&self) -> Vec<(Button, Action)> {
         let countdown = &self.timing.countdown;
         let stopwatch = &self.timing.stopwatch;
+        let shortenable = countdown.can_shorten(MINUTE, since_boot());
+        let shorter = control(SHORTER_X, ROWS_Y, icon(Icon::Minus), shortenable);
         let longer = control(LONGER_X, ROWS_Y, icon(Icon::Plus), true);
         let rewind = restart(ROWS_Y, countdown.started());
         let finished = countdown.finished(since_boot());
         let symbol = start_symbol(countdown.running());
         let run = control(START_X, ROWS_Y, symbol, true);
         let clear = restart(STOPWATCH_Y, stopwatch.started());
+        let resumable = stopwatch.running() || !stopwatch.full(since_boot());
         let time_it = control(
             START_X,
             STOPWATCH_Y,
             start_symbol(stopwatch.running()),
-            true,
+            resumable,
         );
-        let units = (0..=LAST_UNIT).map(|unit| self.countdown_unit(unit));
-        let mut controls: Vec<_> = units.collect();
+        let mut controls = vec![(shorter, Action::StepDuration(-1))];
+        controls.extend((0..=LAST_UNIT).map(|unit| self.countdown_unit(unit)));
         controls.extend([
             (longer, Action::StepDuration(1)),
             (rewind, Action::ResetCountdown),
@@ -388,6 +390,7 @@ impl Coral {
             Some(unit) => Action::EnterDuration(unit),
             None if !open.content.items[focused].state.disabled => return,
             None if open.actions[focused] == Action::ResetStopwatch => Action::ToggleStopwatch,
+            None if open.actions[focused] == Action::ToggleStopwatch => Action::ResetStopwatch,
             None if finished => Action::ResetCountdown,
             None => Action::ToggleCountdown,
         };
@@ -400,6 +403,7 @@ impl Coral {
         if self.timing.countdown.finish(since_boot()) {
             self.show_osd(qh, Notice::TimerFinished);
         }
+        self.timing.stopwatch.stop_if_full(since_boot());
         self.schedule_tick(qh);
         self.show_meters(qh);
         self.refresh_calendar(qh);

@@ -15,7 +15,7 @@ use crate::ui::{
 };
 
 const ICON_SPAN: u32 = theme::ICON_XS + theme::SPACE_XS;
-const GAP: u32 = theme::SPACE_S;
+const GAP: u32 = theme::SPACE_S + theme::SPACE_XS;
 
 pub struct Readout {
     pub symbol: Icon,

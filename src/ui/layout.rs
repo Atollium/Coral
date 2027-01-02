@@ -12,6 +12,7 @@ use super::{
     theme, Assets,
 };
 
+pub const ELAPSED_LIMIT: Duration = Duration::from_millis(100 * 60 * 60 * 1000 - 10);
 const GAP: u32 = theme::SPACE_XS;
 const ICON_GAP: u32 = theme::SPACE_S;
 const LINE_GAP: u32 = 0;
@@ -80,7 +81,7 @@ fn lines(text: &str, line: fn(&str) -> Element) -> Element {
 
 fn elapsed_part(banked: Duration, since: Option<Duration>, part: usize) -> String {
     let current = since.map(|since| since_boot().saturating_sub(since));
-    let elapsed = banked + current.unwrap_or_default();
+    let elapsed = (banked + current.unwrap_or_default()).min(ELAPSED_LIMIT);
     let seconds = elapsed.as_secs();
     let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
     let hundredths = u64::from(elapsed.subsec_millis() / 10);

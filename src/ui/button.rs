@@ -50,6 +50,7 @@ pub struct Button {
     pub inset: u32,
     pub trailing: Option<Icon>,
     pub danger: Fade,
+    pub concealed: Fade,
     pub editing: bool,
     pub warns: bool,
     pub critical: bool,
@@ -97,6 +98,7 @@ impl Button {
             inset: PADDING,
             trailing: None,
             danger: Fade::default(),
+            concealed: Fade::default(),
             editing: false,
             warns: false,
             critical: false,
@@ -173,6 +175,9 @@ impl Button {
         let alarmed = self.danger == Fade::at(true);
         self.danger = old.danger;
         self.danger.set(alarmed, now);
+        let hidden = self.concealed == Fade::at(true);
+        self.concealed = old.concealed;
+        self.concealed.set(hidden, now);
         self.change = if self.content == old.content {
             old.change.clone()
         } else {
@@ -212,6 +217,7 @@ impl Button {
     pub fn animating(&self, now: Instant) -> bool {
         self.state.animating(now)
             || self.danger.animating(now)
+            || self.concealed.animating(now)
             || self.dimming.is_some_and(|dimming| dimming.animating(now))
             || self.content.counting()
             || (self.content.animates() && !motion::reduced())
@@ -294,13 +300,14 @@ impl Button {
             (background, color, symbol)
         };
         let alarm = self.alarm(now);
+        let opacity = self.presence * (1.0 - self.concealed.level(now));
         let color = mix(color, theme.danger, alarm);
         let symbol = mix(symbol, theme.danger, alarm);
         let mut area = self.area;
         let shift = self.shift.value(now).round() as i32;
         area.y = area.y.saturating_add_signed(shift);
         if let Some(background) = background {
-            let background = faded(background, self.presence);
+            let background = faded(background, opacity);
             fill_rounded(canvas, area, theme::RADIUS, background, scale);
         }
         if self.outlined {
@@ -318,7 +325,7 @@ impl Button {
             fill: self.state.active_level(now),
             scale,
             zoom: 0.5 + 0.5 * self.presence,
-            opacity: self.presence,
+            opacity,
         };
         let x = if self.left {
             area.x + self.inset
