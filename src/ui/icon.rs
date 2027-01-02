@@ -65,6 +65,12 @@ pub enum Icon {
     BellOff,
     Dot,
     Clipboard,
+    Play,
+    Pause,
+    Plus,
+    Minus,
+    Hourglass,
+    Stopwatch,
 }
 
 impl Icon {
@@ -77,6 +83,18 @@ impl Icon {
 
     fn svg(self, filled: bool) -> &'static str {
         match (self, filled) {
+            (Icon::Play, false) => include_str!("../../assets/icons/play.svg"),
+            (Icon::Play, true) => include_str!("../../assets/icons/play-fill.svg"),
+            (Icon::Pause, false) => include_str!("../../assets/icons/pause.svg"),
+            (Icon::Pause, true) => include_str!("../../assets/icons/pause-fill.svg"),
+            (Icon::Plus, false) => include_str!("../../assets/icons/plus.svg"),
+            (Icon::Plus, true) => include_str!("../../assets/icons/plus-fill.svg"),
+            (Icon::Minus, false) => include_str!("../../assets/icons/minus.svg"),
+            (Icon::Minus, true) => include_str!("../../assets/icons/minus-fill.svg"),
+            (Icon::Hourglass, false) => include_str!("../../assets/icons/hourglass.svg"),
+            (Icon::Hourglass, true) => include_str!("../../assets/icons/hourglass-fill.svg"),
+            (Icon::Stopwatch, false) => include_str!("../../assets/icons/stopwatch.svg"),
+            (Icon::Stopwatch, true) => include_str!("../../assets/icons/stopwatch-fill.svg"),
             (Icon::Bell, false) => include_str!("../../assets/icons/bell.svg"),
             (Icon::Bell, true) => include_str!("../../assets/icons/bell-fill.svg"),
             (Icon::BellOff, false) => include_str!("../../assets/icons/bell-slash.svg"),

@@ -17,6 +17,7 @@ pub mod tabs;
 pub mod text;
 pub mod text_input;
 pub mod theme;
+pub mod ticker;
 pub mod toggle;
 pub mod turn;
 
@@ -35,7 +36,7 @@ fn skia(color: u32) -> resvg::tiny_skia::Color {
     resvg::tiny_skia::Color::from_rgba8(b, g, r, a)
 }
 
-fn faded(color: u32, opacity: f32) -> u32 {
+pub fn faded(color: u32, opacity: f32) -> u32 {
     let [b, g, r, a] = color.to_le_bytes();
     u32::from_le_bytes([b, g, r, (a as f32 * opacity.clamp(0.0, 1.0)) as u8])
 }

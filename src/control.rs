@@ -395,7 +395,7 @@ impl Coral {
             (Action::Activate(app), BTN_RIGHT) => {
                 self.follow_up(qh, index, Kind::Menu(app), serial, 0);
             }
-            (Action::Nothing, _) => {}
+            (Action::Nothing | Action::Readout, _) => {}
             (Action::Station(ssid), _) => self.choose_station(qh, &ssid, button),
             (_, BTN_MIDDLE | BTN_RIGHT) => {}
             (Action::ToggleQuiet, _) => self.toggle_quiet(qh),
@@ -414,6 +414,12 @@ impl Coral {
             (Action::ClearNotes, _) => self.clear_notes(qh),
             (Action::AskToClear(clearing), _) => self.ask_to_clear(qh, clearing),
             (Action::StepMonth(months), _) => self.step_month(qh, months),
+            (Action::StepDuration(minutes), _) => self.step_duration(qh, minutes),
+            (Action::EnterDuration(unit), _) => self.select_unit(qh, unit),
+            (Action::ToggleCountdown, _) => self.toggle_countdown(qh),
+            (Action::ResetCountdown, _) => self.reset_countdown(qh),
+            (Action::ToggleStopwatch, _) => self.toggle_stopwatch(qh),
+            (Action::ResetStopwatch, _) => self.reset_stopwatch(qh),
             (Action::CopyEntry(id), _) => self.copy_entry(qh, id),
             (Action::DropEntry(id), _) => self.drop_entry(qh, id),
             (Action::ClearHistory, _) => self.clear_history(qh),

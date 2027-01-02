@@ -50,6 +50,7 @@ pub struct Button {
     pub inset: u32,
     pub trailing: Option<Icon>,
     pub danger: Fade,
+    pub editing: bool,
     pub warns: bool,
     pub critical: bool,
     pub badge: Option<Icon>,
@@ -57,6 +58,7 @@ pub struct Button {
     pub switch: Option<Fade>,
     pub ghost: Option<Icon>,
     shift: Tween,
+    dimming: Option<Fade>,
     change: Option<(Option<Element>, Tween)>,
     area: Rect,
     pub content: Element,
@@ -95,6 +97,7 @@ impl Button {
             inset: PADDING,
             trailing: None,
             danger: Fade::default(),
+            editing: false,
             warns: false,
             critical: false,
             badge: None,
@@ -102,6 +105,7 @@ impl Button {
             switch: None,
             ghost: None,
             shift: Tween::new(0.0),
+            dimming: None,
             change: None,
             area,
             content,
@@ -163,6 +167,9 @@ impl Button {
 
     pub fn carry(&mut self, old: &Button, now: Instant) {
         self.state.carry(&old.state);
+        let mut dimming = old.dimming.unwrap_or(Fade::at(old.state.disabled));
+        dimming.set(self.state.disabled, now);
+        self.dimming = Some(dimming);
         let alarmed = self.danger == Fade::at(true);
         self.danger = old.danger;
         self.danger.set(alarmed, now);
@@ -205,6 +212,8 @@ impl Button {
     pub fn animating(&self, now: Instant) -> bool {
         self.state.animating(now)
             || self.danger.animating(now)
+            || self.dimming.is_some_and(|dimming| dimming.animating(now))
+            || self.content.counting()
             || (self.content.animates() && !motion::reduced())
             || self.badged.animating(now)
             || self.switch.is_some_and(|switch| switch.animating(now))
@@ -238,6 +247,21 @@ impl Button {
         self.danger.level(now)
     }
 
+    fn dimmed(&self, color: u32, theme: &Theme, now: Instant) -> u32 {
+        if self.state.readable {
+            return color;
+        }
+        let Some(dimming) = self.dimming else {
+            return color;
+        };
+        let lit = if self.state.disabled {
+            theme.text
+        } else {
+            color
+        };
+        mix(lit, theme.faint, dimming.level(now))
+    }
+
     pub fn paint(
         &self,
         canvas: &mut PixmapMut,
@@ -250,6 +274,7 @@ impl Button {
             self.paint_segment(canvas, theme, scale, now);
         }
         let (background, color) = self.state.colors(theme, now);
+        let color = self.dimmed(color, theme, now);
         let symbol = if self.state.on_surface {
             let lit = if self.state.marked {
                 theme.accent
@@ -449,6 +474,9 @@ impl Button {
                 faded(color, self.presence),
                 scale,
             );
+        }
+        if self.editing {
+            border(canvas, area, theme::RADIUS, theme.accent, scale);
         }
         if self.state.focused {
             let color = if self.state.active() && !self.state.subtle {

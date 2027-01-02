@@ -164,7 +164,11 @@ impl Keyboard {
 
 impl Coral {
     fn press(&mut self, qh: &QueueHandle<Self>, code: u32, serial: u32) {
-        if self.overlay.is_some() || self.typing() {
+        if self.overlay.is_none() && self.entering_duration() {
+            for edit in self.keyboard.edits(code) {
+                self.enter_duration(qh, edit, serial);
+            }
+        } else if self.overlay.is_some() || self.typing() {
             for edit in self.keyboard.edits(code) {
                 match edit {
                     Edit::Copy | Edit::Cut => {

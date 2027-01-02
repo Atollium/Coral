@@ -104,6 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         history: services::history::History::bind(&globals, &qh, decoded),
         clipboard_view: widgets::clipboard::Panel::default(),
         calendar: widgets::clock::calendar::Calendar::default(),
+        timing: widgets::clock::timer::Timing::default(),
         keyboard: keyboard::Keyboard::default(),
         control: control::Control::default(),
         order: services::order::Order::load(),
@@ -118,7 +119,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ime: ime::Ime::bind(&globals, &qh),
         windows: services::windows::Windows::default(),
         can_minimize: false,
-        time: widgets::clock::text(),
+        time: Default::default(),
         volume: None,
         network: None,
         bluetooth: None,
@@ -129,6 +130,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assets: ui::Assets::default(),
         bars: Vec::new(),
     };
+
+    widgets::clock::show(&mut coral.time);
 
     let windows = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
     let niri = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.eq_ignore_ascii_case("niri"));

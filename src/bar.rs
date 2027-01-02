@@ -54,6 +54,7 @@ pub struct Bar {
     pub minimize: Option<Button>,
     pub clock: Button,
     clock_width: u32,
+    laid_width: u32,
     pub pointer: Option<(f64, f64)>,
     pub frame_pending: bool,
 }
@@ -163,6 +164,7 @@ impl Coral {
             launcher,
             clock,
             clock_width,
+            laid_width: 0,
             network: None,
             bluetooth: None,
             bell: None,
@@ -183,6 +185,7 @@ impl Coral {
     }
 
     fn place_clock(&mut self, index: usize) -> u32 {
+        let meters = self.timing.meters.width(Instant::now());
         let bar = &mut self.bars[index];
         let mut right = bar.width.saturating_sub(MARGIN);
         if let Some(minimize) = &mut bar.minimize {
@@ -190,7 +193,7 @@ impl Coral {
             minimize.set_x(right);
             right = right.saturating_sub(button::SPACING);
         }
-        let width = bar.clock_width + 2 * CLOCK_PADDING;
+        let width = meters + bar.clock_width + 2 * CLOCK_PADDING;
         let left = right.saturating_sub(width);
         bar.clock.place(Rect {
             x: left,
@@ -224,7 +227,7 @@ impl Coral {
     }
 
     pub fn tick_clock(&mut self, qh: &QueueHandle<Self>) {
-        self.time = clock::text();
+        clock::show(&mut self.time);
         for index in 0..self.bars.len() {
             self.update_taskbar(index);
             self.draw(qh, index);
@@ -263,11 +266,20 @@ impl Coral {
         self.refresh_popup(qh);
     }
 
+    fn follow_meters(&mut self, index: usize) {
+        let width = self.timing.meters.width(Instant::now());
+        if self.bars[index].laid_width != width {
+            self.bars[index].laid_width = width;
+            self.update_taskbar(index);
+        }
+    }
+
     pub fn draw(&mut self, qh: &QueueHandle<Self>, index: usize) {
-        let bar = &mut self.bars[index];
-        if bar.width == 0 {
+        if self.bars[index].width == 0 {
             return;
         }
+        self.follow_meters(index);
+        let bar = &mut self.bars[index];
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         self.place_clock(index);
@@ -329,31 +341,29 @@ impl Coral {
             }
             bar.clock
                 .paint(&mut pixmap, &self.theme, &mut self.assets, scale, now);
-            let (time, date) = self.time.split_once('\n').unwrap_or((&self.time, ""));
+            let [time, date] = &self.time;
             let text = &mut self.assets.text;
-            let (time_width, time_height) = text.measure(time, CLOCK_TEXT);
-            let (date_width, date_height) = text.measure(date, DATE_TEXT);
+            let time_height = text.measure("", CLOCK_TEXT).1;
+            let date_height = text.measure("", DATE_TEXT).1;
             let right = bar.clock.area().x + bar.clock.area().width - CLOCK_PADDING;
             let top = theme::BAR_HEIGHT.saturating_sub(time_height + date_height) / 2;
-            for (line, size, color, width, y) in [
-                (
-                    time,
-                    CLOCK_TEXT,
-                    CLOCK_TEXT.color(&self.theme),
-                    time_width,
-                    top,
-                ),
-                (
-                    date,
-                    DATE_TEXT,
-                    DATE_TEXT.color(&self.theme),
-                    date_width,
-                    top + time_height,
-                ),
+            for (line, size, y) in [
+                (time, CLOCK_TEXT, top),
+                (date, DATE_TEXT, top + time_height),
             ] {
-                let x = (right - width) * scale;
-                text.draw(&mut pixmap, line, size, scale, color, x, y * scale);
+                let color = size.color(&self.theme);
+                line.paint_ending_at(&mut pixmap, text, size, scale, color, (right, y), now);
             }
+            let column = right.saturating_sub(bar.clock_width);
+            let meters = &self.timing.meters;
+            meters.paint(
+                &mut pixmap,
+                &self.theme,
+                &mut self.assets,
+                scale,
+                column,
+                now,
+            );
         }
 
         let surface = bar.layer.wl_surface();
@@ -368,6 +378,8 @@ impl Coral {
         let moving = bar.launcher.animating(now)
             || bar.taskbar.animating(now)
             || bar.clock.animating(now)
+            || self.timing.meters.animating(now)
+            || self.time.iter().any(|line| line.animating(now))
             || widgets
                 .into_iter()
                 .flatten()

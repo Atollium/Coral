@@ -45,7 +45,7 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Top or bottom (default: bottom), about 48 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
-Widgets: Launcher, Taskbar, Clipboard, Timer, Notifications, Volume (output and input), Internet, Bluetooth, Clock, Minimize all.
+Widgets: Launcher, Taskbar, Clipboard, Notifications, Volume (output and input), Internet, Bluetooth, Clock, Minimize all.
 
 ### Behavior
 
@@ -182,6 +182,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Motion:** the bar glides to its new value and the changed characters roll, both in 250 ms.
 - **Device:** the new default output or input by name.
 - **Clipboard:** "Copied" after choosing an entry from the history.
+- **Timer:** "Timer finished" in red.
 - **Size:** 40 high and as wide as its content, at most 240.
 
 ## Calendar
@@ -189,8 +190,11 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Click the clock:** a popup with the time including seconds in large text, which rolls as it changes, and one month under a dividing line.
 - **Month:** starts on Monday, always six weeks. Today is filled with the accent, in its deeper shade in light mode, and days of other months are smaller and muted. Days are display only.
 - **Moving:** the arrows or scrolling change the month, and the days fade and slide in from that side. Reopening returns to this month.
+- **Timer and stopwatch:** two rows under a dividing line below the month, one countdown and one stopwatch. The countdown shows hours, minutes and seconds, up to 99:59:59. Typing more than a box holds sets it to its most. Clicking one of them selects it for typing, with an accent outline; Up and Down step it and Left and Right move. Scrolling over one steps it, and minus and plus change a minute. Enter starts it. The stopwatch shows hundredths in the popup, in the same three columns, and seconds on the bar. Past an hour its columns are hours, minutes and seconds. Both keep counting through suspend. Neither is kept across restarts.
+- **On the bar:** while one is started, the clock grows to the left with its time, the two stacked. It grows and shrinks in 180 ms and changing digits roll, as do the clock and date. A paused one is muted.
+- **Finishing:** the countdown ends with an on-screen pop-up and no sound. It stays at zero, red on the bar and in the calendar, until reset there.
 - **Keyboard:** `coral calendar` opens or closes it. Page Up and Page Down change the month, Home returns to today, Escape closes.
-- **Idle:** it updates once a second only while open.
+- **Idle:** it updates once a second only while open, or while the countdown or stopwatch runs.
 
 ## Interactions
 
@@ -198,7 +202,6 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Headers:** a panel with a switch or a way back has it as a header, with a dividing line under it. The clipboard has its name there. The launcher and volume have none.
 - **Empty states:** an empty launcher list says why, and how to pin when nothing is pinned.
 - **Mouse:** left-click opens, right-click shows more options, scroll over volume adjusts it and unmutes, right-click on it mutes.
-- **Timer:** one countdown and one stopwatch. The countdown ends with a notification and no sound.
 - **Reduced motion:** a config option turns animations off.
 - **Confirming:** Cancel sits where the click that asked was, so Forget and Clear all stack their buttons and a double click cannot land on the destructive one, and the power menu ignores clicks on its confirmation for 400 ms.
 - **Lists under the pointer:** networks and devices keep their order while the pointer is over them.
@@ -325,7 +328,7 @@ button(row![icon(Icon::SpeakerHigh), label("40%")])
 ## Performance rules
 
 - One event loop that sleeps until an event arrives.
-- Clock wakes once a minute; per-second updates only while a countdown is visible.
+- Clock wakes once a minute; per-second updates only while the calendar is open or a countdown or stopwatch runs.
 - Redraw only changed areas; request frames only while animating.
 - Create popups on open and destroy them on close.
 - Cache rasterized icons per size and scale.

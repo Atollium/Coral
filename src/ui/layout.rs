@@ -1,4 +1,9 @@
-use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
@@ -32,6 +37,7 @@ pub enum Element {
     Spinner,
     Rolling(String),
     RollingDisplay(String),
+    Elapsed(Duration, Option<SystemTime>, usize),
     Live(String, Option<String>, u32),
     Graph(String, graph::Trace, u32),
     Row(Vec<Element>),
@@ -66,6 +72,20 @@ fn lines(text: &str, line: fn(&str) -> Element) -> Element {
         parts.push(line(part));
     }
     Element::Row(parts)
+}
+
+fn elapsed_part(banked: Duration, since: Option<SystemTime>, part: usize) -> String {
+    let current = since.and_then(|since| since.elapsed().ok());
+    let elapsed = banked + current.unwrap_or_default();
+    let seconds = elapsed.as_secs();
+    let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
+    let hundredths = u64::from(elapsed.subsec_millis() / 10);
+    let parts = if hours > 0 {
+        [hours, minutes, seconds % 60]
+    } else {
+        [minutes, seconds % 60, hundredths]
+    };
+    format!("{:02}", parts[part])
 }
 
 pub fn icon(name: Icon) -> Element {
@@ -213,6 +233,7 @@ impl Element {
             Element::Spinner => (spinner::SIDE, spinner::SIDE),
             Element::Rolling(value) => text.measure(value, theme::BODY),
             Element::RollingDisplay(value) => text.measure(value, theme::DISPLAY),
+            Element::Elapsed(..) => text.measure("00", theme::BODY),
             Element::Live(key, _, width) => (*width, text.measure(key, theme::CAPTION_MUTED).1),
             Element::Graph(_, _, width) => (*width, graph::HEIGHT),
             Element::Label(label) => text.measure(label, theme::BODY),
@@ -298,6 +319,10 @@ impl Element {
         }
     }
 
+    pub fn counting(&self) -> bool {
+        matches!(self, Element::Elapsed(_, Some(_), _))
+    }
+
     pub fn animates(&self) -> bool {
         match self {
             Element::Graph(_, trace, _) => trace.scrolling(),
@@ -366,6 +391,9 @@ impl Element {
         let between = |a: u32, b: u32| (a as f32 + (b as f32 - a as f32) * t).round() as u32;
         let (x, y) = (between(from.0, to.0), between(from.1, to.1));
         match (old, self) {
+            (Element::Elapsed(..), Element::Elapsed(..)) => {
+                self.paint(canvas, assets, style, x, y);
+            }
             (Element::RollingDisplay(a), Element::RollingDisplay(b)) if a != b => {
                 let color = super::faded(style.color, style.opacity);
                 let scale = style.scale;
@@ -622,6 +650,10 @@ impl Element {
             }
             Element::Rolling(value) => {
                 Element::Label(value.clone()).paint(canvas, assets, style, x, y);
+            }
+            Element::Elapsed(banked, since, part) => {
+                let shown = elapsed_part(*banked, *since, *part);
+                Element::Label(shown).paint(canvas, assets, style, x, y);
             }
             Element::Live(..) => {
                 self.paint_live_key(canvas, assets, style, x, y);

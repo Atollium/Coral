@@ -1,10 +1,13 @@
 pub mod calendar;
+mod meters;
+pub mod timer;
+mod timing;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jiff::ZonedDateTime;
 
-use crate::ui::{text::Text, theme};
+use crate::ui::{text::Text, theme, ticker::Ticker};
 
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS: [&str; 12] = [
@@ -24,8 +27,12 @@ pub fn widest_width(text: &mut Text, time: theme::Type, date: theme::Type) -> u3
     time_width.max(text.measure(&longest_date, date).0)
 }
 
-pub fn text() -> String {
-    format(&ZonedDateTime::now())
+pub fn show([time, date]: &mut [Ticker; 2]) {
+    let text = format(&ZonedDateTime::now());
+    let (hours, day) = text.split_once('\n').unwrap_or((&text, ""));
+    let now = Instant::now();
+    time.set(hours, now);
+    date.set(day, now);
 }
 
 fn format(time: &ZonedDateTime) -> String {

@@ -82,6 +82,7 @@ pub enum Notice {
         name: String,
     },
     Copied,
+    TimerFinished,
 }
 
 pub struct Osd {
@@ -259,6 +260,12 @@ fn paint_notice(
         }
         Notice::Copied => {
             paint_line(canvas, theme, assets, &style, (Icon::Check, "Copied"));
+        }
+        Notice::TimerFinished => {
+            style.symbol = theme.danger;
+            style.color = theme.danger;
+            let line = (Icon::Hourglass, "Timer finished");
+            paint_line(canvas, theme, assets, &style, line);
         }
     }
 }

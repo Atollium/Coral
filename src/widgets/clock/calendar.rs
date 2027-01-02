@@ -9,6 +9,7 @@ use smithay_client_toolkit::reexports::{
     client::QueueHandle,
 };
 
+use super::{timer::ROWS_HEIGHT, timing::Entry};
 use crate::{
     app::Coral,
     popup::{Action, Kind},
@@ -28,9 +29,9 @@ const WEEKS: u32 = 6;
 const CELL: u32 = theme::CONTROL_L;
 const DAY: u32 = theme::CONTROL;
 const DAY_MARGIN: u32 = (CELL - DAY) / 2;
-const INSET: u32 = theme::SPACE_S;
-const TEXT_INSET: u32 = theme::SPACE_S;
-const GRID_WIDTH: u32 = COLUMNS * CELL;
+pub(super) const INSET: u32 = theme::SPACE_S;
+pub(super) const TEXT_INSET: u32 = theme::SPACE_S;
+pub(super) const GRID_WIDTH: u32 = COLUMNS * CELL;
 const CLOCK_HEIGHT: u32 = theme::CONTROL;
 const MONTH_HEIGHT: u32 = theme::CONTROL;
 const ARROW: u32 = MONTH_HEIGHT;
@@ -40,7 +41,9 @@ const DIVIDER_Y: u32 = INSET + CLOCK_HEIGHT + theme::SPACE_S;
 const MONTH_Y: u32 = DIVIDER_Y + theme::DIVIDER + theme::SPACE_S;
 const WEEKDAY_Y: u32 = MONTH_Y + MONTH_HEIGHT + theme::SPACE_S;
 const DAYS_Y: u32 = WEEKDAY_Y + WEEKDAY_HEIGHT;
-const SIZE: (u32, u32) = (GRID_WIDTH + 2 * INSET, DAYS_Y + WEEKS * CELL + INSET);
+const ROWS_DIVIDER_Y: u32 = DAYS_Y + WEEKS * CELL + theme::SPACE_XS;
+pub(super) const ROWS_Y: u32 = ROWS_DIVIDER_Y + theme::DIVIDER + theme::SPACE_S;
+const SIZE: (u32, u32) = (GRID_WIDTH + 2 * INSET, ROWS_Y + ROWS_HEIGHT + INSET);
 const WEEKDAYS: [&str; COLUMNS as usize] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
 #[derive(Default)]
@@ -49,6 +52,8 @@ pub struct Calendar {
     scrolled: f64,
     turn: Option<Turn>,
     tick: Option<RegistrationToken>,
+    wound: f64,
+    pub(super) entry: Option<Entry>,
 }
 
 fn until_next_second() -> Duration {
@@ -150,12 +155,17 @@ impl Coral {
     pub fn calendar_panel(&self) -> (Popup, Vec<Action>) {
         let now = ZonedDateTime::now();
         let month = self.shown_month();
-        let (items, actions) = month_arrows();
+        let (mut items, mut actions) = month_arrows();
+        for (button, action) in self.timing_controls() {
+            items.push(button);
+            actions.push(action);
+        }
         let mut content = Popup::placed(items, SIZE);
         content.fixed.push(clock(&now));
         content.fixed.push(month_title(month));
         content.inset = INSET;
         content.dividers.push(DIVIDER_Y);
+        content.dividers.push(ROWS_DIVIDER_Y);
         let weekdays = (0..).zip(WEEKDAYS).map(|(column, name)| {
             let name = Element::Caption(name.into());
             cell(column, WEEKDAY_Y, WEEKDAY_HEIGHT, name)
@@ -178,7 +188,7 @@ impl Coral {
         (content, actions)
     }
 
-    fn refresh_calendar(&mut self, qh: &QueueHandle<Self>) {
+    pub(super) fn refresh_calendar(&mut self, qh: &QueueHandle<Self>) {
         if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Calendar) {
             return;
         }
@@ -191,6 +201,7 @@ impl Coral {
             clock.carry(old, Instant::now());
         }
         self.replace_panel(qh, content, actions, 0.0);
+        self.settle_focus(qh);
     }
 
     fn browse(&mut self, qh: &QueueHandle<Self>, month: Date) {
@@ -214,7 +225,20 @@ impl Coral {
         self.browse(qh, ZonedDateTime::now().date().first_of_month());
     }
 
+    fn wind_countdown(&mut self, qh: &QueueHandle<Self>, unit: usize, notches: f64) {
+        self.calendar.wound += notches;
+        let steps = self.calendar.wound.trunc();
+        self.calendar.wound -= steps;
+        if steps != 0.0 {
+            self.wind_unit(qh, unit, -steps as i64);
+        }
+    }
+
     pub fn scroll_calendar(&mut self, qh: &QueueHandle<Self>, notches: f64) {
+        if let Some(unit) = self.unit_under_pointer() {
+            self.wind_countdown(qh, unit, notches);
+            return;
+        }
         self.calendar.scrolled += notches;
         let months = self.calendar.scrolled.trunc();
         self.calendar.scrolled -= months;
@@ -246,6 +270,7 @@ impl Coral {
     }
 
     pub fn stop_calendar(&mut self) {
+        self.keep_entry();
         if let Some(tick) = self.calendar.tick.take() {
             self.handle.remove(tick);
         }
