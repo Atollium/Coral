@@ -51,16 +51,50 @@ impl Trace {
     }
 }
 
+fn rise(from: (f32, f32), to: (f32, f32)) -> f32 {
+    (to.1 - from.1) / (to.0 - from.0)
+}
+
+fn shared_rise(before: f32, after: f32) -> f32 {
+    if before * after <= 0.0 {
+        return 0.0;
+    }
+    2.0 * before * after / (before + after)
+}
+
+fn rises_at(points: &[(f32, f32)]) -> Vec<f32> {
+    let secants: Vec<f32> = points
+        .windows(2)
+        .map(|pair| rise(pair[0], pair[1]))
+        .collect();
+    let (Some(&first), Some(&last)) = (secants.first(), secants.last()) else {
+        return vec![0.0; points.len()];
+    };
+    let inner = secants.windows(2).map(|pair| shared_rise(pair[0], pair[1]));
+    std::iter::once(first)
+        .chain(inner)
+        .chain(std::iter::once(last))
+        .collect()
+}
+
 fn curve(points: &[(f32, f32)]) -> PathBuilder {
     let mut path = PathBuilder::new();
     let Some(&(first_x, first_y)) = points.first() else {
         return path;
     };
     path.move_to(first_x, first_y);
-    for pair in points.windows(2) {
+    let rises = rises_at(points);
+    for (pair, rise) in points.windows(2).zip(rises.windows(2)) {
         let [(from_x, from_y), (to_x, to_y)] = [pair[0], pair[1]];
-        let middle = (from_x + to_x) / 2.0;
-        path.cubic_to(middle, from_y, middle, to_y, to_x, to_y);
+        let reach = (to_x - from_x) / 3.0;
+        path.cubic_to(
+            from_x + reach,
+            from_y + rise[0] * reach,
+            to_x - reach,
+            to_y - rise[1] * reach,
+            to_x,
+            to_y,
+        );
     }
     path
 }
@@ -115,4 +149,17 @@ pub fn paint(
     }
     let (x, y) = ((area.x * scale) as i32, (area.y * scale) as i32);
     canvas.draw_pixmap(x, y, layer.as_ref(), &PixmapPaint::default(), same, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_slopes_through_samples_and_flattens_at_turns() {
+        let climbing = [(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)];
+        assert_eq!(rises_at(&climbing), [1.0, 1.0, 1.0]);
+        let peak = [(0.0, 0.0), (1.0, 1.0), (2.0, 0.0)];
+        assert_eq!(rises_at(&peak), [1.0, 0.0, -1.0]);
+    }
 }
