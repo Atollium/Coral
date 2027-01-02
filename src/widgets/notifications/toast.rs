@@ -217,7 +217,7 @@ impl Coral {
             Some("coral-notifications"),
             None,
         );
-        layer.set_anchor(self.edge | Anchor::RIGHT);
+        layer.set_anchor(self.edge | Anchor::LEFT);
         layer.set_size(WIDTH, HEIGHT);
         let gap = theme::SCREEN_GAP as i32;
         layer.set_margin(gap, gap, gap, gap);

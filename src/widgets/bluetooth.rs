@@ -471,7 +471,6 @@ impl Coral {
                         Some(running) if running.device == *path => {
                             let stop = Action::StopTransfer;
                             let row = sheet.action(Icon::Close, "Cancel transfer", stop);
-                            row.warns = true;
                             row.state.disabled = running.stage == Stage::Choosing;
                         }
                         _ => {

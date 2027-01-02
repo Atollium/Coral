@@ -45,7 +45,7 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Top or bottom (default: bottom), about 48 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
-Widgets: Launcher, Taskbar, Clipboard, Notifications, Volume (output and input), Internet, Bluetooth, Clock, Minimize all.
+Widgets, from the left: Launcher, Notifications, Clipboard, Taskbar, Volume (output and input), Internet, Bluetooth, Clock, Minimize all.
 
 ### Behavior
 
@@ -109,7 +109,7 @@ The reduced motion option turns all of these off. No frames are requested when n
 ### Keyboard
 
 - Compositor shortcuts run commands such as `coral taskbar focus` and `coral taskbar activate 3`.
-- Arrows move along the whole bar: launcher, apps, widgets, clock and minimize. Home and End jump to its ends. Enter activates, the menu key does what a right-click does, Escape leaves.
+- Arrows move along the whole bar: launcher, notifications, clipboard, apps, widgets, clock and minimize. Home and End jump to its ends. Enter activates, the menu key does what a right-click does, Escape leaves.
 - The focused button shows its tooltip at once; Escape hides it first.
 - Popups opened from the keyboard start on a control that changes nothing, and closing one returns to the bar.
 - Sliders take Left and Right, Page Up and Page Down, Home and End.
@@ -155,7 +155,7 @@ Uses BlueZ over the system D-Bus. It is finished when everything below works.
 
 Coral is the desktop's notification server (`org.freedesktop.Notifications`). It is finished when everything below works.
 
-- **Icon:** a bell left of volume, with a dot for unread and a slash while Do Not Disturb is on. Hidden when another server is already running.
+- **Icon:** a bell right of the launcher, with a dot for unread and a slash while Do Not Disturb is on. Always shown. When Coral cannot be the notification server, its tooltip and panel say they are unavailable.
 - **Pop-ups:** at most three, newest first, at the corner nearest the bell. A bar drains over 5 s and the pop-up goes when it is empty; hovering one pauses its bar, which fades to gray. Critical ones, and those that ask never to expire, stay until closed. Critical ones carry a red mark, in pop-ups and history.
 - **Content:** app icon, title, up to two lines of plain body text, a close button and up to three action buttons. No inline images or reply fields.
 - **Click:** runs the default action if there is one, and removes the notification.
@@ -166,7 +166,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 ## Clipboard
 
-- **Icon:** a clipboard left of the bell. Hidden when the compositor has no `wlr-data-control`.
+- **Icon:** a clipboard right of the bell. Hidden when the compositor has no `wlr-data-control`.
 - **History:** the last 50 copied texts and PNG images, newest first, five at a time. Text over 64 KiB, images over 16 MiB and anything a password manager marks as secret are left out. Images share 64 MiB, and the oldest go first. A copy offered as both is kept as text. Memory only.
 - **Images:** a row shows a small outlined preview and the size in pixels.
 - **Rows:** 32 high, the same as Clear all.
@@ -221,7 +221,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Spacing | 2, 4, 8 |
 | Radius | 6 controls, rows and tooltips; 10 panels |
 | Control height | 24, 32, 40; buttons and menu rows are 32; list rows are 44 (32 in the clipboard), 2 apart |
-| Padding | 4 in menus and the launcher; 8 in panels |
+| Padding | 4 in menus and the launcher; 8 in panels; 12 at the sides of on-screen pop-ups |
 | Panel width | 320; 296 for the calendar |
 | Stroke | 1 lines, 2 focus and tab lines, 4 marks |
 | Shadows and glows | none |

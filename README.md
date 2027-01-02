@@ -77,14 +77,15 @@ without them. On NixOS, set `hardware.bluetooth.enable = true`.
 
 ## Notifications
 
-The bell left of the speaker opens the last 50 notifications, five at a time.
+The bell right of the launcher opens the last 50 notifications, five at a time.
 A dot on it means there are unread ones. New ones pop up in the corner while a
 bar drains for five seconds, or until closed when critical; resting on one
 pauses it. Critical
 ones have a red mark. Click
 one to open it, or use its buttons. Clear all asks first. Right-click the bell, or use the switch in
 the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
-show them while another notification server is running.
+show them while another notification server is running; the bell stays and says
+they are unavailable.
 
 ## On-screen pop-ups
 
@@ -93,7 +94,7 @@ does choosing an entry in the clipboard history.
 
 ## Clipboard
 
-The clipboard left of the bell keeps the last 50 texts and PNG images you
+The clipboard right of the bell keeps the last 50 texts and PNG images you
 copied, until Coral closes. Click one to copy it again, then paste as usual. The
 X removes one, and Clear all asks first. Anything a password manager marks as
 secret is skipped, as is text over 64 KiB or an image over 16 MiB. Images share

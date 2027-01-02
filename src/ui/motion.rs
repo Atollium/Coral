@@ -8,6 +8,7 @@ pub const SLOW: Duration = Duration::from_millis(180);
 pub const ROLL: Duration = Duration::from_millis(250);
 
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(400);
+pub const SETTLE: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy)]
 pub struct Curve {

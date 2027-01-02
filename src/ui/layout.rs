@@ -29,6 +29,7 @@ pub enum Element {
     Label(String),
     Title(String),
     Caption(String),
+    Quiet(String),
     Detail(String),
     Display(String),
     Alert(String, theme::Type),
@@ -62,6 +63,10 @@ pub fn parted(text: &str) -> Element {
 
 pub fn parted_caption(text: &str) -> Element {
     lines(text, |part| Element::Caption(part.into()))
+}
+
+pub fn parted_quiet(text: &str) -> Element {
+    lines(text, |part| Element::Quiet(part.into()))
 }
 
 pub fn parted_alert(text: &str) -> Element {
@@ -210,6 +215,7 @@ impl Element {
             Element::Badge(name) => (name.badge_side(), name.badge_side()),
             Element::Image(_, size) => (*size, *size),
             Element::Caption(caption) => text.measure(caption, theme::CAPTION_MUTED),
+            Element::Quiet(words) => text.measure(words, theme::BODY_MUTED),
             Element::Detail(detail) => text.measure(detail, theme::CAPTION),
             Element::Display(display) => text.measure(display, theme::DISPLAY),
             Element::Alert(alert, size) => text.measure(alert, *size),
@@ -500,6 +506,7 @@ impl Element {
             }
             (Element::Label(a), Element::Label(b))
             | (Element::Caption(a), Element::Caption(b))
+            | (Element::Quiet(a), Element::Quiet(b))
             | (Element::Detail(a), Element::Detail(b))
             | (Element::Alert(a, _), Element::Alert(b, _))
                 if words(a).eq(words(b)) =>
@@ -619,6 +626,18 @@ impl Element {
                     canvas,
                     text,
                     theme::CAPTION_MUTED,
+                    scale,
+                    super::faded(style.muted, style.opacity),
+                    x * scale,
+                    y * scale,
+                );
+            }
+            Element::Quiet(text) => {
+                let scale = style.scale;
+                assets.text.draw(
+                    canvas,
+                    text,
+                    theme::BODY_MUTED,
                     scale,
                     super::faded(style.muted, style.opacity),
                     x * scale,

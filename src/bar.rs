@@ -89,24 +89,24 @@ impl Bar {
 
     pub fn stops(&self) -> Vec<Stop> {
         let tasks = (0..self.taskbar.count()).map(Stop::Task);
-        let tools = [
-            Tool::Clipboard,
-            Tool::Notifications,
-            Tool::Volume,
-            Tool::Network,
-            Tool::Bluetooth,
-        ]
-        .into_iter()
-        .filter(|&tool| self.tool_area(tool).is_some())
-        .map(Stop::Tool);
+        let shown = |tool: &Tool| self.tool_area(*tool).is_some();
+        let leading = [Tool::Notifications, Tool::Clipboard]
+            .into_iter()
+            .filter(shown)
+            .map(Stop::Tool);
+        let trailing = [Tool::Volume, Tool::Network, Tool::Bluetooth]
+            .into_iter()
+            .filter(shown)
+            .map(Stop::Tool);
         let minimize = self
             .minimize
             .as_ref()
             .filter(|button| !button.state.disabled)
             .map(|_| Stop::Tool(Tool::Minimize));
         std::iter::once(Stop::Launcher)
+            .chain(leading)
             .chain(tasks)
-            .chain(tools)
+            .chain(trailing)
             .chain([Stop::Clock])
             .chain(minimize)
             .collect()
@@ -132,6 +132,17 @@ impl Bar {
             }
         }
     }
+}
+
+fn place_leading(bar: &mut Bar) -> u32 {
+    let launcher = bar.launcher.area();
+    let mut right = launcher.x + launcher.width;
+    for button in [&mut bar.bell, &mut bar.copies].into_iter().flatten() {
+        right += button::SPACING;
+        button.set_x(right);
+        right += button.area().width;
+    }
+    right
 }
 
 impl Coral {
@@ -220,14 +231,6 @@ impl Coral {
             left = left.saturating_sub(button::SPACING + volume.area().width);
             volume.set_x(left);
         }
-        if let Some(bell) = &mut self.bars[index].bell {
-            left = left.saturating_sub(button::SPACING + bell.area().width);
-            bell.set_x(left);
-        }
-        if let Some(copies) = &mut self.bars[index].copies {
-            left = left.saturating_sub(button::SPACING + copies.area().width);
-            copies.set_x(left);
-        }
         left
     }
 
@@ -247,11 +250,11 @@ impl Coral {
         if let Some(minimize) = &mut bar.minimize {
             minimize.state.disabled = apps.is_empty();
         }
-        let launcher = bar.launcher.area();
+        let left = place_leading(bar) + button::SPACING;
         let changed = bar.taskbar.update(
             &entries,
             bar.width,
-            (launcher.x + launcher.width + button::SPACING, right),
+            (left, right),
             (theme::BAR_HEIGHT - button::TILE) / 2,
         );
         if changed {

@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use resvg::tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
 
@@ -7,7 +7,7 @@ use crate::{
     ui::{
         icon::Icon,
         layout::{label, Element},
-        motion::Tween,
+        motion::{self, Tween},
         popup::Popup,
         state::Fade,
         theme::Theme,
@@ -23,7 +23,6 @@ pub enum Target {
 
 const CONFIRM: usize = 1;
 const CANCEL: usize = 2;
-const SETTLE: Duration = Duration::from_millis(400);
 
 pub enum Choice {
     Nothing,
@@ -121,7 +120,7 @@ impl Menu {
     }
 
     pub fn hasty(&self) -> bool {
-        matches!(self.target, Target::Confirm(_)) && self.opened.elapsed() < SETTLE
+        matches!(self.target, Target::Confirm(_)) && self.opened.elapsed() < motion::SETTLE
     }
 
     pub fn animating(&self, now: Instant) -> bool {

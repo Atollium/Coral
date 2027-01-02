@@ -207,20 +207,15 @@ fn title(note: &Note) -> &str {
 
 impl Coral {
     pub fn show_bell(&mut self, index: usize) {
+        let widget = self.notifications.as_ref();
+        let quiet = widget.is_some_and(Widget::quiet);
+        let unread = widget.is_some_and(|widget| widget.unread);
         let slot = &mut self.bars[index].bell;
-        let Some(widget) = &self.notifications else {
-            *slot = None;
-            return;
-        };
-        let symbol = if widget.quiet {
-            Icon::BellOff
-        } else {
-            Icon::Bell
-        };
+        let symbol = if quiet { Icon::BellOff } else { Icon::Bell };
         let button = slot.get_or_insert_with(|| Button::tray(0, icon(symbol)));
         button.content = icon(symbol);
         button.badge = Some(Icon::Dot);
-        button.badged.set(widget.unread, Instant::now());
+        button.badged.set(unread, Instant::now());
     }
 
     fn update_bells(&mut self, qh: &QueueHandle<Self>) {
@@ -555,8 +550,18 @@ impl Coral {
         true
     }
 
+    fn unavailable_panel(&mut self) -> (Popup, Vec<Action>) {
+        let mut sheet = Sheet::<Action>::new().tall(PANEL);
+        sheet.title("Notifications");
+        let reason = "Another notification app may be open";
+        sheet.fact(&mut self.assets.text, reason, theme::CONTROL);
+        sheet.finish(self.edge == Anchor::TOP)
+    }
+
     pub fn notification_panel(&mut self) -> Option<(Popup, Vec<Action>)> {
-        let widget = self.notifications.as_mut()?;
+        let Some(widget) = self.notifications.as_mut() else {
+            return Some(self.unavailable_panel());
+        };
         let remembered = widget.history().next().is_some();
         widget.clearing &= remembered;
         let text = &mut self.assets.text;

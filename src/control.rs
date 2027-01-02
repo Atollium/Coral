@@ -386,6 +386,14 @@ impl Coral {
         }
     }
 
+    fn confirming_too_soon(&self) -> bool {
+        self.popup.as_ref().is_some_and(|open| {
+            matches!(open.kind, Kind::CloseAll(_))
+                && open.content.focus().is_none()
+                && open.opened.elapsed() < motion::SETTLE
+        })
+    }
+
     fn choose(&mut self, qh: &QueueHandle<Self>, action: Action, button: u32, serial: Option<u32>) {
         let Some(index) = self.popup.as_ref().and_then(|p| self.bar_index(&p.parent)) else {
             return;
@@ -473,6 +481,7 @@ impl Coral {
             }
             (Action::Cancel, _) => self.close_popup(qh),
             (Action::MoveApp(app, place), _) => self.move_app(qh, index, &app, place),
+            (Action::CloseAll(_), _) if self.confirming_too_soon() => {}
             (Action::CloseAll(app), _) => {
                 self.close_popup(qh);
                 for window in self.windows.of(&app) {

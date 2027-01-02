@@ -63,7 +63,8 @@ Breaking these is a blocker.
 ## Spacing and alignment
 
 - Gaps are 2, 4 and 8, unless SPEC.md names another.
-- Padding is 4 in menus and the launcher, and 8 in panels.
+- Padding is 4 in menus and the launcher, 8 in panels, and 12 at the sides of
+  on-screen pop-ups.
 - Less space inside a group than between groups.
 - One left edge for text per panel. One right edge for controls.
 - Opposite sides of a panel have equal padding.

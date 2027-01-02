@@ -2,7 +2,7 @@ use super::{
     button::Button,
     graph::Trace,
     icon::Icon,
-    layout::{label, parted, parted_caption, Element},
+    layout::{label, parted, parted_quiet, Element},
     popup::{Key, Listing, Popup},
     scrollbar::Scrollbar,
     state::{Fade, Rect},
@@ -294,7 +294,7 @@ impl<A: Default> Sheet<A> {
 
     pub fn notice(&mut self, text: &mut Text, message: &str, height: u32) -> &mut Button {
         let message = text.truncate(message, DETAIL);
-        self.still(parted_caption(&message), height)
+        self.still(parted_quiet(&message), height)
     }
 
     pub fn fact(&mut self, text: &mut Text, message: &str, height: u32) -> &mut Button {

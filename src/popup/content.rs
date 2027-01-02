@@ -440,8 +440,11 @@ impl Coral {
                 Some(self.tooltip(&text(output), texts()))
             }
             Kind::Tooltip(Tool::Notifications) => {
-                let quiet = self.notifications.as_ref()?.quiet();
-                Some(self.tooltip(bell_name(quiet), []))
+                let widget = self.notifications.as_ref();
+                let name = widget.map_or("Notifications unavailable", |widget| {
+                    bell_name(widget.quiet())
+                });
+                Some(self.tooltip(name, []))
             }
             Kind::Tooltip(tool) => Some(self.tooltip(tool.name(), [])),
             Kind::Previews(app) => self.previews(index, app),
