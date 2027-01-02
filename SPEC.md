@@ -174,6 +174,16 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Choosing:** a click copies the entry again, which moves it to the top, and closes the popup. Each entry has a remove button, and Clear all asks first.
 - **Keyboard:** `coral clipboard` opens or closes it. Arrows move, Enter chooses, Escape goes back, then closes.
 
+## On-screen pop-ups
+
+- **Where:** centered, 8 px from the bar, over everything. It takes no clicks or focus.
+- **Behavior:** one at a time. A new one replaces it, and it leaves after 1.5 s.
+- **Volume:** output and microphone level or mute, drawn as icon, bar and value. Red when muted. Not shown while the mixer or the volume tooltip is open.
+- **Motion:** the bar glides to its new value and the changed characters roll, both in 250 ms.
+- **Device:** the new default output or input by name.
+- **Clipboard:** "Copied" after choosing an entry from the history.
+- **Size:** 40 high and as wide as its content, at most 240.
+
 ## Calendar
 
 - **Click the clock:** a popup with the time including seconds in large text, which rolls as it changes, and one month under a dividing line.
@@ -197,7 +207,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 - **Battery widget:** hidden on machines without a battery.
 - **Muted microphone:** marked on the volume icon.
-- **Volume and brightness pop-ups:** shown when media keys change them.
+- **Brightness pop-up:** shown when media keys change it.
 - **Clock:** 24-hour with date by default; 12-hour is a config option.
 
 ## Design system

@@ -5,6 +5,7 @@ use std::time::Instant;
 use smithay_client_toolkit::reexports::client::QueueHandle;
 
 use self::mixer::Change;
+use super::osd;
 use crate::{
     app::Coral,
     popup::{Kind, Tool},
@@ -106,6 +107,7 @@ impl Coral {
         if volume.sound == sound {
             return;
         }
+        let notice = osd::sound_notice(&volume.sound, &sound, symbol);
         let muted = |sound: &Sound| sound.input.is_some_and(|input| input.muted);
         let bar_changed =
             volume.sound.output != sound.output || muted(&volume.sound) != muted(&sound);
@@ -114,6 +116,9 @@ impl Coral {
             self.show_output(qh);
         }
         self.refresh_volume_popup(qh);
+        if let Some(notice) = notice.filter(|_| !self.showing_volume()) {
+            self.show_osd(qh, notice);
+        }
     }
 
     fn show_output(&mut self, qh: &QueueHandle<Self>) {

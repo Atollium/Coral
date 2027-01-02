@@ -124,6 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bluetooth: None,
         notifications: None,
         toast: None,
+        osd: None,
         activation: smithay_client_toolkit::activation::ActivationState::bind(&globals, &qh).ok(),
         assets: ui::Assets::default(),
         bars: Vec::new(),

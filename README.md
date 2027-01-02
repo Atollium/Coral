@@ -86,6 +86,11 @@ one to open it, or use its buttons. Clear all asks first. Right-click the bell, 
 the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
 show them while another notification server is running.
 
+## On-screen pop-ups
+
+Volume, mute and default device changes show a small pop-up next to the bar, as
+does choosing an entry in the clipboard history.
+
 ## Clipboard
 
 The clipboard left of the bell keeps the last 50 texts and PNG images you
@@ -191,7 +196,7 @@ Widgets:
 - [x] Bluetooth
 - [x] Notifications
 - [ ] Timer and clipboard
-- [ ] Battery, and volume and brightness pop-ups
+- [ ] Battery, and the brightness pop-up
 
 Also:
 

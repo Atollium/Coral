@@ -10,7 +10,7 @@ use resvg::{
 
 use super::theme;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
     Launcher,
     App,

@@ -79,6 +79,7 @@ pub struct Coral {
     pub bluetooth: Option<crate::widgets::bluetooth::Widget>,
     pub notifications: Option<crate::widgets::notifications::Widget>,
     pub toast: Option<crate::widgets::notifications::toast::Toast>,
+    pub osd: Option<crate::widgets::osd::Osd>,
     pub activation: Option<smithay_client_toolkit::activation::ActivationState>,
     pub assets: Assets,
     pub bars: Vec<Bar>,
@@ -88,6 +89,7 @@ impl LayerShellHandler for Coral {
     fn closed(&mut self, _: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface) {
         self.forget_popups(layer.wl_surface());
         self.forget_toast(qh, layer);
+        self.forget_osd(layer);
         if self
             .overlay
             .as_ref()
@@ -110,7 +112,7 @@ impl LayerShellHandler for Coral {
         if self.configure_overlay(qh, layer, configure.new_size) {
             return;
         }
-        if self.configure_toast(qh, layer) {
+        if self.configure_toast(qh, layer) || self.configure_osd(qh, layer) {
             return;
         }
         let Some(index) = self.bars.iter().position(|bar| &bar.layer == layer) else {
@@ -159,6 +161,9 @@ impl CompositorHandler for Coral {
         if self.overlay_scale(qh, surface, scale) || self.toast_scale(qh, surface, scale) {
             return;
         }
+        if self.osd_scale(qh, surface, scale) {
+            return;
+        }
         let Some(index) = self
             .bars
             .iter()
@@ -190,6 +195,9 @@ impl CompositorHandler for Coral {
             return;
         }
         if self.overlay_frame(qh, surface) || self.toast_frame(qh, surface) {
+            return;
+        }
+        if self.osd_frame(qh, surface) {
             return;
         }
         let Some(index) = self

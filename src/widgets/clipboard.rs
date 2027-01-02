@@ -13,6 +13,7 @@ use crate::{
         text::Text,
         theme,
     },
+    widgets::osd::Notice,
 };
 
 const ENTRY_WIDTH: u32 = sheet::INNER - 2 * sheet::INSET - theme::CONTROL_S - theme::SPACE_S;
@@ -97,6 +98,7 @@ impl Coral {
     pub fn copy_entry(&mut self, qh: &QueueHandle<Self>, id: u32) {
         self.history.copy(id, qh);
         self.close_popup(qh);
+        self.show_osd(qh, Notice::Copied);
     }
 
     pub fn drop_entry(&mut self, qh: &QueueHandle<Self>, id: u32) {
