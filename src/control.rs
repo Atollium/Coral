@@ -38,6 +38,7 @@ pub struct Control {
     over: Option<String>,
     pressed: Option<(String, Option<Click<Window>>)>,
     middle: Option<String>,
+    right: Option<Tool>,
     popup_button: u32,
     keys: Option<(wl_surface::WlSurface, usize)>,
     panel_keys: bool,
@@ -499,17 +500,9 @@ impl Coral {
                 }
             }
             (Input::Release, BTN_RIGHT) => {
-                if tool == Some(Tool::Volume) {
-                    self.toggle_mute(qh);
-                }
-                if tool == Some(Tool::Network) {
-                    self.toggle_wifi();
-                }
-                if tool == Some(Tool::Bluetooth) {
-                    self.toggle_bluetooth();
-                }
-                if tool == Some(Tool::Notifications) {
-                    self.toggle_quiet(qh);
+                let pressed = self.control.right.take();
+                if let Some(tool) = tool.filter(|&tool| pressed == Some(tool)) {
+                    self.stop_options(qh, index, Stop::Tool(tool), serial);
                 }
             }
             _ => self.bar_left(qh, index, input, serial),
@@ -566,6 +559,7 @@ impl Coral {
         match button {
             BTN_MIDDLE => self.control.middle = over,
             BTN_RIGHT => {
+                self.control.right = self.bars[index].tool_at(x, y);
                 if let Some(app) = over {
                     self.open_popup(qh, index, Kind::Menu(app), Some(serial));
                 }
