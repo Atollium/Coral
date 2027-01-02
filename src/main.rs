@@ -88,6 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config,
         settings: None,
         transition: None,
+        date_shown: ui::motion::Tween::new(if config.hide_date { 0.0 } else { 1.0 }),
         seats: SeatState::new(&globals, &qh),
         pointer: None,
         cursor: CursorIcon::Default,

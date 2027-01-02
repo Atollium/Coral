@@ -17,6 +17,7 @@ use smithay_client_toolkit::{
 use super::{title, LASTS, TITLE};
 use crate::{
     app::Coral,
+    config::Widget,
     ui::{
         border,
         button::{Button, Drain},
@@ -208,6 +209,15 @@ impl Coral {
         Some((content, actions, cards))
     }
 
+    // The corner nearest the bell.
+    fn toast_corner(&self) -> Anchor {
+        if self.config.widgets.on_right(Widget::Notifications) {
+            self.edge | Anchor::RIGHT
+        } else {
+            self.edge | Anchor::LEFT
+        }
+    }
+
     fn new_toast(&self, qh: &QueueHandle<Self>) -> Toast {
         let surface = self.compositor.create_surface(qh);
         let layer = self.layer_shell.create_layer_surface(
@@ -217,7 +227,7 @@ impl Coral {
             Some("coral-notifications"),
             None,
         );
-        layer.set_anchor(self.edge | Anchor::LEFT);
+        layer.set_anchor(self.toast_corner());
         layer.set_size(WIDTH, HEIGHT);
         let gap = theme::SCREEN_GAP as i32;
         layer.set_margin(gap, gap, gap, gap);
@@ -274,7 +284,7 @@ impl Coral {
         let Some(toast) = &self.toast else {
             return;
         };
-        toast.layer.set_anchor(self.edge | Anchor::LEFT);
+        toast.layer.set_anchor(self.toast_corner());
         if !toast.leaving {
             self.update_toast(qh);
         }

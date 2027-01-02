@@ -1,5 +1,6 @@
 use std::{
     env,
+    os::unix::process::CommandExt,
     process::{Command, Stdio},
 };
 
@@ -42,6 +43,19 @@ impl Action {
         if let Err(error) = shell.status() {
             eprintln!("coral: could not {}: {error}", self.name().to_lowercase());
         }
+    }
+}
+
+pub fn open(target: &str) -> Result<(), String> {
+    let mut shell = Command::new("sh");
+    let script = r#"command -v xdg-open >/dev/null && { xdg-open "$1" >/dev/null 2>&1 & }"#;
+    shell
+        .args(["-c", script, "sh", target])
+        .stdin(Stdio::null());
+    shell.process_group(0);
+    match shell.status() {
+        Ok(status) if status.success() => Ok(()),
+        _ => Err("Could not run xdg-open".into()),
     }
 }
 

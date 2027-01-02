@@ -14,6 +14,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
+    config::{Widget, Widgets},
     popup::{Kind, Tool},
     ui::{
         button,
@@ -23,6 +24,7 @@ use crate::{
         state::{Input, Rect},
         theme,
     },
+    ui::{faded, motion},
     widgets::{clock, taskbar::Taskbar},
 };
 
@@ -91,28 +93,48 @@ impl Bar {
         .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
     }
 
-    pub fn stops(&self) -> Vec<Stop> {
+    fn widget(&mut self, widget: Widget) -> Option<&mut Button> {
+        match widget {
+            Widget::Launcher => Some(&mut self.launcher),
+            Widget::Clock => Some(&mut self.clock),
+            Widget::Notifications => self.bell.as_mut(),
+            Widget::Clipboard => self.copies.as_mut(),
+            Widget::Volume => self.volume.as_mut(),
+            Widget::Network => self.network.as_mut(),
+            Widget::Bluetooth => self.bluetooth.as_mut(),
+            Widget::Battery => self.battery.as_mut(),
+            Widget::Desktop => self.minimize.as_mut(),
+        }
+    }
+
+    /// The keyboard's stop for a widget this bar shows and can use.
+    fn stop(&self, widget: Widget) -> Option<Stop> {
+        let tool = match widget {
+            Widget::Launcher => return Some(Stop::Launcher),
+            Widget::Clock => return Some(Stop::Clock),
+            Widget::Notifications => Tool::Notifications,
+            Widget::Clipboard => Tool::Clipboard,
+            Widget::Volume => Tool::Volume,
+            Widget::Network => Tool::Network,
+            Widget::Bluetooth => Tool::Bluetooth,
+            Widget::Battery => Tool::Battery,
+            Widget::Desktop => {
+                let usable = self.minimize.as_ref().is_some_and(|b| !b.state.disabled);
+                return usable.then_some(Stop::Tool(Tool::Minimize));
+            }
+        };
+        self.tool_area(tool).map(|_| Stop::Tool(tool))
+    }
+
+    pub fn stops(&self, widgets: &Widgets) -> Vec<Stop> {
+        let stop = |&widget: &Widget| self.stop(widget);
         let tasks = (0..self.taskbar.count()).map(Stop::Task);
-        let shown = |tool: &Tool| self.tool_area(*tool).is_some();
-        let leading = [Tool::Notifications, Tool::Clipboard]
-            .into_iter()
-            .filter(shown)
-            .map(Stop::Tool);
-        let trailing = [Tool::Volume, Tool::Network, Tool::Bluetooth, Tool::Battery]
-            .into_iter()
-            .filter(shown)
-            .map(Stop::Tool);
-        let minimize = self
-            .minimize
-            .as_ref()
-            .filter(|button| !button.state.disabled)
-            .map(|_| Stop::Tool(Tool::Minimize));
-        std::iter::once(Stop::Launcher)
-            .chain(leading)
+        widgets
+            .left()
+            .iter()
+            .filter_map(stop)
             .chain(tasks)
-            .chain(trailing)
-            .chain([Stop::Clock])
-            .chain(minimize)
+            .chain(widgets.right().iter().filter_map(stop))
             .collect()
     }
 
@@ -139,17 +161,6 @@ impl Bar {
     }
 }
 
-fn place_leading(bar: &mut Bar) -> u32 {
-    let launcher = bar.launcher.area();
-    let mut right = launcher.x + launcher.width;
-    for button in [&mut bar.bell, &mut bar.copies].into_iter().flatten() {
-        right += button::SPACING;
-        button.set_x(right);
-        right += button.area().width;
-    }
-    right
-}
-
 impl Coral {
     pub fn add_bar(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
         let surface = self.compositor.create_surface(qh);
@@ -164,7 +175,7 @@ impl Coral {
         layer.set_size(0, theme::BAR_HEIGHT);
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
-        let launcher = Button::tray(MARGIN, icon(Icon::Launcher));
+        let launcher = Button::tray(0, icon(Icon::Launcher));
         let mut clock = Button::sized(Rect::default(), Element::Row(Vec::new()));
         clock.state.subtle = true;
         self.bars.push(Bar {
@@ -208,44 +219,42 @@ impl Coral {
             .max(widest)
     }
 
-    fn place_clock(&mut self, index: usize) -> u32 {
+    /// Lays out both sides and returns the room left between them for apps.
+    fn place_widgets(&mut self, index: usize) -> (u32, u32) {
         let meters = self.timing.meters.width(Instant::now());
         let clock_width = self.clock_width();
+        let widgets = self.config.widgets;
         let bar = &mut self.bars[index];
-        let mut right = bar.width.saturating_sub(MARGIN);
-        if let Some(minimize) = &mut bar.minimize {
-            right = right.saturating_sub(minimize.area().width);
-            minimize.set_x(right);
-            right = right.saturating_sub(button::SPACING);
-        }
-        let width = meters + clock_width + 2 * CLOCK_PADDING;
-        let left = right.saturating_sub(width);
         bar.clock.place(Rect {
-            x: left,
+            x: 0,
             y: (theme::BAR_HEIGHT - button::HEIGHT) / 2,
-            width,
+            width: meters + clock_width + 2 * CLOCK_PADDING,
             height: button::HEIGHT,
         });
-        left
-    }
-
-    fn widgets_x(&mut self, index: usize) -> u32 {
-        let mut left = self.place_clock(index);
-        let bar = &mut self.bars[index];
-        let status = [&mut bar.battery, &mut bar.bluetooth, &mut bar.network];
-        for button in status.into_iter().flatten() {
-            left = left.saturating_sub(button::SPACING + button.area().width);
-            button.set_x(left);
+        let mut left = MARGIN;
+        for &widget in widgets.left() {
+            if let Some(button) = bar.widget(widget) {
+                button.set_x(left);
+                left += button.area().width + button::SPACING;
+            }
         }
-        if let Some(volume) = &mut self.bars[index].volume {
-            left = left.saturating_sub(button::SPACING + volume.area().width);
-            volume.set_x(left);
+        let mut right = bar.width.saturating_sub(MARGIN);
+        let mut end = right;
+        for &widget in widgets.right().iter().rev() {
+            if let Some(button) = bar.widget(widget) {
+                right = right.saturating_sub(button.area().width);
+                button.set_x(right);
+                end = right.saturating_sub(button::SPACING);
+                right = end;
+            }
         }
-        left
+        (left, end)
     }
 
     pub fn tick_clock(&mut self, qh: &QueueHandle<Self>) {
         clock::show(&mut self.time);
+        let shown = if clock::date_hidden() { 0.0 } else { 1.0 };
+        self.date_shown.go(shown, motion::ROLL, Instant::now());
         for index in 0..self.bars.len() {
             self.update_taskbar(index);
             self.draw(qh, index);
@@ -255,12 +264,11 @@ impl Coral {
     pub fn update_taskbar(&mut self, index: usize) -> bool {
         let apps = self.windows.apps();
         let entries = self.order.entries(&apps);
-        let right = self.widgets_x(index).saturating_sub(button::SPACING);
+        let (left, right) = self.place_widgets(index);
         let bar = &mut self.bars[index];
         if let Some(minimize) = &mut bar.minimize {
             minimize.state.disabled = apps.is_empty();
         }
-        let left = place_leading(bar) + button::SPACING;
         let changed = bar.taskbar.update(
             &entries,
             bar.width,
@@ -300,7 +308,7 @@ impl Coral {
         let bar = &mut self.bars[index];
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
-        self.place_clock(index);
+        self.place_widgets(index);
         let clock_width = self.clock_width();
         self.keep_bar_focus(index);
         let top_edge = self.edge == Anchor::TOP;
@@ -365,19 +373,20 @@ impl Coral {
             let [time, date] = &self.time;
             let text = &mut self.assets.text;
             let time_height = text.measure("", CLOCK_TEXT).1;
-            let date_height = if clock::date_hidden() {
-                0
-            } else {
-                text.measure("", DATE_TEXT).1
-            };
+            let date_height = text.measure("", DATE_TEXT).1;
             let right = bar.clock.area().x + bar.clock.area().width - CLOCK_PADDING;
-            let top = theme::BAR_HEIGHT.saturating_sub(time_height + date_height) / 2;
-            for (line, size, y) in [
-                (time, CLOCK_TEXT, top),
-                (date, DATE_TEXT, top + time_height),
+            let shown = self.date_shown.value(now).clamp(0.0, 1.0);
+            // In device pixels, so the time moves in the smallest steps there are.
+            let both = time_height as f32 + date_height as f32 * shown;
+            let top = (theme::BAR_HEIGHT as f32 - both) / 2.0 * scale as f32;
+            let below = top + (time_height * scale) as f32;
+            for (line, size, y, opacity) in [
+                (time, CLOCK_TEXT, top, 1.0),
+                (date, DATE_TEXT, below, shown),
             ] {
-                let color = size.color(&self.theme);
-                line.paint_ending_at(&mut pixmap, text, size, scale, color, (right, y), now);
+                let color = faded(size.color(&self.theme), opacity);
+                let end = (right, y.round() as u32);
+                line.paint_ending_at(&mut pixmap, text, size, scale, color, end, now);
             }
             let column = right.saturating_sub(clock_width);
             let meters = &self.timing.meters;
@@ -404,6 +413,7 @@ impl Coral {
         let moving = bar.launcher.animating(now)
             || bar.taskbar.animating(now)
             || bar.clock.animating(now)
+            || self.date_shown.animating(now)
             || self.timing.meters.animating(now)
             || self.time.iter().any(|line| line.animating(now))
             || widgets

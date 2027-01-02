@@ -811,7 +811,7 @@ impl Coral {
         let Some(position) = keys.map(|keys| keys.1) else {
             return;
         };
-        let stops = self.bars[index].stops();
+        let stops = self.bars[index].stops(&self.config.widgets);
         let position = position.min(stops.len().saturating_sub(1));
         self.bars[index].focus(stops.get(position).copied());
     }
@@ -841,7 +841,10 @@ impl Coral {
         let surface = self.bars[index].layer.wl_surface().clone();
         self.control.keys = Some((surface, position));
         self.control.panel_keys = false;
-        let stop = self.bars[index].stops().get(position).copied();
+        let stop = self.bars[index]
+            .stops(&self.config.widgets)
+            .get(position)
+            .copied();
         self.bars[index].focus(stop);
         self.update_keyboard(index);
         self.draw(qh, index);
@@ -852,7 +855,7 @@ impl Coral {
     }
 
     fn focus_stop(&mut self, qh: &QueueHandle<Self>, index: usize, stop: Stop) {
-        let stops = self.bars[index].stops();
+        let stops = self.bars[index].stops(&self.config.widgets);
         let position = stops.iter().position(|&other| other == stop);
         self.focus_key(qh, index, position.unwrap_or(0));
     }
@@ -935,7 +938,7 @@ impl Coral {
             }
             return;
         }
-        let stops = self.bars[index].stops();
+        let stops = self.bars[index].stops(&self.config.widgets);
         let count = stops.len();
         let position = position.min(count - 1);
         match key {

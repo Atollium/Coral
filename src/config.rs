@@ -32,6 +32,148 @@ pub struct Config {
     pub clock: Hours,
     pub reduced_motion: bool,
     pub hide_date: bool,
+    // A table, so it has to stay last for the file to be written.
+    pub widgets: Widgets,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Widget {
+    Launcher,
+    Notifications,
+    Clipboard,
+    Volume,
+    Network,
+    Bluetooth,
+    Battery,
+    Clock,
+    Desktop,
+}
+
+const COUNT: usize = 9;
+// The default order. The first `DEFAULT_LEFT` start on the left.
+const WIDGETS: [Widget; COUNT] = [
+    Widget::Launcher,
+    Widget::Notifications,
+    Widget::Clipboard,
+    Widget::Volume,
+    Widget::Network,
+    Widget::Bluetooth,
+    Widget::Battery,
+    Widget::Clock,
+    Widget::Desktop,
+];
+const DEFAULT_LEFT: usize = 3;
+
+/// Every widget once: those on the left of the apps, then those on the right.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(from = "Sides", into = "Sides")]
+pub struct Widgets {
+    order: [Widget; COUNT],
+    split: usize,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct Sides {
+    left: Vec<Widget>,
+    right: Vec<Widget>,
+}
+
+impl Default for Widgets {
+    fn default() -> Self {
+        Self {
+            order: WIDGETS,
+            split: DEFAULT_LEFT,
+        }
+    }
+}
+
+// A widget named twice counts once; one left out goes to its usual side.
+impl From<Sides> for Widgets {
+    fn from(sides: Sides) -> Self {
+        let named: Vec<Widget> = sides.left.iter().chain(&sides.right).copied().collect();
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        for (widgets, side) in [(sides.left, &mut left), (sides.right, &mut right)] {
+            for widget in widgets {
+                if !side.contains(&widget) {
+                    side.push(widget);
+                }
+            }
+        }
+        right.retain(|widget| !left.contains(widget));
+        for (index, widget) in WIDGETS.into_iter().enumerate() {
+            if !named.contains(&widget) {
+                let side = if index < DEFAULT_LEFT {
+                    &mut left
+                } else {
+                    &mut right
+                };
+                side.push(widget);
+            }
+        }
+        let split = left.len();
+        left.append(&mut right);
+        Self {
+            order: std::array::from_fn(|index| left[index]),
+            split,
+        }
+    }
+}
+
+impl From<Widgets> for Sides {
+    fn from(widgets: Widgets) -> Self {
+        Self {
+            left: widgets.left().to_vec(),
+            right: widgets.right().to_vec(),
+        }
+    }
+}
+
+impl Widgets {
+    pub fn left(&self) -> &[Widget] {
+        &self.order[..self.split]
+    }
+
+    pub fn right(&self) -> &[Widget] {
+        &self.order[self.split..]
+    }
+
+    pub fn on_right(&self, widget: Widget) -> bool {
+        self.right().contains(&widget)
+    }
+
+    /// Moves a widget one place along its own side.
+    pub fn shift(&mut self, widget: Widget, later: bool) {
+        let right = self.on_right(widget);
+        let split = self.split;
+        let side = if right {
+            &mut self.order[split..]
+        } else {
+            &mut self.order[..split]
+        };
+        let Some(at) = side.iter().position(|&other| other == widget) else {
+            return;
+        };
+        let to = if later { at + 1 } else { at.wrapping_sub(1) };
+        if to < side.len() {
+            side.swap(at, to);
+        }
+    }
+
+    /// Moves a widget to the other side, next to the apps.
+    pub fn cross(&mut self, widget: Widget) {
+        let Some(at) = self.order.iter().position(|&other| other == widget) else {
+            return;
+        };
+        if at < self.split {
+            self.order[at..self.split].rotate_left(1);
+            self.split -= 1;
+        } else {
+            self.order[self.split..=at].rotate_right(1);
+            self.split += 1;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -96,6 +238,15 @@ impl Config {
         let mut config = Self::read(Some(&path)).ok_or("Fix config.toml before saving")?;
         change(&mut config);
         config.write(&path)
+    }
+
+    /// The config file, created first if there is none. An existing one is left as it is.
+    pub fn ensure_file() -> Result<PathBuf, String> {
+        let path = file().ok_or("No home folder")?;
+        if !path.exists() {
+            Self::default().write(&path)?;
+        }
+        Ok(path)
     }
 
     pub fn reset() -> Result<(), String> {
@@ -201,6 +352,7 @@ impl Coral {
         config.apply_globals();
         self.config = config;
         self.restyle(qh, config.theme(), config.edge());
+        self.move_toast(qh);
         self.tick_clock(qh);
         self.refresh_settings(qh);
     }
@@ -209,6 +361,28 @@ impl Coral {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widgets_move_and_survive_the_file() {
+        let mut config = Config::default();
+        config.widgets.cross(Widget::Launcher);
+        config.widgets.shift(Widget::Launcher, true);
+        config.widgets.cross(Widget::Clock);
+        assert_eq!(
+            config.widgets.left(),
+            [Widget::Notifications, Widget::Clipboard, Widget::Clock]
+        );
+        assert_eq!(
+            config.widgets.right()[..2],
+            [Widget::Volume, Widget::Launcher]
+        );
+        let text = toml::to_string(&config).unwrap();
+        assert_eq!(toml::from_str::<Config>(&text).unwrap(), config);
+        let partial: Config =
+            toml::from_str("[widgets]\nright = [\"launcher\", \"launcher\"]").unwrap();
+        assert_eq!(partial.widgets.right()[0], Widget::Launcher);
+        assert_eq!(partial.widgets.left().len(), 2);
+    }
 
     #[test]
     fn missing_keys_keep_their_defaults() {

@@ -45,7 +45,7 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Top or bottom (default: bottom), about 48 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
-Widgets, from the left: Launcher, Notifications, Clipboard, Taskbar, Volume (output and input), Internet, Bluetooth, Battery, Clock, Minimize all.
+Widgets, from the left by default: Launcher, Notifications, Clipboard, Taskbar, Volume (output and input), Internet, Bluetooth, Battery, Clock, Minimize all. Every widget but the taskbar can go on either side, in any order.
 
 ### Behavior
 
@@ -62,7 +62,7 @@ Modelled on Windows 11. It is finished when everything below works.
 
 ### Buttons
 
-- App icons, centered on the bar. The launcher stays at the left.
+- App icons, centered on the bar. The launcher starts at the left.
 - Windows of one app share a button.
 - Focused app: quiet highlight and an accent capsule. Running: a gray dot.
 - Pinned apps come first and stay when closed, with no line. Clicking one starts it.

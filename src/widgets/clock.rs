@@ -50,7 +50,7 @@ pub fn show([time, date]: &mut [Ticker; 2]) {
     let (hours, day) = text.split_once('\n').unwrap_or((&text, ""));
     let now = Instant::now();
     time.set(hours, now);
-    date.set(if date_hidden() { "" } else { day }, now);
+    date.set(day, now);
 }
 
 fn format(time: &ZonedDateTime) -> String {

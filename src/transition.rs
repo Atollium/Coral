@@ -17,7 +17,7 @@ use crate::{
 };
 
 const FADE: Duration = motion::ROLL;
-const SLIDE: Duration = Duration::from_millis(500);
+const SLIDE: Duration = Duration::from_millis(280);
 const FRAME: Duration = Duration::from_millis(8);
 
 #[derive(Clone, Copy)]
@@ -31,6 +31,16 @@ pub struct Transition {
 
 fn part(since: Instant, length: Duration) -> f32 {
     (since.elapsed().as_secs_f32() / length.as_secs_f32()).min(1.0)
+}
+
+// Speeds up on the way out and slows down on the way in.
+fn away(slide: f32) -> f32 {
+    let out = 1.0 - (2.0 * slide - 1.0).abs();
+    if slide < 0.5 {
+        out * out
+    } else {
+        1.0 - (1.0 - out) * (1.0 - out)
+    }
 }
 
 impl Coral {
@@ -88,13 +98,19 @@ impl Coral {
             if slide >= 0.5 {
                 self.switch_edge(qh, transition.edge);
             }
-            let away = 1.0 - (2.0 * slide - 1.0).abs();
-            self.hide_bars((STATE.ease(away) * theme::BAR_HEIGHT as f32).round() as i32);
+            self.hide_bars((away(slide) * theme::BAR_HEIGHT as f32).round() as i32);
         }
-        for index in 0..self.bars.len() {
-            self.draw(qh, index);
+        // Redrawing every step of a plain slide is what made it stutter.
+        if transition.from != transition.to {
+            for index in 0..self.bars.len() {
+                self.draw(qh, index);
+            }
+            self.draw_settings(qh);
+        } else {
+            for bar in &self.bars {
+                bar.layer.commit();
+            }
         }
-        self.draw_settings(qh);
         let running = fade < 1.0 || slide < 1.0;
         if !running {
             self.transition = None;

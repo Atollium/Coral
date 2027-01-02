@@ -53,6 +53,7 @@ pub struct Coral {
     pub config: crate::config::Config,
     pub settings: Option<crate::widgets::settings::Settings>,
     pub transition: Option<crate::transition::Transition>,
+    pub date_shown: crate::ui::motion::Tween,
     pub seats: SeatState,
     pub pointer: Option<ThemedPointer>,
     pub cursor: CursorIcon,

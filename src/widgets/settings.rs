@@ -1,6 +1,5 @@
 use std::time::Instant;
 
-use jiff::ZonedDateTime;
 use resvg::tiny_skia::{PixmapMut, PixmapPaint, Transform};
 use smithay_client_toolkit::{
     delegate_xdg_window,
@@ -24,7 +23,8 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    config::{Appearance, Config, Hours, Position},
+    config::{Appearance, Config, Hours, Position, Widget},
+    services::session,
     ui::{
         border,
         button::Button,
@@ -32,6 +32,7 @@ use crate::{
         fill_rounded,
         icon::Icon,
         layout::{label, Element},
+        motion::{self, Tween},
         popup::Key,
         state::{Fade, Input, Rect},
         theme::{self, Accent, Theme},
@@ -40,16 +41,19 @@ use crate::{
 };
 
 const SIZE: (u32, u32) = (560, 500);
-const TABS: [(Icon, &str); 3] = [
+const TABS: [(Icon, &str); 4] = [
     (Icon::Brightness, "Appearance"),
     (Icon::Desktop, "Bar"),
+    (Icon::Launcher, "Widgets"),
     (Icon::Gear, "About"),
 ];
 const APPEARANCE: usize = 0;
 const BAR: usize = 1;
+const WIDGETS: usize = 2;
+const MOVE: u32 = 96;
 const INSET: u32 = theme::SPACE_S;
 const PREVIEW: u32 = 48;
-const SAMPLE: u32 = theme::CONTROL_S;
+const TILE: u32 = PREVIEW + theme::CONTROL + theme::SPACE_XS;
 const SWATCH: u32 = theme::CONTROL;
 const DOT: u32 = 24;
 const ACCENTS: [(&str, Accent); 7] = [
@@ -61,14 +65,22 @@ const ACCENTS: [(&str, Accent); 7] = [
     ("Purple", Accent::Purple),
     ("Pink", Accent::Pink),
 ];
-const ABOUT: [&str; 7] = [
-    "A minimal, fast Wayland desktop shell",
-    "By Atollium, MIT license",
-    "github.com/Atollium/Coral",
-    "Icons by MingCute",
-    "Hanken Grotesk and Geist Mono fonts",
-    "Text rendering by Clearstem",
-    "Settings: ~/.config/coral/config.toml",
+const REPOSITORY: &str = "https://github.com/Atollium/Coral";
+// Name, license, website.
+const CREDITS: [(&str, &str, &str); 5] = [
+    (
+        "Clearstem",
+        "MIT",
+        "https://github.com/aurora-silicon/clearstem",
+    ),
+    ("EvenLab", "MIT", "https://meetevenlab.vercel.app"),
+    ("Geist Mono", "OFL 1.1", "https://vercel.com/font"),
+    (
+        "Hanken Grotesk",
+        "OFL 1.1",
+        "https://github.com/marcologous/hanken-grotesk",
+    ),
+    ("MingCute", "Apache 2.0", "https://www.mingcute.com"),
 ];
 
 #[derive(Clone, Copy)]
@@ -79,9 +91,12 @@ enum Choice {
     Bar(Position),
     Clock(Hours),
     ShowDate,
+    Shift(Widget, bool),
+    Cross(Widget),
     AskReset,
-    KeepSettings,
     Reset,
+    Open(&'static str),
+    OpenConfig,
 }
 
 impl Choice {
@@ -93,7 +108,9 @@ impl Choice {
             Self::Bar(bar) => config.bar = bar,
             Self::Clock(clock) => config.clock = clock,
             Self::ShowDate => config.hide_date = !config.hide_date,
-            Self::AskReset | Self::KeepSettings | Self::Reset => {}
+            Self::Shift(widget, later) => config.widgets.shift(widget, later),
+            Self::Cross(widget) => config.widgets.cross(widget),
+            Self::AskReset | Self::Reset | Self::Open(_) | Self::OpenConfig => {}
         }
     }
 
@@ -105,18 +122,26 @@ impl Choice {
             Self::Bar(bar) => config.bar == bar,
             Self::Clock(clock) => config.clock == clock,
             Self::ShowDate => !config.hide_date,
-            Self::AskReset | Self::KeepSettings | Self::Reset => false,
+            Self::Shift(..)
+            | Self::Cross(_)
+            | Self::AskReset
+            | Self::Reset
+            | Self::Open(_)
+            | Self::OpenConfig => false,
         }
     }
 }
 
+/// The accent being left, the one being taken, and how far along that is.
+type Recolor = (Accent, Accent, f32);
+
 #[derive(Clone, Copy)]
 enum Art {
-    Card(Rect),
+    Rule(Rect),
     Theme(Rect, Appearance),
     Screen(Rect, Position),
-    Sample(Rect),
-    Swatch(Rect, Accent, bool),
+    /// The number is the button the swatch belongs to.
+    Swatch(Rect, Accent, usize),
 }
 
 fn inside(area: Rect, x: u32, y: u32, width: u32, height: u32) -> Rect {
@@ -129,14 +154,21 @@ fn inside(area: Rect, x: u32, y: u32, width: u32, height: u32) -> Rect {
 }
 
 impl Art {
-    fn under(self, canvas: &mut PixmapMut, theme: &Theme, config: &Config, scale: u32) {
+    fn shape(
+        self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        (was, is, faded_in): Recolor,
+        scale: u32,
+    ) {
         match self {
-            Self::Card(area) => border(canvas, area, theme::RADIUS, theme.divider, scale),
+            Self::Rule(area) => fill_rounded(canvas, area, 0, theme.divider, scale),
             Self::Theme(area, appearance) => {
-                let shown = match appearance {
-                    Appearance::Dark => Theme::dark(config.accent),
-                    Appearance::Light => Theme::light(config.accent),
+                let make = match appearance {
+                    Appearance::Dark => Theme::dark,
+                    Appearance::Light => Theme::light,
                 };
+                let shown = make(was).blend(&make(is), faded_in);
                 fill_rounded(canvas, area, theme::RADIUS, shown.bg, scale);
                 border(canvas, area, theme::RADIUS, theme.border, scale);
                 let panel = inside(area, 8, 8, area.width - 16, area.height - 16);
@@ -158,30 +190,48 @@ impl Art {
                 let bar = inside(area, 4, y, area.width - 8, 8);
                 fill_rounded(canvas, bar, 2, theme.accent, scale);
             }
-            Self::Sample(area) => {
-                let track = inside(area, 0, 2, 32, 20);
-                fill_rounded(canvas, track, 10, theme.accent, scale);
-                fill_rounded(
-                    canvas,
-                    inside(track, 15, 3, 14, 14),
-                    7,
-                    theme.on_accent,
-                    scale,
-                );
-                let rail = inside(area, 48, 10, 160, 4);
-                fill_rounded(canvas, rail, 2, theme.border, scale);
-                fill_rounded(canvas, inside(rail, 0, 0, 96, 4), 2, theme.accent, scale);
-                fill_rounded(canvas, inside(area, 138, 6, 12, 12), 6, theme.accent, scale);
-                let pill = inside(area, 224, 0, 72, area.height);
-                fill_rounded(canvas, pill, theme::RADIUS, theme.accent, scale);
-            }
             Self::Swatch(..) => {}
         }
     }
 
-    fn over(self, canvas: &mut PixmapMut, assets: &mut Assets, config: &Config, scale: u32) {
-        let Self::Swatch(area, accent, chosen) = self else {
-            return;
+    fn under(self, canvas: &mut PixmapMut, theme: &Theme, accent: Recolor, scale: u32) {
+        if matches!(self, Self::Rule(_)) {
+            self.shape(canvas, theme, accent, scale);
+        }
+    }
+
+    // Previews are drawn after the buttons, so a tile's fill does not cover them.
+    #[allow(clippy::too_many_arguments)]
+    fn over(
+        self,
+        canvas: &mut PixmapMut,
+        assets: &mut Assets,
+        theme: &Theme,
+        config: &Config,
+        accent_shift: Recolor,
+        dialog: &Dialog,
+        now: Instant,
+        scale: u32,
+    ) {
+        let (area, accent, item) = match self {
+            Self::Rule(_) => return,
+            Self::Theme(area, appearance) => {
+                self.shape(canvas, theme, accent_shift, scale);
+                let name = match appearance {
+                    Appearance::Dark => "Dark",
+                    Appearance::Light => "Light",
+                };
+                return caption(canvas, assets, theme, area, name, scale);
+            }
+            Self::Screen(area, position) => {
+                self.shape(canvas, theme, accent_shift, scale);
+                let name = match position {
+                    Position::Top => "Top",
+                    Position::Bottom => "Bottom",
+                };
+                return caption(canvas, assets, theme, area, name, scale);
+            }
+            Self::Swatch(area, accent, item) => (area, accent, item),
         };
         let shown = match config.theme {
             Appearance::Dark => Theme::dark(accent),
@@ -190,7 +240,8 @@ impl Art {
         let margin = (SWATCH - DOT) / 2;
         let dot = inside(area, margin, margin, DOT, DOT);
         fill_rounded(canvas, dot, DOT / 2, shown.accent, scale);
-        if !chosen {
+        let chosen = dialog.chosen(item, now);
+        if chosen <= 0.0 {
             return;
         }
         let check = assets
@@ -201,17 +252,50 @@ impl Art {
             ((dot.x + offset) * scale) as i32,
             ((dot.y + offset) * scale) as i32,
             check,
-            &PixmapPaint::default(),
+            &PixmapPaint {
+                opacity: chosen,
+                ..PixmapPaint::default()
+            },
             Transform::identity(),
             None,
         );
     }
 }
 
+fn caption(
+    canvas: &mut PixmapMut,
+    assets: &mut Assets,
+    theme: &Theme,
+    above: Rect,
+    name: &str,
+    scale: u32,
+) {
+    let (width, height) = assets.text.measure(name, theme::BODY);
+    let x = above.x + above.width.saturating_sub(width) / 2;
+    let y = above.y + above.height + theme::CONTROL.saturating_sub(height) / 2;
+    let (x, y) = (x * scale, y * scale);
+    assets
+        .text
+        .draw(canvas, name, theme::BODY, scale, theme.text, x, y);
+}
+
+fn name(widget: Widget) -> &'static str {
+    match widget {
+        Widget::Launcher => "Launcher",
+        Widget::Notifications => "Notifications",
+        Widget::Clipboard => "Clipboard",
+        Widget::Volume => "Volume",
+        Widget::Network => "Internet",
+        Widget::Bluetooth => "Bluetooth",
+        Widget::Battery => "Battery",
+        Widget::Clock => "Clock",
+        Widget::Desktop => "Show desktop",
+    }
+}
+
 struct Page {
     area: Rect,
     bottom: u32,
-    card: u32,
     notes: Vec<Button>,
     items: Vec<Button>,
     choices: Vec<Choice>,
@@ -223,7 +307,6 @@ impl Page {
         Self {
             area,
             bottom: area.y,
-            card: area.y,
             notes: Vec::new(),
             items: Vec::new(),
             choices: Vec::new(),
@@ -240,19 +323,20 @@ impl Page {
         }
     }
 
+    /// Starts a section, with a line between it and the one above.
     fn open(&mut self) {
-        self.card = self.bottom;
-        self.bottom += INSET;
+        if self.bottom > self.area.y {
+            self.art.push(Art::Rule(Rect {
+                x: self.area.x,
+                y: self.bottom,
+                width: self.area.width,
+                height: theme::DIVIDER,
+            }));
+            self.bottom += theme::DIVIDER + INSET;
+        }
     }
 
     fn close(&mut self) {
-        self.bottom += INSET;
-        self.art.push(Art::Card(Rect {
-            x: self.area.x,
-            y: self.card,
-            width: self.area.width,
-            height: self.bottom - self.card,
-        }));
         self.bottom += INSET;
     }
 
@@ -281,51 +365,46 @@ impl Page {
         &mut self.items[last]
     }
 
-    fn tiles(&mut self, tiles: [(&str, Choice, fn(Rect) -> Art); 2], config: &Config) {
-        let row = self.row(PREVIEW);
+    fn tiles(&mut self, tiles: [(Choice, fn(Rect) -> Art); 2], config: &Config) {
+        let row = self.row(TILE);
         let width = (row.width - theme::SPACE_XS) / 2;
-        for (index, (text, choice, art)) in (0..).zip(tiles) {
-            let x = index * (width + theme::SPACE_XS);
-            self.art.push(art(inside(row, x, 0, width, PREVIEW)));
-            let under = inside(row, x, PREVIEW + theme::SPACE_XS, width, theme::CONTROL);
-            let button = self.add(under, label(text), choice);
+        for (index, (choice, art)) in (0..).zip(tiles) {
+            let tile = inside(row, index * (width + theme::SPACE_XS), 0, width, TILE);
+            let edge = theme::SPACE_XS;
+            self.art
+                .push(art(inside(tile, edge, edge, width - 2 * edge, PREVIEW)));
+            let button = self.add(tile, Element::Row(Vec::new()), choice);
             button.outlined = true;
             if choice.current(config) {
                 button.state.show_active();
             }
         }
-        self.bottom += PREVIEW + theme::SPACE_XS + theme::CONTROL;
+        self.bottom += TILE;
     }
 
-    fn switch(&mut self, name: &str, choice: Choice, example: &str, config: &Config) {
+    fn switch(&mut self, name: &str, choice: Choice, config: &Config) {
         let area = self.row(theme::CONTROL);
         let on = choice.current(config);
-        let button = self.add(area, label(name), choice);
+        let button = self.add(area, Element::Caption(name.into()), choice);
         button.left = true;
         button.inset = 0;
         button.switch = Some(Fade::at(on));
         self.bottom += theme::CONTROL;
-        self.caption(example);
     }
 
     fn accents(&mut self, config: &Config) {
-        let name = ACCENTS
-            .iter()
-            .find(|(_, accent)| *accent == config.accent)
-            .map_or("", |(name, _)| name);
-        self.caption(&format!("Accent color: {name}"));
-        self.art.push(Art::Sample(self.row(SAMPLE)));
-        self.bottom += SAMPLE + INSET;
+        self.caption("Accent color");
+        self.bottom += theme::SPACE_XS;
         let row = self.row(SWATCH);
         for (index, (_, accent)) in (0..).zip(ACCENTS) {
             let area = inside(row, index * (SWATCH + theme::SPACE_XS), 0, SWATCH, SWATCH);
-            let chosen = accent == config.accent;
+            let item = self.items.len();
             let choice = Choice::Accent(accent);
             let button = self.add(area, Element::Row(Vec::new()), choice);
-            if chosen {
+            if accent == config.accent {
                 button.state.show_active();
             }
-            self.art.push(Art::Swatch(area, accent, chosen));
+            self.art.push(Art::Swatch(area, accent, item));
         }
         self.bottom += SWATCH;
     }
@@ -335,10 +414,10 @@ impl Page {
         self.caption("Theme");
         self.tiles(
             [
-                ("Dark", Choice::Theme(Appearance::Dark), |area| {
+                (Choice::Theme(Appearance::Dark), |area| {
                     Art::Theme(area, Appearance::Dark)
                 }),
-                ("Light", Choice::Theme(Appearance::Light), |area| {
+                (Choice::Theme(Appearance::Light), |area| {
                     Art::Theme(area, Appearance::Light)
                 }),
             ],
@@ -349,8 +428,7 @@ impl Page {
         self.accents(config);
         self.close();
         self.open();
-        let example = "Panels and the bar change at once, without sliding";
-        self.switch("Reduced motion", Choice::ReducedMotion, example, config);
+        self.switch("Reduced motion", Choice::ReducedMotion, config);
         self.close();
     }
 
@@ -359,10 +437,10 @@ impl Page {
         self.caption("Position");
         self.tiles(
             [
-                ("Bottom", Choice::Bar(Position::Bottom), |area| {
+                (Choice::Bar(Position::Bottom), |area| {
                     Art::Screen(area, Position::Bottom)
                 }),
-                ("Top", Choice::Bar(Position::Top), |area| {
+                (Choice::Bar(Position::Top), |area| {
                     Art::Screen(area, Position::Top)
                 }),
             ],
@@ -373,7 +451,7 @@ impl Page {
         self.caption("Clock format");
         let row = self.row(theme::CONTROL);
         let width = (row.width - theme::SPACE_XS) / 2;
-        let formats = [("21:04", Hours::TwentyFour), ("9:04 PM", Hours::Twelve)];
+        let formats = [("24-hour", Hours::TwentyFour), ("12-hour", Hours::Twelve)];
         for (index, (text, hours)) in (0..).zip(formats) {
             let x = index * (width + theme::SPACE_XS);
             let area = inside(row, x, 0, width, theme::CONTROL);
@@ -385,10 +463,68 @@ impl Page {
             }
         }
         self.bottom += theme::CONTROL + INSET;
-        let today = ZonedDateTime::now().strftime("%a %-d %b").to_string();
-        let example = format!("Shows {today} under the time");
-        self.switch("Show date", Choice::ShowDate, &example, config);
+        self.switch("Show date", Choice::ShowDate, config);
         self.close();
+    }
+
+    fn side(&mut self, heading: &str, widgets: &[Widget], other: &str) {
+        self.open();
+        self.caption(heading);
+        for (index, &widget) in widgets.iter().enumerate() {
+            let row = self.row(theme::CONTROL);
+            self.note(label(name(widget))).place(row);
+            let cross = inside(row, row.width - MOVE, 0, MOVE, theme::CONTROL);
+            let later = inside(
+                row,
+                cross.x - row.x - SWATCH - theme::SPACE_XS,
+                0,
+                SWATCH,
+                SWATCH,
+            );
+            let earlier = Rect {
+                x: later.x - SWATCH,
+                ..later
+            };
+            for (area, icon, down, stuck) in [
+                (earlier, Icon::Up, false, index == 0),
+                (later, Icon::Down, true, index + 1 == widgets.len()),
+            ] {
+                let choice = Choice::Shift(widget, down);
+                let button = self.add(area, Element::SmallIcon(icon), choice);
+                button.state.disabled = stuck;
+                // An arrow that cannot move anything is not shown.
+                button.concealed = Fade::at(stuck);
+                button.state.on_surface = true;
+            }
+            self.add(cross, label(other), Choice::Cross(widget))
+                .outlined = true;
+            self.bottom = row.y + theme::CONTROL + theme::SPACE_XXS;
+        }
+        self.close();
+    }
+
+    fn widgets(&mut self, config: &Config) {
+        self.side("Left of the apps", config.widgets.left(), "Move right");
+        self.side("Right of the apps", config.widgets.right(), "Move left");
+    }
+
+    fn link(&mut self, name: &str, detail: String, url: &'static str) {
+        let row = self.row(theme::CONTROL);
+        // Wider than the text column, so the hover fill has room around the words.
+        let area = Rect {
+            x: row.x - INSET,
+            width: row.width + 2 * INSET,
+            ..row
+        };
+        let content = Element::Spread(
+            Box::new(label(name)),
+            Box::new(Element::Caption(detail)),
+            row.width,
+        );
+        let button = self.add(area, content, Choice::Open(url));
+        button.left = true;
+        button.inset = INSET;
+        self.bottom += theme::CONTROL;
     }
 
     fn about(&mut self, confirming: bool) {
@@ -397,30 +533,36 @@ impl Page {
             "Coral {}",
             env!("CARGO_PKG_VERSION")
         )));
-        for line in ABOUT {
-            self.caption(line);
+        self.caption("A minimal, fast Wayland desktop shell by Atollium");
+        self.link("Source code", "MIT \u{b7} github.com".into(), REPOSITORY);
+        self.close();
+        self.open();
+        self.caption("Credits");
+        for (name, license, url) in CREDITS {
+            let host = url.trim_start_matches("https://").split('/').next();
+            let host = host.unwrap_or_default().trim_start_matches("www.");
+            self.link(name, format!("{license} \u{b7} {host}"), url);
         }
         self.close();
         self.open();
-        self.caption("Puts every setting back to how Coral came");
-        let first = self.row(theme::CONTROL);
-        if !confirming {
-            let button = self.add(first, label("Reset settings"), Choice::AskReset);
-            button.outlined = true;
-            button.danger = Fade::at(true);
-            self.bottom += theme::CONTROL;
-            self.close();
-            return;
-        }
-        self.add(first, label("Cancel"), Choice::KeepSettings)
+        let row = self.row(theme::CONTROL);
+        let width = (self.area.width - theme::SPACE_XS) / 2;
+        let left = inside(self.area, 0, row.y - self.area.y, width, theme::CONTROL);
+        self.add(left, label("Open config file"), Choice::OpenConfig)
             .outlined = true;
-        self.bottom += theme::CONTROL + theme::SPACE_XS;
-        let second = self.row(theme::CONTROL);
-        let button = self.add(second, label("Reset all settings"), Choice::Reset);
+        let right = Rect {
+            x: left.x + width + theme::SPACE_XS,
+            ..left
+        };
+        let (text, choice) = if confirming {
+            ("Click again to reset", Choice::Reset)
+        } else {
+            ("Reset settings", Choice::AskReset)
+        };
+        let button = self.add(right, label(text), choice);
         button.outlined = true;
         button.danger = Fade::at(true);
         self.bottom += theme::CONTROL;
-        self.close();
     }
 }
 
@@ -430,6 +572,7 @@ pub struct Settings {
     choices: Vec<Choice>,
     art: Vec<Art>,
     confirming: bool,
+    accent: (Accent, Accent, Tween),
     error: Option<String>,
     size: (u32, u32),
     scale: i32,
@@ -444,10 +587,16 @@ impl Settings {
     }
 
     fn refresh(&mut self, config: &Config) {
+        if config.accent != self.accent.1 {
+            let mut tween = Tween::new(0.0);
+            tween.go(1.0, motion::ROLL, Instant::now());
+            self.accent = (self.accent.1, config.accent, tween);
+        }
         let mut page = Page::new(self.dialog.content());
         match self.dialog.tab() {
             APPEARANCE => page.appearance(config),
             BAR => page.bar(config),
+            WIDGETS => page.widgets(config),
             _ => page.about(self.confirming),
         }
         if let Some(error) = &self.error {
@@ -480,6 +629,7 @@ impl Coral {
             choices: Vec::new(),
             art: Vec::new(),
             confirming: false,
+            accent: (self.config.accent, self.config.accent, Tween::new(1.0)),
             error: None,
             size: SIZE,
             scale: 1,
@@ -521,8 +671,11 @@ impl Coral {
                 };
                 settings.confirming = matches!(choice, Choice::AskReset);
                 let saved = match choice {
-                    Choice::AskReset | Choice::KeepSettings => Ok(()),
+                    Choice::AskReset => Ok(()),
                     Choice::Reset => Config::reset(),
+                    Choice::Open(url) => session::open(url),
+                    Choice::OpenConfig => Config::ensure_file()
+                        .and_then(|path| session::open(&path.to_string_lossy())),
                     _ => Config::save(|config| choice.apply(config)),
                 };
                 settings.error = saved.err();
@@ -606,7 +759,10 @@ impl Coral {
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
             let scale = settings.scale as u32;
             let (theme, config, art) = (&self.theme, &self.config, &settings.art);
-            settings.dialog.paint(
+            let (was, is, tween) = settings.accent;
+            let accent = (was, is, tween.value(now).clamp(0.0, 1.0));
+            let dialog = &settings.dialog;
+            dialog.paint(
                 &mut pixmap,
                 theme,
                 &mut self.assets,
@@ -614,18 +770,20 @@ impl Coral {
                 now,
                 |canvas, _| {
                     for piece in art {
-                        piece.under(canvas, theme, config, scale);
+                        piece.under(canvas, theme, accent, scale);
                     }
                 },
                 |canvas, assets| {
                     for piece in art {
-                        piece.over(canvas, assets, config, scale);
+                        piece.over(canvas, assets, theme, config, accent, dialog, now, scale);
                     }
                 },
             );
         }
         let surface = settings.window.wl_surface();
-        if !settings.frame_pending && settings.dialog.animating(now) {
+        if !settings.frame_pending
+            && (settings.dialog.animating(now) || settings.accent.2.animating(now))
+        {
             surface.frame(qh, surface.clone());
             settings.frame_pending = true;
         }

@@ -17,6 +17,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
+    config::Widget,
     ui::{
         motion::{self, Tween},
         popup::SLIDE,
@@ -42,6 +43,7 @@ pub struct Overlay {
     shades: Vec<Shade>,
     parent: wl_surface::WlSurface,
     launcher: Launcher,
+    right: bool,
     size: (u32, u32),
     scale: i32,
     appear: Tween,
@@ -79,7 +81,12 @@ impl Overlay {
         } else {
             self.size.1.saturating_sub(height + MARGIN)
         };
-        (MARGIN, y)
+        let x = if self.right {
+            self.size.0.saturating_sub(self.launcher.size().0 + MARGIN)
+        } else {
+            MARGIN
+        };
+        (x, y)
     }
 
     fn retire(&mut self, compositor: &CompositorState) {
@@ -202,6 +209,7 @@ impl Coral {
             place,
             shades,
             parent: bar.layer.wl_surface().clone(),
+            right: self.config.widgets.on_right(Widget::Launcher),
             launcher,
             size: (0, 0),
             scale: bar.scale,

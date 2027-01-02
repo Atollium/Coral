@@ -97,6 +97,13 @@ impl Dialog {
         self.tab
     }
 
+    /// How far item `index` has faded into being chosen.
+    pub fn chosen(&self, index: usize, now: Instant) -> f32 {
+        self.items
+            .get(index)
+            .map_or(0.0, |item| item.state.active_level(now))
+    }
+
     pub fn select(&mut self, tab: usize) {
         if tab != self.tab {
             self.turned = Tween::new(0.0);
@@ -110,10 +117,8 @@ impl Dialog {
     pub fn fill(&mut self, notes: Vec<Button>, mut items: Vec<Button>) {
         let now = Instant::now();
         for (item, old) in items.iter_mut().zip(&self.items) {
-            if item.content != old.content {
-                continue;
-            }
-            item.state.carry(&old.state);
+            // Crossfades a button whose words changed.
+            item.carry(old, now);
             if let (Some(new), Some(mut switch)) = (item.switch, old.switch) {
                 switch.set(new == crate::ui::state::Fade::at(true), now);
                 item.switch = Some(switch);
@@ -121,6 +126,15 @@ impl Dialog {
         }
         for item in &mut items {
             item.state.on_surface = true;
+        }
+        // A line of text that changed rows slides there.
+        let mut notes = notes;
+        for note in &mut notes {
+            if let Some(old) = self.notes.iter().find(|old| old.content == note.content) {
+                if old.area().y != note.area().y {
+                    note.glide_from(old.shown_y(now), motion::SLOW, now);
+                }
+            }
         }
         self.notes = notes;
         self.items = items;
@@ -201,7 +215,11 @@ impl Dialog {
         self.tabs.animating(now)
             || self.turned.animating(now)
             || self.close.animating(now)
-            || self.items.iter().any(|item| item.animating(now))
+            || self
+                .items
+                .iter()
+                .chain(&self.notes)
+                .any(|item| item.animating(now))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -226,6 +244,8 @@ impl Dialog {
             return;
         };
         let mut layer = page.as_mut();
+        // Text needs opaque pixels under it, or every glyph gets a black box.
+        fill_rounded(&mut layer, whole, 0, theme.surface, scale);
         under(&mut layer, assets);
         for button in self.notes.iter().chain(&self.items) {
             button.paint(&mut layer, theme, assets, scale, now);
@@ -246,5 +266,34 @@ impl Dialog {
         for button in [&self.title, &self.close] {
             button.paint(canvas, theme, assets, scale, now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::theme::Accent;
+
+    #[test]
+    fn page_text_leaves_no_black_boxes() {
+        let (width, height) = (400, 200);
+        let mut dialog = Dialog::new("Settings", &[(Icon::Gear, "About")], (width, height));
+        let note = Button::sized(dialog.content(), Element::Caption("Coral".into()));
+        dialog.fill(vec![note], Vec::new());
+        let mut data = vec![0; (width * height * 4) as usize];
+        let mut canvas = PixmapMut::from_bytes(&mut data, width, height).unwrap();
+        let theme = Theme::light(Accent::Blue);
+        let mut assets = Assets::default();
+        let now = Instant::now();
+        dialog.paint(
+            &mut canvas,
+            &theme,
+            &mut assets,
+            1,
+            now,
+            |_, _| {},
+            |_, _| {},
+        );
+        assert!(data.as_chunks::<4>().0.iter().all(|p| p[..3] != [0, 0, 0]));
     }
 }

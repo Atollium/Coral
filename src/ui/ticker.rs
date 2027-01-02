@@ -3,6 +3,7 @@ use std::time::Instant;
 use resvg::tiny_skia::PixmapMut;
 
 use super::{
+    faded,
     motion::{self, Tween},
     text::{rises, Text},
     theme,
@@ -49,7 +50,7 @@ impl Ticker {
     ) {
         let end = |value: &str, text: &mut Text| {
             let width = text.measure(value, style).0;
-            (right.saturating_sub(width) * scale, y * scale)
+            (right.saturating_sub(width) * scale, y)
         };
         let after = end(&self.value, text);
         if !self.animating(now) {
@@ -58,8 +59,25 @@ impl Ticker {
         }
         let before = (self.before.as_str(), end(&self.before, text));
         let progress = self.roll.value(now);
+        if reworded(&self.before, &self.value) {
+            // Digits would slide past each other, so fade the old time out first.
+            let (value, at, opacity) = if progress < 0.5 {
+                (before.0, before.1, 1.0 - 2.0 * progress)
+            } else {
+                (self.value.as_str(), after, 2.0 * progress - 1.0)
+            };
+            let color = faded(color, opacity);
+            text.draw(canvas, value, style, scale, color, at.0, at.1);
+            return;
+        }
         let after = (self.value.as_str(), after);
         let rising = rises(&self.before, &self.value);
         text.draw_change(canvas, before, after, style, scale, color, progress, rising);
     }
+}
+
+// 24-hour and 12-hour times end differently.
+fn reworded(before: &str, after: &str) -> bool {
+    let number = |value: &str| value.ends_with(|last: char| last.is_ascii_digit());
+    number(before) != number(after)
 }
