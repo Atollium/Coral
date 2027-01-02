@@ -155,14 +155,23 @@ impl Coral {
     fn stopwatch_readout(&self) -> Vec<Button> {
         let stopwatch = &self.timing.stopwatch;
         let (banked, since) = stopwatch.parts();
-        let hours = stopwatch.elapsed(since_boot()) >= HOUR;
+        let elapsed = stopwatch.elapsed(since_boot());
+        let hours = elapsed >= HOUR;
+        let seconds = elapsed.as_secs();
         let last_mark = if hours { ":" } else { "." };
         let units = (0..=LAST_UNIT).map(|unit| {
             let area = Rect {
                 y: STOPWATCH_Y,
                 ..unit_area(unit)
             };
-            let mut button = readable(area, Element::Elapsed(banked, since, unit));
+            let content = if !hours && unit == LAST_UNIT {
+                Element::Elapsed(banked, since)
+            } else {
+                let shown = if hours { unit } else { unit + 1 };
+                let value = units(seconds)[shown];
+                Element::Counter(format!("{value:02}"), seconds)
+            };
+            let mut button = readable(area, content);
             button.state.disabled = true;
             button
         });
@@ -196,8 +205,9 @@ impl Coral {
         let countdown = &self.timing.countdown;
         let stopwatch = &self.timing.stopwatch;
         let shortenable = countdown.can_shorten(MINUTE, since_boot());
+        let lengthenable = countdown.can_lengthen(since_boot());
         let shorter = control(SHORTER_X, ROWS_Y, icon(Icon::Minus), shortenable);
-        let longer = control(LONGER_X, ROWS_Y, icon(Icon::Plus), true);
+        let longer = control(LONGER_X, ROWS_Y, icon(Icon::Plus), lengthenable);
         let rewind = restart(ROWS_Y, countdown.started());
         let finished = countdown.finished(since_boot());
         let symbol = start_symbol(countdown.running());

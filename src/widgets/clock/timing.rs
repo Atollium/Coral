@@ -134,6 +134,10 @@ impl Countdown {
         self.remaining(now) > by
     }
 
+    pub fn can_lengthen(&self, now: Duration) -> bool {
+        self.seconds_left(now) < LONGEST_SECONDS
+    }
+
     pub fn step(&mut self, seconds: i64, now: Duration) {
         let by = Duration::from_secs(seconds.unsigned_abs());
         if seconds < 0 && !self.can_shorten(by, now) {
@@ -145,8 +149,12 @@ impl Countdown {
             return;
         }
         let finished = self.finished(now);
-        let stepped = self.total.as_secs().saturating_add_signed(seconds);
-        self.total = Duration::from_secs(stepped).min(LONGEST);
+        let stepped = if seconds < 0 {
+            self.total.saturating_sub(by)
+        } else {
+            self.total.saturating_add(by)
+        };
+        self.total = stepped.min(self.watch.elapsed(now) + LONGEST);
         if finished {
             self.watch.toggle(now);
         }
@@ -295,6 +303,16 @@ mod tests {
         assert_eq!(stopwatch.elapsed(at(400_000)), ELAPSED_LIMIT);
         stopwatch.toggle(at(400_001));
         assert!(!stopwatch.running());
+    }
+
+    #[test]
+    fn time_can_be_added_until_what_is_left_is_full() {
+        let mut countdown = Countdown::default();
+        countdown.start(LONGEST, at(0));
+        assert!(!countdown.can_lengthen(at(0)));
+        assert!(countdown.can_lengthen(at(120)));
+        countdown.step(600, at(120));
+        assert_eq!(countdown.seconds_left(at(120)), LONGEST_SECONDS);
     }
 
     #[test]

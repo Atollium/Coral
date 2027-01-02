@@ -42,7 +42,7 @@ pub enum Element {
     Rolling(String),
     Counter(String, u64),
     RollingDisplay(String),
-    Elapsed(Duration, Option<Duration>, usize),
+    Elapsed(Duration, Option<Duration>),
     Live(String, Option<String>, u32),
     Graph(String, graph::Trace, u32),
     Row(Vec<Element>),
@@ -79,18 +79,10 @@ fn lines(text: &str, line: fn(&str) -> Element) -> Element {
     Element::Row(parts)
 }
 
-fn elapsed_part(banked: Duration, since: Option<Duration>, part: usize) -> String {
+fn hundredths(banked: Duration, since: Option<Duration>) -> String {
     let current = since.map(|since| since_boot().saturating_sub(since));
     let elapsed = (banked + current.unwrap_or_default()).min(ELAPSED_LIMIT);
-    let seconds = elapsed.as_secs();
-    let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
-    let hundredths = u64::from(elapsed.subsec_millis() / 10);
-    let parts = if hours > 0 {
-        [hours, minutes, seconds % 60]
-    } else {
-        [minutes, seconds % 60, hundredths]
-    };
-    format!("{:02}", parts[part])
+    format!("{:02}", elapsed.subsec_millis() / 10)
 }
 
 pub fn icon(name: Icon) -> Element {
@@ -330,7 +322,7 @@ impl Element {
     }
 
     pub fn counting(&self) -> bool {
-        matches!(self, Element::Elapsed(_, Some(_), _))
+        matches!(self, Element::Elapsed(_, Some(_)))
     }
 
     pub fn animates(&self) -> bool {
@@ -679,8 +671,8 @@ impl Element {
             Element::Rolling(value) | Element::Counter(value, _) => {
                 Element::Label(value.clone()).paint(canvas, assets, style, x, y);
             }
-            Element::Elapsed(banked, since, part) => {
-                let shown = elapsed_part(*banked, *since, *part);
+            Element::Elapsed(banked, since) => {
+                let shown = hundredths(*banked, *since);
                 Element::Label(shown).paint(canvas, assets, style, x, y);
             }
             Element::Live(..) => {
