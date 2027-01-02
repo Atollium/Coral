@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "coral"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "clearstem",
  "cosmic-text",

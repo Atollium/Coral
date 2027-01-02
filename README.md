@@ -2,14 +2,49 @@
 
 A minimal, fast Wayland desktop shell for Linux, written in Rust. By Atollium.
 
-Early development: it draws a bar on each monitor with a launcher button, a
-taskbar, notifications, output volume, network status, Bluetooth, a clock and a button that
-minimizes all windows.
-See [SPEC.md](SPEC.md) for the plan.
+**Alpha.** Expect bugs, missing features and changes to the config file.
 
-## Run
+Coral draws a bar on each monitor with a launcher, open apps, notifications,
+clipboard history, volume, network, Bluetooth, battery, a clock and a button
+that shows the desktop. See [SPEC.md](SPEC.md) for the plan.
 
-You need Nix. `shell.nix` provides everything else.
+## Requirements
+
+- A Wayland compositor with layer-shell, such as labwc. GNOME has none.
+- No other bar or notification service running alongside it.
+- The services for the widgets you want: PipeWire or PulseAudio, NetworkManager,
+  BlueZ and UPower. A widget without its service is hidden.
+- `foot` or a terminal named in `$TERMINAL`, for apps that run in one.
+
+## Install
+
+With Nix:
+
+    nix-env -if https://github.com/Atollium/Coral/archive/refs/tags/v0.1.0-alpha.tar.gz
+
+Without Nix, with git and a Rust toolchain:
+
+    git clone https://github.com/Atollium/Coral
+    cargo install --locked --path Coral
+
+That installs only the program. The licenses of what it includes are in
+[licenses/](licenses) and
+[assets/fonts/HankenGrotesk-OFL.txt](assets/fonts/HankenGrotesk-OFL.txt).
+Install `xdg-utils` too, for the links and config file in settings.
+
+## Start it with your session
+
+In labwc, add this line to `~/.config/labwc/autostart`:
+
+    coral &
+
+Log out and back in. Other compositors have their own way to start programs.
+
+The power buttons act on the whole machine.
+
+## Try it in a window
+
+`shell.nix` provides everything needed to build and test:
 
     nix-shell --run 'labwc -s "cargo run"'
 
@@ -17,6 +52,18 @@ From a desktop session, this opens labwc in a window with the bar inside.
 To try the taskbar with some windows open:
 
     nix-shell --run "labwc -s \"sh -c 'foot & foot --app-id=notes & cargo run'\""
+
+## Known limits
+
+- Hidden and enterprise Wi-Fi networks cannot be joined.
+- Live window previews need labwc 0.20 or later.
+- Some widgets are unavailable on compositors that lack what they need.
+
+## Widgets
+
+Open apps sit in the middle. Every other widget can go on either side, in any
+order, or be hidden: drag rows and click the eye in Settings, under Widgets.
+The positions described below are the defaults.
 
 ## Taskbar
 
@@ -27,7 +74,7 @@ To try the taskbar with some windows open:
 - Middle-click or Shift+click an app to open a new window.
 - Right-click to open a new window, pin, unpin or close.
 - Drag to reorder. Pins are saved in `~/.local/state/coral/pinned`.
-- Rest on a closed pinned app, or on the launcher, overflow or minimize button,
+- Rest on a closed pinned app, or on the launcher, overflow or show desktop button,
   to see its name.
 
 In a popup, Tab and the arrows move, Enter chooses and Escape closes.
@@ -153,6 +200,11 @@ bar = "bottom"
 clock = "24-hour"
 reduced_motion = false
 hide_date = false
+
+[widgets]
+left = ["launcher", "notifications", "clipboard"]
+right = ["volume", "network", "bluetooth", "battery", "clock", "desktop"]
+hidden = []
 ```
 
 `theme` can be `"light"`, `bar` can be `"top"` and `clock` can be `"12-hour"`.
@@ -220,7 +272,7 @@ Taskbar ([what finished means](SPEC.md#taskbar)):
 
 Widgets:
 
-- [x] Clock, calendar and minimize all
+- [x] Clock, calendar and show desktop
 - [x] Launcher, with category tabs and power options
 - [x] Volume: output, input, devices and apps
 - [x] Internet: Wi-Fi and wired
@@ -242,4 +294,7 @@ when working with an AI agent.
 
 - [MingCute](https://www.mingcute.com) icons ([license](licenses/MingCute.txt))
 - [Geist](https://vercel.com/font) fonts ([Sans license](licenses/Geist.txt), [Mono license](licenses/GeistMono.txt))
+- [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk) font
+  ([license](assets/fonts/HankenGrotesk-OFL.txt))
+- [EvenLab](https://meetevenlab.vercel.app) colors ([license](licenses/Evenlab.txt))
 - [Clearstem](https://github.com/aurora-silicon/clearstem) text rendering ([license](licenses/Clearstem.txt))
