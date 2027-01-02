@@ -51,6 +51,7 @@ pub struct Bar {
     pub bell: Option<Button>,
     pub copies: Option<Button>,
     pub volume: Option<Button>,
+    pub battery: Option<Button>,
     pub minimize: Option<Button>,
     pub clock: Button,
     laid_width: u32,
@@ -66,6 +67,7 @@ impl Bar {
             Tool::Network => self.network.as_ref().map(Button::area),
             Tool::Bluetooth => self.bluetooth.as_ref().map(Button::area),
             Tool::Volume => self.volume.as_ref().map(Button::area),
+            Tool::Battery => self.battery.as_ref().map(Button::area),
             Tool::Notifications => self.bell.as_ref().map(Button::area),
             Tool::Minimize => self.minimize.as_ref().map(Button::area),
             Tool::Clipboard => self.copies.as_ref().map(Button::area),
@@ -82,6 +84,7 @@ impl Bar {
             Tool::Notifications,
             Tool::Minimize,
             Tool::Clipboard,
+            Tool::Battery,
         ]
         .into_iter()
         .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
@@ -94,7 +97,7 @@ impl Bar {
             .into_iter()
             .filter(shown)
             .map(Stop::Tool);
-        let trailing = [Tool::Volume, Tool::Network, Tool::Bluetooth]
+        let trailing = [Tool::Volume, Tool::Network, Tool::Bluetooth, Tool::Battery]
             .into_iter()
             .filter(shown)
             .map(Stop::Tool);
@@ -125,6 +128,7 @@ impl Bar {
             (Tool::Volume, &mut self.volume),
             (Tool::Network, &mut self.network),
             (Tool::Bluetooth, &mut self.bluetooth),
+            (Tool::Battery, &mut self.battery),
             (Tool::Minimize, &mut self.minimize),
         ] {
             if let Some(button) = button {
@@ -181,6 +185,7 @@ impl Coral {
                 .available()
                 .then(|| Button::tray(0, icon(Icon::Clipboard))),
             volume: None,
+            battery: None,
             minimize: self
                 .can_minimize
                 .then(|| Button::tray(0, icon(Icon::Desktop))),
@@ -189,6 +194,7 @@ impl Coral {
         self.show_bluetooth(self.bars.len() - 1);
         self.show_volume(self.bars.len() - 1);
         self.show_bell(self.bars.len() - 1);
+        self.show_battery(self.bars.len() - 1);
         self.update_taskbar(self.bars.len() - 1);
     }
 
@@ -223,7 +229,8 @@ impl Coral {
     fn widgets_x(&mut self, index: usize) -> u32 {
         let mut left = self.place_clock(index);
         let bar = &mut self.bars[index];
-        for button in [&mut bar.bluetooth, &mut bar.network].into_iter().flatten() {
+        let status = [&mut bar.battery, &mut bar.bluetooth, &mut bar.network];
+        for button in status.into_iter().flatten() {
             left = left.saturating_sub(button::SPACING + button.area().width);
             button.set_x(left);
         }
@@ -341,6 +348,7 @@ impl Coral {
                 &bar.network,
                 &bar.bluetooth,
                 &bar.volume,
+                &bar.battery,
                 &bar.bell,
                 &bar.copies,
                 &bar.minimize,
@@ -380,6 +388,7 @@ impl Coral {
             &bar.network,
             &bar.bluetooth,
             &bar.volume,
+            &bar.battery,
             &bar.bell,
             &bar.copies,
             &bar.minimize,

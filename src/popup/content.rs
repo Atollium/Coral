@@ -65,6 +65,7 @@ pub enum Tool {
     Notifications,
     Minimize,
     Clipboard,
+    Battery,
 }
 
 impl Tool {
@@ -78,6 +79,7 @@ impl Tool {
             Tool::Notifications => "Notifications",
             Tool::Minimize => "Minimize all",
             Tool::Clipboard => "Clipboard",
+            Tool::Battery => "Battery",
         }
     }
 }
@@ -432,6 +434,10 @@ impl Coral {
             }
             Kind::Tooltip(Tool::Bluetooth) => {
                 let text = self.bluetooth_tip()?;
+                Some(self.tooltip_within(&text, TIP, []))
+            }
+            Kind::Tooltip(Tool::Battery) => {
+                let text = self.battery_tip()?;
                 Some(self.tooltip_within(&text, TIP, []))
             }
             Kind::Tooltip(Tool::Volume) => {

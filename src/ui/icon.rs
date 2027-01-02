@@ -71,6 +71,11 @@ pub enum Icon {
     Minus,
     Hourglass,
     Stopwatch,
+    BatteryLow,
+    BatteryMedium,
+    BatteryHigh,
+    BatteryCharging,
+    Brightness,
 }
 
 impl Icon {
@@ -83,6 +88,16 @@ impl Icon {
 
     fn svg(self, filled: bool) -> &'static str {
         match (self, filled) {
+            (Icon::BatteryLow, false) => include_str!("../../assets/icons/battery-low.svg"),
+            (Icon::BatteryLow, true) => include_str!("../../assets/icons/battery-low-fill.svg"),
+            (Icon::BatteryMedium, false) => include_str!("../../assets/icons/battery-medium.svg"),
+            (Icon::BatteryMedium, true) => include_str!("../../assets/icons/battery-medium-fill.svg"),
+            (Icon::BatteryHigh, false) => include_str!("../../assets/icons/battery-high.svg"),
+            (Icon::BatteryHigh, true) => include_str!("../../assets/icons/battery-high-fill.svg"),
+            (Icon::BatteryCharging, false) => include_str!("../../assets/icons/battery-charging.svg"),
+            (Icon::BatteryCharging, true) => include_str!("../../assets/icons/battery-charging-fill.svg"),
+            (Icon::Brightness, false) => include_str!("../../assets/icons/brightness.svg"),
+            (Icon::Brightness, true) => include_str!("../../assets/icons/brightness-fill.svg"),
             (Icon::Play, false) => include_str!("../../assets/icons/play.svg"),
             (Icon::Play, true) => include_str!("../../assets/icons/play-fill.svg"),
             (Icon::Pause, false) => include_str!("../../assets/icons/pause.svg"),

@@ -1,4 +1,6 @@
 pub mod apps;
+pub mod backlight;
+pub mod battery;
 pub mod bluetooth;
 pub mod capture;
 pub mod clipboard;

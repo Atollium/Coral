@@ -1,3 +1,4 @@
+pub mod battery;
 pub mod bluetooth;
 pub mod clipboard;
 pub mod clock;

@@ -45,7 +45,7 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Top or bottom (default: bottom), about 48 px, attached to the screen edge.
 - One per monitor, each showing all open windows.
 
-Widgets, from the left: Launcher, Notifications, Clipboard, Taskbar, Volume (output and input), Internet, Bluetooth, Clock, Minimize all.
+Widgets, from the left: Launcher, Notifications, Clipboard, Taskbar, Volume (output and input), Internet, Bluetooth, Battery, Clock, Minimize all.
 
 ### Behavior
 
@@ -174,13 +174,22 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Choosing:** a click copies the entry again, which moves it to the top, and closes the popup. Each entry has a remove button, and Clear all asks first.
 - **Keyboard:** `coral clipboard` opens or closes it. Arrows move, Enter chooses, Escape goes back, then closes.
 
+## Battery
+
+Uses UPower over the system D-Bus.
+
+- **Icon:** right of Bluetooth: low, medium, high or charging. Red at 20% or less. Hidden without a battery or UPower.
+- **Tooltip:** the charge, and the time left or until full where UPower reports it.
+- **Click:** nothing, so it has no hover or press.
+
 ## On-screen pop-ups
 
 - **Where:** centered, 8 px from the bar, over everything. It takes no clicks or focus.
-- **Behavior:** one of each kind (volume, device, clipboard, timer), at most three. A new kind appears nearest the bar and the others glide away from it; a repeat updates its own in place. At the limit, the one due to leave soonest goes. Each leaves after 1.5 s, the timer's after 10 s.
+- **Behavior:** one of each kind (volume, brightness, device, clipboard, timer), at most three. A new kind appears nearest the bar and the others glide away from it; a repeat updates its own in place. At the limit, the one due to leave soonest goes. Each leaves after 1.5 s, the timer's after 10 s.
 - **Volume:** output and microphone level or mute, drawn as icon, bar and value. Red when muted. Not shown while the mixer or the volume tooltip is open.
 - **Motion:** a pop-up makes way for another in 180 ms. The bar glides to its new value and the changed characters roll, both in 250 ms.
 - **Device:** the new default output or input by name.
+- **Brightness:** the first backlight's level, drawn like volume, whenever it changes. Read from sysfs and woken by the kernel, not polled.
 - **Clipboard:** "Copied" after choosing an entry from the history.
 - **Timer:** "Timer finished" in red, until 10 s pass or the countdown is reset, restarted or extended.
 - **Size:** 40 high and as wide as its content, at most 240.
@@ -209,7 +218,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 
 ## Also in version 1
 
-- **Battery widget:** hidden on machines without a battery.
+- **Battery widget:** see [Battery](#battery).
 - **Muted microphone:** marked on the volume icon.
 - **Brightness pop-up:** shown when media keys change it.
 - **Clock:** 24-hour with date by default; 12-hour is a config option.

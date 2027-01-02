@@ -962,7 +962,7 @@ impl Coral {
                 self.leave_keys(qh);
                 self.windows.minimize_all();
             }
-            Stop::Tool(Tool::Launcher | Tool::More) => {}
+            Stop::Tool(Tool::Launcher | Tool::More | Tool::Battery) => {}
         }
     }
 

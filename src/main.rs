@@ -122,6 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         windows: services::windows::Windows::default(),
         can_minimize: false,
         time: Default::default(),
+        battery: None,
         volume: None,
         network: None,
         bluetooth: None,
@@ -184,6 +185,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(notifications, move |event, _, coral| {
         if let channel::Event::Msg(event) = event {
             coral.notified(&notifications_qh, event);
+        }
+    })?;
+    let (updates, battery) = channel::channel();
+    services::battery::start(updates);
+    let battery_qh = qh.clone();
+    handle.insert_source(battery, move |event, _, coral| {
+        if let channel::Event::Msg(reading) = event {
+            coral.battery_changed(&battery_qh, reading);
+        }
+    })?;
+    let (updates, backlight) = channel::channel();
+    services::backlight::start(updates);
+    let backlight_qh = qh.clone();
+    handle.insert_source(backlight, move |event, _, coral| {
+        if let channel::Event::Msg(change) = event {
+            coral.show_osd(&backlight_qh, widgets::osd::brightness_notice(change));
         }
     })?;
     handle.insert_source(pictures, |event, _, coral| {

@@ -24,7 +24,10 @@ use smithay_client_toolkit::{
 use crate::{
     app::Coral,
     popup::{Kind, Tool},
-    services::volume::{Device, Level, Sound, FULL_PERCENT},
+    services::{
+        backlight::Change,
+        volume::{Device, Level, Sound, FULL_PERCENT},
+    },
     ui::{
         border, fill_rounded,
         icon::Icon,
@@ -89,6 +92,10 @@ pub enum Notice {
         symbol: Icon,
         name: String,
     },
+    Brightness {
+        before: Reading,
+        now: Reading,
+    },
     Copied,
     TimerFinished,
 }
@@ -103,6 +110,17 @@ impl Notice {
             Notice::TimerFinished => ALERT_SHOWN,
             _ => SHOWN,
         }
+    }
+}
+
+pub fn brightness_notice(change: Change) -> Notice {
+    let shown = |percent: u8| Reading {
+        percent: percent.into(),
+        muted: false,
+    };
+    Notice::Brightness {
+        before: shown(change.before),
+        now: shown(change.now),
     }
 }
 
@@ -281,6 +299,10 @@ fn paint_notice(
         Notice::Device { symbol, name } => {
             paint_line(canvas, theme, assets, &style, (*symbol, name.as_str()));
         }
+        Notice::Brightness { before, now } => {
+            let level = (Icon::Brightness, *before, *now);
+            paint_level(canvas, theme, assets, &style, level, motion);
+        }
         Notice::Copied => {
             paint_line(canvas, theme, assets, &style, (Icon::Check, "Copied"));
         }
@@ -299,6 +321,10 @@ impl Osd {
             before,
             now: reading,
             ..
+        }
+        | Notice::Brightness {
+            before,
+            now: reading,
         } = &notice
         {
             self.move_level(*before, *reading, now);
@@ -307,7 +333,10 @@ impl Osd {
     }
 
     fn move_level(&mut self, before: Reading, reading: Reading, now: Instant) {
-        let continuing = matches!(&self.notice, Notice::Level { now, .. } if *now == before);
+        let continuing = matches!(
+            &self.notice,
+            Notice::Level { now, .. } | Notice::Brightness { now, .. } if *now == before
+        );
         if !continuing {
             self.filled = Tween::new(before.fraction());
         }

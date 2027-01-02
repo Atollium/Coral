@@ -87,9 +87,15 @@ the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
 show them while another notification server is running; the bell stays and says
 they are unavailable.
 
+## Battery
+
+The icon right of Bluetooth shows the charge, in red at 20% or less. Rest on it
+to see the percentage and the time left. It needs UPower and is hidden without a
+battery. On NixOS, set `services.upower.enable = true`.
+
 ## On-screen pop-ups
 
-Volume, mute and default device changes show a small pop-up next to the bar, as
+Volume, brightness, mute and default device changes show a small pop-up next to the bar, as
 does choosing an entry in the clipboard history.
 
 ## Clipboard
@@ -200,7 +206,7 @@ Widgets:
 - [x] Bluetooth
 - [x] Notifications
 - [x] Timer and clipboard
-- [ ] Battery, and the brightness pop-up
+- [x] Battery, and the brightness pop-up
 
 Also:
 
