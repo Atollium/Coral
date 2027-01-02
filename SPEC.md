@@ -29,7 +29,7 @@ Flat, dense and quiet. A surface earns attention only through what it does.
 - Panels are flat: no cards inside them. A hairline separates groups, spacing separates rows.
 - One filled accent control per surface, for its main action or today. On switches and sliders are filled too.
 - Open, current and selected things are a step of gray, never a tint. A connected network or device also has an accent icon. Buttons that sit apart from a list have an outline.
-- Status icons and the launcher on the bar are 32; apps are 40.
+- Status icons, the launcher and the clock on the bar are 32; apps are 40.
 - Headings carry no icons. List headings are small muted captions.
 - Tabs in a row are a segmented control, text only: the selected one is a raised segment with no hover, which fades between tabs. The selected side tab is a step of gray. A short 2 px line in the accent color slides to the selected tab in 120 ms, under a row tab and at the left of a side tab.
 - Facts are a muted name at the left and the value at the right.

@@ -185,9 +185,9 @@ impl Coral {
         let left = right.saturating_sub(width);
         bar.clock.place(Rect {
             x: left,
-            y: (theme::BAR_HEIGHT - button::TILE) / 2,
+            y: (theme::BAR_HEIGHT - button::HEIGHT) / 2,
             width,
-            height: button::TILE,
+            height: button::HEIGHT,
         });
         left
     }
