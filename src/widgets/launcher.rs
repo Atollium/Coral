@@ -5,6 +5,7 @@ use std::{collections::HashMap, path::PathBuf, rc::Rc, time::Instant};
 use resvg::tiny_skia::PixmapMut;
 
 use crate::{
+    config::LauncherTab,
     services::{
         apps::App,
         order::Order,
@@ -14,6 +15,7 @@ use crate::{
         footer::Footer,
         icon::Icon,
         layout::{label, Element},
+        list::Reorder,
         popup::Key,
         search_panel::{self, SearchPanel},
         state::Input,
@@ -78,6 +80,7 @@ pub enum Outcome {
     Close,
     Launch(usize),
     Pin(usize),
+    Reorder(String, usize),
     Session(Action),
     Settings,
 }
@@ -116,6 +119,20 @@ fn pinned(order: &Order, app: &App) -> bool {
     order.pinned(app.pin_id()) || order.pinned(&app.id)
 }
 
+fn position(order: &Order, app: &App) -> Option<usize> {
+    order
+        .position(app.pin_id())
+        .or_else(|| order.position(&app.id))
+}
+
+fn pin_name<'a>(order: &Order, app: &'a App) -> &'a str {
+    if order.pinned(app.pin_id()) {
+        app.pin_id()
+    } else {
+        &app.id
+    }
+}
+
 fn local(input: Input, x: u32, y: u32) -> Input {
     match input {
         Input::At(at_x, at_y) => Input::At(at_x - x as f64, at_y - y as f64),
@@ -124,7 +141,12 @@ fn local(input: Input, x: u32, y: u32) -> Input {
 }
 
 impl Launcher {
-    pub fn open(apps: Rc<[App]>, order: &Order, assets: &mut Assets) -> Self {
+    pub fn open(
+        apps: Rc<[App]>,
+        first: LauncherTab,
+        order: &Order,
+        assets: &mut Assets,
+    ) -> Self {
         let panel = SearchPanel::new("Search apps", TABS);
         let (x, y, width) = panel.footer_span();
         let user = session::user();
@@ -138,7 +160,10 @@ impl Launcher {
                 TABS,
                 &[&tabs()[..=ALL], &tabs()[ALL + 1..]],
             ),
-            tab: ALL,
+            tab: match first {
+                LauncherTab::All => ALL,
+                LauncherTab::Pinned => PINNED,
+            },
             menu: None,
             closing_menu: None,
             apps,
@@ -191,6 +216,11 @@ impl Launcher {
                 .collect();
             ranked.sort_unstable();
             self.matches = ranked.into_iter().map(|(_, i)| i).collect();
+            if key.1 == PINNED {
+                let apps = &self.apps;
+                self.matches
+                    .sort_by_key(|&index| position(order, &apps[index]));
+            }
             let searching = !key.0.is_empty();
             self.query = Some(key);
             self.panel.list.reset(self.matches.len(), searching);
@@ -244,6 +274,19 @@ impl Launcher {
         } else {
             self.panel.list.invalidate();
         }
+    }
+
+    fn move_pin(&mut self, from: usize, to: usize, order: &Order) -> Outcome {
+        let (Some(&moved), Some(&target)) = (self.matches.get(from), self.matches.get(to)) else {
+            return Outcome::Redraw;
+        };
+        let Some(place) = position(order, &self.apps[target]) else {
+            return Outcome::Redraw;
+        };
+        let app = pin_name(order, &self.apps[moved]).to_string();
+        self.matches.remove(from);
+        self.matches.insert(to, moved);
+        Outcome::Reorder(app, place)
     }
 
     fn open_menu(&mut self, result: usize, x: u32, y: u32, order: &Order, assets: &mut Assets) {
@@ -378,6 +421,13 @@ impl Launcher {
         }
         if matches!(input, Input::Press) {
             self.focus_button(None);
+        }
+        if self.tab == PINNED {
+            match self.panel.list.drag(input) {
+                Reorder::Idle => {}
+                Reorder::Following => return Outcome::Redraw,
+                Reorder::Moved(from, to) => return self.move_pin(from, to, order),
+            }
         }
         let (footer, button) = self.footer.handle(input);
         if button == Some(SETTINGS) {

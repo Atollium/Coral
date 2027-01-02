@@ -106,12 +106,16 @@ impl Dialog {
 
     pub fn select(&mut self, tab: usize) {
         if tab != self.tab {
-            self.turned = Tween::new(0.0);
-            self.turned.go(1.0, motion::SLOW, Instant::now());
-            self.items.clear();
+            self.turn();
         }
         self.tab = tab;
         self.tabs.select(tab);
+    }
+
+    pub fn turn(&mut self) {
+        self.turned = Tween::new(0.0);
+        self.turned.go(1.0, motion::SLOW, Instant::now());
+        self.items.clear();
     }
 
     pub fn fill(&mut self, notes: Vec<Button>, mut items: Vec<Button>) {

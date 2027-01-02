@@ -14,7 +14,7 @@ use super::{
 };
 
 const RADIUS: u32 = theme::RADIUS_PANEL;
-const WIDTH: u32 = 320;
+const WIDTH: u32 = 368;
 pub const PADDING: u32 = theme::PANEL_PADDING;
 const FIELD: u32 = theme::CONTROL_L;
 const LINE: u32 = FIELD + 2 * PADDING;

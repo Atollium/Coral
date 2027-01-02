@@ -66,6 +66,10 @@ impl Order {
         self.pinned.iter().any(|a| a == app)
     }
 
+    pub fn position(&self, app: &str) -> Option<usize> {
+        self.pinned.iter().position(|pinned| pinned == app)
+    }
+
     pub fn pin(&mut self, app: &str) {
         if !self.pinned(app) {
             self.running.retain(|a| a != app);

@@ -19,6 +19,7 @@ pub const TILE: u32 = theme::CONTROL_L;
 const PADDING: u32 = theme::ROW_INSET;
 pub const SPACING: u32 = theme::SPACE_XS;
 const MARK_HEIGHT: u32 = theme::STROKE_MARK;
+const MARK_GAP: u32 = theme::SPACE_XXS;
 const PILL_HEIGHT: u32 = 16;
 const RUNNING_LENGTH: f32 = theme::STROKE_MARK as f32;
 const FOCUSED_LENGTH: f32 = 16.0;
@@ -49,6 +50,8 @@ pub struct Button {
     pub state: State,
     mark: Mark,
     line: Tween,
+    stacked: bool,
+    stack: Tween,
     pub presence: f32,
     pub left: bool,
     pub inset: u32,
@@ -99,6 +102,8 @@ impl Button {
             state: State::default(),
             mark: Mark::None,
             line: Tween::new(0.0),
+            stacked: false,
+            stack: Tween::new(0.0),
             presence: 1.0,
             left: false,
             inset: PADDING,
@@ -216,6 +221,14 @@ impl Button {
         changed
     }
 
+    pub fn set_stacked(&mut self, stacked: bool, now: Instant) -> bool {
+        let changed = self.stacked != stacked;
+        self.stacked = stacked;
+        let shown = if stacked { 1.0 } else { 0.0 };
+        self.stack.go(shown, motion::QUICK, now);
+        changed
+    }
+
     pub fn handle(&mut self, input: Input) -> Response {
         self.state.handle(self.area, input)
     }
@@ -230,6 +243,7 @@ impl Button {
             || self.badged.animating(now)
             || self.switch.is_some_and(|switch| switch.animating(now))
             || self.line.animating(now)
+            || self.stack.animating(now)
             || self.shift.animating(now)
             || self
                 .change
@@ -249,6 +263,41 @@ impl Button {
         if chosen > 0.0 {
             let edge = mix(fill, theme.border, chosen);
             border(canvas, self.area, theme::RADIUS, edge, scale);
+        }
+    }
+
+    fn paint_mark(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        area: Rect,
+        scale: u32,
+        now: Instant,
+    ) {
+        let length = self.line.value(now).round() as u32;
+        if length == 0 {
+            return;
+        }
+        let length = length.max(MARK_HEIGHT);
+        let stack = self.stack.value(now).clamp(0.0, 1.0);
+        let added = ((MARK_GAP + MARK_HEIGHT) as f32 * stack).round() as u32;
+        let color = mix(theme.muted, theme.accent, self.state.active_level(now));
+        let line = Rect {
+            x: area.x + area.width.saturating_sub(length + added) / 2,
+            y: area.y + area.height - MARK_HEIGHT,
+            width: length,
+            height: MARK_HEIGHT,
+        };
+        let fill = faded(color, self.presence);
+        fill_rounded(canvas, line, theme::RADIUS_MARK, fill, scale);
+        if stack > 0.0 {
+            let dot = Rect {
+                x: line.x + length + MARK_GAP,
+                width: MARK_HEIGHT,
+                ..line
+            };
+            let fill = faded(color, self.presence * stack);
+            fill_rounded(canvas, dot, theme::RADIUS_MARK, fill, scale);
         }
     }
 
@@ -471,23 +520,7 @@ impl Button {
             }
         }
 
-        let length = self.line.value(now).round() as u32;
-        if length > 0 {
-            let color = mix(theme.muted, theme.accent, self.state.active_level(now));
-            let line = Rect {
-                x: area.x + area.width.saturating_sub(length) / 2,
-                y: area.y + area.height - MARK_HEIGHT,
-                width: length.max(MARK_HEIGHT),
-                height: MARK_HEIGHT,
-            };
-            fill_rounded(
-                canvas,
-                line,
-                theme::RADIUS_MARK,
-                faded(color, self.presence),
-                scale,
-            );
-        }
+        self.paint_mark(canvas, theme, area, scale, now);
         if self.editing {
             border(canvas, area, theme::RADIUS, theme.accent, scale);
         }

@@ -18,6 +18,22 @@ const NOTCH: f64 = 15.0;
 const ROW: u32 = theme::ROW;
 const BETWEEN: u32 = theme::ROW_GAP;
 const STEP: u32 = ROW + BETWEEN;
+const DRAG_START: f64 = 8.0;
+
+pub enum Reorder {
+    Idle,
+    Following,
+    Moved(usize, usize),
+}
+
+#[derive(Clone, Copy)]
+struct Held {
+    index: usize,
+    start: (f64, f64),
+    grab: f64,
+    top: f64,
+    moving: bool,
+}
 
 pub struct List {
     area: Rect,
@@ -33,6 +49,7 @@ pub struct List {
     first: usize,
     rows: Vec<Button>,
     bar: Scrollbar,
+    held: Option<Held>,
 }
 
 impl List {
@@ -57,6 +74,7 @@ impl List {
             first: 0,
             rows: Vec::new(),
             bar: Scrollbar::default(),
+            held: None,
         }
     }
 
@@ -77,6 +95,7 @@ impl List {
         self.first = 0;
         self.glide = Tween::new(0.0);
         self.rows.clear();
+        self.held = None;
     }
 
     pub fn step(&mut self, by: isize) {
@@ -105,7 +124,132 @@ impl List {
         self.offset = self.offset.clamp(lowest, index);
     }
 
+    fn dragged(&self) -> Option<Held> {
+        self.held.filter(|held| held.moving)
+    }
+
+    fn place_of(&self, index: usize) -> Option<usize> {
+        index
+            .checked_sub(self.first)
+            .filter(|&place| place < self.rows.len())
+    }
+
+    fn row_top(&self, top: f64) -> u32 {
+        let above = self.offset.saturating_sub(self.first) as u32 * STEP;
+        (top - self.area.y as f64).max(0.0).round() as u32 + above
+    }
+
+    pub fn drag(&mut self, input: Input) -> Reorder {
+        match input {
+            Input::At(x, y) => self.follow(x, y),
+            Input::Press => {
+                self.hold();
+                Reorder::Idle
+            }
+            Input::Release | Input::Gone => self.let_go(),
+        }
+    }
+
+    fn hold(&mut self) {
+        let Some((x, y)) = self.pointer else {
+            return;
+        };
+        self.held = self.row_at(x, y).map(|(index, area)| Held {
+            index,
+            start: (x, y),
+            grab: y - area.y as f64,
+            top: area.y as f64,
+            moving: false,
+        });
+    }
+
+    fn follow(&mut self, x: f64, y: f64) -> Reorder {
+        let Some(mut held) = self.held else {
+            return Reorder::Idle;
+        };
+        let travelled = (x - held.start.0).hypot(y - held.start.1);
+        if !held.moving && travelled < DRAG_START {
+            return Reorder::Idle;
+        }
+        if !held.moving {
+            for row in &mut self.rows {
+                row.handle(Input::Gone);
+            }
+        }
+        held.moving = true;
+        self.pointer = Some((x, y));
+        let shown = self.len.min(self.visible);
+        let highest = self.area.y as f64;
+        let lowest = highest + (shown.saturating_sub(1) as u32 * STEP) as f64;
+        held.top = (y - held.grab).clamp(highest, lowest);
+        let place = ((held.top - highest) / STEP as f64).round() as usize;
+        let from = held.index;
+        let to = (self.offset + place).min(self.len.saturating_sub(1));
+        held.index = to;
+        self.held = Some(held);
+        if from != to {
+            self.move_row(from, to);
+            self.select(to);
+        }
+        self.place_held();
+        if from == to {
+            Reorder::Following
+        } else {
+            Reorder::Moved(from, to)
+        }
+    }
+
+    fn move_row(&mut self, from: usize, to: usize) {
+        let (Some(start), Some(end)) = (self.place_of(from), self.place_of(to)) else {
+            self.rows.clear();
+            return;
+        };
+        let between = start.min(end)..=start.max(end);
+        if start < end {
+            self.rows[between.clone()].rotate_left(1);
+        } else {
+            self.rows[between.clone()].rotate_right(1);
+        }
+        let now = Instant::now();
+        for place in between {
+            let row = &mut self.rows[place];
+            let was = row.shown_y(now);
+            row.set_y(place as u32 * STEP);
+            row.glide_from(was, motion::SLOW, now);
+        }
+    }
+
+    fn place_held(&mut self) {
+        let Some(held) = self.dragged() else {
+            return;
+        };
+        let Some(place) = self.place_of(held.index) else {
+            return;
+        };
+        let top = self.row_top(held.top);
+        let row = &mut self.rows[place];
+        row.set_y(top);
+        row.glide_from(top as f32, motion::QUICK, Instant::now());
+        row.state.set_active(true);
+    }
+
+    fn let_go(&mut self) -> Reorder {
+        let Some(held) = self.held.take().filter(|held| held.moving) else {
+            return Reorder::Idle;
+        };
+        if let Some(place) = self.place_of(held.index) {
+            let top = self.row_top(held.top);
+            let row = &mut self.rows[place];
+            row.set_y(place as u32 * STEP);
+            row.glide_from(top as f32, motion::SLOW, Instant::now());
+        }
+        Reorder::Following
+    }
+
     pub fn scroll(&mut self, amount: f64) -> bool {
+        if self.dragged().is_some() {
+            return false;
+        }
         self.scrolled += amount;
         let steps = (self.scrolled / NOTCH).trunc();
         self.scrolled -= steps * NOTCH;
@@ -165,10 +309,14 @@ impl List {
                 .set_active(selected && (self.keyed || self.searching));
             self.rows.push(button);
         }
-        let pointer = self.local(self.pointer);
+        let pointer = match self.dragged() {
+            Some(_) => Input::Gone,
+            None => self.local(self.pointer),
+        };
         for button in &mut self.rows {
             button.handle(pointer);
         }
+        self.place_held();
     }
 
     fn local(&self, pointer: Option<(f64, f64)>) -> Input {
@@ -267,8 +415,10 @@ impl List {
             return;
         };
         rows.fill(super::skia(theme.surface));
-        for row in &self.rows {
-            row.paint(&mut rows.as_mut(), theme, assets, scale, now);
+        let lifted = self.dragged().and_then(|held| self.place_of(held.index));
+        let below = (0..self.rows.len()).filter(|&place| Some(place) != lifted);
+        for place in below.chain(lifted) {
+            self.rows[place].paint(&mut rows.as_mut(), theme, assets, scale, now);
         }
         let shift = self.glide.value(now) - (self.first as u32 * STEP) as f32;
         let paint = PixmapPaint::default();

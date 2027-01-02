@@ -136,6 +136,7 @@ impl Taskbar {
                 _ => Mark::Running,
             };
             changed |= item.button.set_mark(mark, now);
+            changed |= item.button.set_stacked(entry.windows > 1, now);
             changed |= item.button.state.active() != entry.focused;
             item.button.state.set_active(entry.focused);
             changed |= item.x.target() != x as f32 || item.button.area().width != width;

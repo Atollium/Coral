@@ -32,6 +32,7 @@ pub struct Config {
     pub clock: Hours,
     pub reduced_motion: bool,
     pub hide_date: bool,
+    pub launcher_tab: LauncherTab,
     // A table, so it has to stay last for the file to be written.
     pub widgets: Widgets,
 }
@@ -48,6 +49,12 @@ pub enum Widget {
     Battery,
     Clock,
     Desktop,
+}
+
+impl Widget {
+    pub fn hideable(self) -> bool {
+        self != Self::Launcher
+    }
 }
 
 const COUNT: usize = 9;
@@ -150,7 +157,7 @@ impl Widgets {
     }
 
     pub fn shows(&self, widget: Widget) -> bool {
-        self.hidden & (1 << widget as u16) == 0
+        !widget.hideable() || self.hidden & (1 << widget as u16) == 0
     }
 
     pub fn toggle(&mut self, widget: Widget) {
@@ -211,6 +218,14 @@ pub enum Position {
     #[default]
     Bottom,
     Top,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LauncherTab {
+    #[default]
+    All,
+    Pinned,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]

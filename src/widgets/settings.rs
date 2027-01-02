@@ -23,7 +23,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    config::{Appearance, Config, Hours, Position, Widget, Widgets},
+    config::{Appearance, Config, Hours, LauncherTab, Position, Widget, Widgets},
     services::session,
     ui::{
         border,
@@ -41,18 +41,18 @@ use crate::{
 };
 
 const SIZE: (u32, u32) = (560, 500);
-const TABS: [(Icon, &str); 4] = [
+const TABS: [(Icon, &str); 3] = [
     (Icon::Brightness, "Appearance"),
-    (Icon::Panel, "Bar"),
     (Icon::Blocks, "Widgets"),
     (Icon::Gear, "About"),
 ];
 const APPEARANCE: usize = 0;
-const BAR: usize = 1;
-const WIDGETS: usize = 2;
+const WIDGETS: usize = 1;
 const ROW: u32 = theme::CONTROL + theme::SPACE_XXS;
 // How far the pointer goes before a press on a row becomes a drag.
 const SLACK: f64 = 4.0;
+const CONTROLS: u32 = 2 * (theme::CONTROL + theme::SPACE_XS);
+const KEYS: u8 = 3;
 const INSET: u32 = theme::SPACE_S;
 const PREVIEW: u32 = 48;
 const TILE: u32 = PREVIEW + theme::CONTROL + theme::SPACE_XS;
@@ -93,6 +93,9 @@ enum Choice {
     Bar(Position),
     Clock(Hours),
     ShowDate,
+    OpensTo(LauncherTab),
+    Configure(Widget),
+    Back,
     Step(Widget),
     Toggle(Widget),
     AskReset,
@@ -110,9 +113,15 @@ impl Choice {
             Self::Bar(bar) => config.bar = bar,
             Self::Clock(clock) => config.clock = clock,
             Self::ShowDate => config.hide_date = !config.hide_date,
+            Self::OpensTo(tab) => config.launcher_tab = tab,
             Self::Step(widget) => config.widgets.step(widget),
             Self::Toggle(widget) => config.widgets.toggle(widget),
-            Self::AskReset | Self::Reset | Self::Open(_) | Self::OpenConfig => {}
+            Self::Configure(_)
+            | Self::Back
+            | Self::AskReset
+            | Self::Reset
+            | Self::Open(_)
+            | Self::OpenConfig => {}
         }
     }
 
@@ -124,7 +133,10 @@ impl Choice {
             Self::Bar(bar) => config.bar == bar,
             Self::Clock(clock) => config.clock == clock,
             Self::ShowDate => !config.hide_date,
-            Self::Step(_)
+            Self::OpensTo(tab) => config.launcher_tab == tab,
+            Self::Configure(_)
+            | Self::Back
+            | Self::Step(_)
             | Self::Toggle(_)
             | Self::AskReset
             | Self::Reset
@@ -324,21 +336,45 @@ fn row_button(widget: Widget, area: Rect, shown: bool) -> Button {
         words,
     ];
     let area = Rect {
-        width: area.width - theme::CONTROL - theme::SPACE_XS,
+        width: area.width - CONTROLS,
         ..area
     };
     let mut button = Button::sized(area, Element::Row(parts));
     button.state.subtle = true;
     button.left = true;
-    button.key = Some(widget as u8 * 2);
+    button.key = Some(widget as u8 * KEYS);
     button
 }
 
-fn eye(widget: Widget, row: Rect, shown: bool) -> (Rect, Element, Choice) {
-    let x = row.width - theme::CONTROL;
-    let area = inside(row, x, 0, theme::CONTROL, theme::CONTROL);
-    let icon = if shown { Icon::Eye } else { Icon::EyeOff };
-    (area, Element::SmallIcon(icon), Choice::Toggle(widget))
+fn configurable(widget: Widget) -> bool {
+    matches!(widget, Widget::Launcher | Widget::Clock)
+}
+
+struct Control {
+    area: Rect,
+    icon: Icon,
+    choice: Choice,
+    slot: u8,
+}
+
+fn controls(widget: Widget, row: Rect, shown: bool) -> impl Iterator<Item = Control> {
+    let at = |from_end: u32| {
+        let x = row.width + theme::SPACE_XS - from_end * (theme::CONTROL + theme::SPACE_XS);
+        inside(row, x, 0, theme::CONTROL, theme::CONTROL)
+    };
+    let gear = configurable(widget).then(|| Control {
+        area: at(2),
+        icon: Icon::Gear,
+        choice: Choice::Configure(widget),
+        slot: 1,
+    });
+    let eye = widget.hideable().then(|| Control {
+        area: at(1),
+        icon: if shown { Icon::Eye } else { Icon::EyeOff },
+        choice: Choice::Toggle(widget),
+        slot: 2,
+    });
+    gear.into_iter().chain(eye)
 }
 
 #[derive(Clone, Copy)]
@@ -516,11 +552,8 @@ impl Page {
         self.open();
         self.switch("Reduced motion", Choice::ReducedMotion, config);
         self.close();
-    }
-
-    fn bar(&mut self, config: &Config) {
         self.open();
-        self.caption("Position");
+        self.caption("Bar position");
         self.tiles(
             [
                 (Choice::Bar(Position::Bottom), |area| {
@@ -533,23 +566,52 @@ impl Page {
             config,
         );
         self.close();
-        self.open();
-        self.caption("Clock format");
+    }
+
+    fn segments(&mut self, options: [(&str, Choice); 2], config: &Config) {
         let row = self.row(theme::CONTROL);
         let width = (row.width - theme::SPACE_XS) / 2;
-        let formats = [("24-hour", Hours::TwentyFour), ("12-hour", Hours::Twelve)];
-        for (index, (text, hours)) in (0..).zip(formats) {
+        for (index, (text, choice)) in (0..).zip(options) {
             let x = index * (width + theme::SPACE_XS);
             let area = inside(row, x, 0, width, theme::CONTROL);
-            let choice = Choice::Clock(hours);
             let button = self.add(area, label(text), choice);
             button.outlined = true;
             if choice.current(config) {
                 button.state.show_active();
             }
         }
-        self.bottom += theme::CONTROL + INSET;
-        self.switch("Show date", Choice::ShowDate, config);
+        self.bottom += theme::CONTROL;
+    }
+
+    fn detail(&mut self, widget: Widget, config: &Config) {
+        self.open();
+        let row = self.row(theme::CONTROL);
+        let parts = vec![Element::Leading(Icon::Back), label(name(widget))];
+        self.add(row, Element::Row(parts), Choice::Back).left = true;
+        self.bottom += theme::CONTROL;
+        self.close();
+        self.open();
+        match widget {
+            Widget::Launcher => {
+                self.caption("Opens to");
+                let tabs = [
+                    ("All apps", Choice::OpensTo(LauncherTab::All)),
+                    ("Pinned", Choice::OpensTo(LauncherTab::Pinned)),
+                ];
+                self.segments(tabs, config);
+            }
+            Widget::Clock => {
+                self.caption("Clock format");
+                let formats = [
+                    ("24-hour", Choice::Clock(Hours::TwentyFour)),
+                    ("12-hour", Choice::Clock(Hours::Twelve)),
+                ];
+                self.segments(formats, config);
+                self.bottom += INSET;
+                self.switch("Show date", Choice::ShowDate, config);
+            }
+            _ => {}
+        }
         self.close();
     }
 
@@ -569,10 +631,12 @@ impl Page {
             if self.held != Some(widget) {
                 self.items.push(row_button(widget, row, shown));
                 self.choices.push(Choice::Step(widget));
-                let (area, content, choice) = eye(widget, row, shown);
-                let button = self.add(area, content, choice);
-                button.key = Some(widget as u8 * 2 + 1);
-                button.inked = shown;
+                for control in controls(widget, row, shown) {
+                    let content = Element::SmallIcon(control.icon);
+                    let button = self.add(control.area, content, control.choice);
+                    button.key = Some(widget as u8 * KEYS + control.slot);
+                    button.inked = shown;
+                }
             }
             self.bottom += ROW;
         }
@@ -664,7 +728,8 @@ pub struct Settings {
     lift: Tween,
     slots: Slots,
     rows: Vec<(Widget, Rect)>,
-    drawn_tab: usize,
+    detail: Option<Widget>,
+    drawn: (usize, Option<Widget>),
     pointer: (f64, f64),
     size: (u32, u32),
     scale: i32,
@@ -676,6 +741,12 @@ pub struct Settings {
 impl Settings {
     fn owns(&self, surface: &wl_surface::WlSurface) -> bool {
         self.window.wl_surface() == surface
+    }
+
+    fn show_detail(&mut self, detail: Option<Widget>) {
+        self.detail = detail;
+        self.settling = None;
+        self.dialog.turn();
     }
 
     fn refresh(&mut self, config: &Config) {
@@ -694,8 +765,10 @@ impl Settings {
             .map(|drag| drag.widget);
         match self.dialog.tab() {
             APPEARANCE => page.appearance(config),
-            BAR => page.bar(config),
-            WIDGETS => page.widgets(self.preview.unwrap_or(config.widgets)),
+            WIDGETS => match self.detail {
+                Some(widget) => page.detail(widget, config),
+                None => page.widgets(self.preview.unwrap_or(config.widgets)),
+            },
             _ => page.about(self.confirming),
         }
         if let Some(error) = &self.error {
@@ -708,7 +781,8 @@ impl Settings {
             Art::Rule(area, from, travel) => Some(area.y as f32 + from * (1.0 - travel.value(now))),
             _ => None,
         });
-        if self.drawn_tab == self.dialog.tab() {
+        let drawing = (self.dialog.tab(), self.detail);
+        if self.drawn == drawing {
             for piece in &mut page.art {
                 if let Art::Rule(area, from, travel) = piece {
                     let Some(was) = old.next() else { break };
@@ -720,7 +794,7 @@ impl Settings {
                 }
             }
         }
-        self.drawn_tab = self.dialog.tab();
+        self.drawn = drawing;
         self.art = page.art;
         self.slots = page.slots;
         self.rows = page.rows;
@@ -756,7 +830,8 @@ impl Coral {
             lift: Tween::new(0.0),
             slots: Slots::default(),
             rows: Vec::new(),
-            drawn_tab: APPEARANCE,
+            detail: None,
+            drawn: (APPEARANCE, None),
             pointer: (0.0, 0.0),
             size: SIZE,
             scale: 1,
@@ -790,6 +865,7 @@ impl Coral {
             Picked::Tab(tab) => {
                 settings.confirming = false;
                 settings.settling = None;
+                settings.detail = None;
                 if settings.drag.take().is_some() {
                     settings.preview = None;
                 }
@@ -803,6 +879,14 @@ impl Coral {
                 settings.confirming = matches!(choice, Choice::AskReset);
                 let saved = match choice {
                     Choice::AskReset => Ok(()),
+                    Choice::Configure(widget) => {
+                        settings.show_detail(Some(widget));
+                        Ok(())
+                    }
+                    Choice::Back => {
+                        settings.show_detail(None);
+                        Ok(())
+                    }
                     Choice::Reset => {
                         settings.preview = None;
                         Config::reset()
@@ -827,6 +911,9 @@ impl Coral {
                 }
                 settings.error = saved.err();
                 settings.refresh(&self.config);
+                if matches!(choice, Choice::Configure(_) | Choice::Back) {
+                    settings.dialog.follow(0);
+                }
                 if let Choice::Step(widget) | Choice::Toggle(widget) = choice {
                     let moved = |c: &Choice| match (choice, c) {
                         (Choice::Step(_), Choice::Step(w)) => *w == widget,
@@ -911,7 +998,7 @@ impl Coral {
             Input::Press => {
                 let (x, y) = settings.pointer;
                 let row = settings.rows.iter().find(|(_, row)| {
-                    row.contains(x, y) && x < f64::from(row.x + row.width - theme::CONTROL)
+                    row.contains(x, y) && x < f64::from(row.x + row.width - CONTROLS)
                 });
                 settings.drag = row.map(|&(widget, row)| Drag {
                     widget,
@@ -1031,12 +1118,17 @@ impl Coral {
                 let visible = shown.shows(drag.widget);
                 let mut button = row_button(drag.widget, row, visible);
                 button.state.on_surface = true;
-                let (area, content, _) = eye(drag.widget, row, visible);
-                let mut eye = Button::sized(area, content);
-                eye.state.on_surface = true;
-                eye.inked = visible;
-                eye.presence = 1.0 - level;
-                (button, eye)
+                let beside: Vec<Button> = controls(drag.widget, row, visible)
+                    .map(|control| {
+                        let content = Element::SmallIcon(control.icon);
+                        let mut button = Button::sized(control.area, content);
+                        button.state.on_surface = true;
+                        button.inked = visible;
+                        button.presence = 1.0 - level;
+                        button
+                    })
+                    .collect();
+                (button, beside)
             });
             dialog.paint(
                 &mut pixmap,
@@ -1053,14 +1145,16 @@ impl Coral {
                     for piece in art {
                         piece.over(canvas, assets, theme, config, accent, dialog, now, scale);
                     }
-                    if let Some((button, eye)) = &lifted {
+                    if let Some((button, beside)) = &lifted {
                         let area = button.area();
                         let fill = faded(theme.surface, level);
                         fill_rounded(canvas, area, theme::RADIUS, fill, scale);
                         let edge = faded(theme.border, level);
                         border(canvas, area, theme::RADIUS, edge, scale);
                         button.paint(canvas, theme, assets, scale, now);
-                        eye.paint(canvas, theme, assets, scale, now);
+                        for control in beside {
+                            control.paint(canvas, theme, assets, scale, now);
+                        }
                     }
                 },
             );

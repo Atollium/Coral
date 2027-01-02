@@ -187,7 +187,8 @@ impl Coral {
         self.close_popup(qh);
         self.keyboard.reset_compose();
         let apps = self.catalog.apps();
-        let launcher = Launcher::open(apps, &self.order, &mut self.assets);
+        let tab = self.config.launcher_tab;
+        let launcher = Launcher::open(apps, tab, &self.order, &mut self.assets);
         let layer = self.cover(qh, index, KeyboardInteractivity::Exclusive);
         let shades = (0..self.bars.len())
             .filter(|&other| other != index)
@@ -339,6 +340,12 @@ impl Coral {
                 }
             }
             Outcome::Close => self.close_launcher(qh),
+            Outcome::Reorder(app, place) => {
+                self.order.reorder(&app, place);
+                self.order.save();
+                self.update_taskbars(qh);
+                self.act(qh, Outcome::Redraw);
+            }
             Outcome::Settings => {
                 self.close_launcher(qh);
                 self.open_settings(qh);

@@ -62,7 +62,8 @@ To try the taskbar with some windows open:
 ## Widgets
 
 Open apps sit in the middle. Every other widget can go on either side, in any
-order, or be hidden: drag rows and click the eye in Settings, under Widgets.
+order: drag rows in Settings, under Widgets. The eye hides a widget, except the
+launcher, and the gear opens its settings.
 The positions described below are the defaults.
 
 ## Taskbar
@@ -73,6 +74,7 @@ The positions described below are the defaults.
   the X to close it.
 - Middle-click or Shift+click an app to open a new window.
 - Right-click to open a new window, pin, unpin or close.
+- A second dot marks an app with more than one window.
 - Drag to reorder. Pins are saved in `~/.local/state/coral/pinned`.
 - Rest on a closed pinned app, or on the launcher, overflow or show desktop button,
   to see its name.
@@ -170,7 +172,8 @@ the power button. Arrows and Page Up and Page Down move, Enter
 starts the app. Escape clears the search, then closes, and a click outside
 closes. The list also scrolls with
 the wheel. Right-click an app, or press the Menu key or Shift+F10, to open or
-pin it. Ctrl+P pins or unpins the selected app.
+pin it. Ctrl+P pins or unpins the selected app. Drag apps on the Pinned tab to
+reorder your pins, in step with the taskbar.
 
 The bar at the bottom shows your name
 and a power button with Restart, Shut down, Suspend and, when `XDG_SESSION_ID`
@@ -198,6 +201,7 @@ accent = "blue"
 theme = "dark"
 bar = "bottom"
 clock = "24-hour"
+launcher_tab = "all"
 reduced_motion = false
 hide_date = false
 
@@ -207,7 +211,8 @@ right = ["volume", "network", "bluetooth", "battery", "clock", "desktop"]
 hidden = []
 ```
 
-`theme` can be `"light"`, `bar` can be `"top"` and `clock` can be `"12-hour"`.
+`theme` can be `"light"`, `bar` can be `"top"`, `clock` can be `"12-hour"`
+and `launcher_tab` can be `"pinned"`.
 The settings window, opened from the gear in the launcher, changes the same file.
 A file with a mistake is ignored and Coral prints why. Saving a change closes
 any open panel.
