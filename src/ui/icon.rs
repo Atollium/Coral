@@ -81,6 +81,10 @@ pub enum Icon {
     EyeOff,
     Eye,
     Clock,
+    Up,
+    Unpin,
+    GitHub,
+    External,
 }
 
 impl Icon {
@@ -96,6 +100,10 @@ impl Icon {
             (Icon::Grip, false) => include_str!("../../assets/icons/grip.svg"),
             (Icon::Grip, true) => include_str!("../../assets/icons/grip-fill.svg"),
             (Icon::Clock, _) => include_str!("../../assets/icons/clock.svg"),
+            (Icon::Up, _) => include_str!("../../assets/icons/caret-up.svg"),
+            (Icon::Unpin, _) => include_str!("../../assets/icons/push-pin-slash.svg"),
+            (Icon::GitHub, _) => include_str!("../../assets/icons/github.svg"),
+            (Icon::External, _) => include_str!("../../assets/icons/external-link.svg"),
             (Icon::Eye, _) => include_str!("../../assets/icons/eye.svg"),
             (Icon::EyeOff, _) => include_str!("../../assets/icons/eye-off.svg"),
             (Icon::Panel, _) => include_str!("../../assets/icons/panel.svg"),

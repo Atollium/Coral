@@ -10,7 +10,6 @@ use crate::ui::{
     state::{mix, Fade},
     text::Text,
     theme::{self, Theme},
-    ticker::Ticker,
     Assets,
 };
 
@@ -33,7 +32,7 @@ pub struct Readout {
 #[derive(Default)]
 struct Line {
     symbol: Option<Icon>,
-    time: Ticker,
+    time: String,
     shown: Fade,
     running: Fade,
     done: Fade,
@@ -52,11 +51,11 @@ impl Line {
             self.y.go(y as f32, motion::SLOW, now);
         } else {
             self.y = Tween::new(y as f32);
-            self.time = Ticker::default();
+            self.time.clear();
             self.done = Fade::default();
         }
         self.symbol = Some(readout.symbol);
-        self.time.set(&readout.time, now);
+        self.time.clone_from(&readout.time);
         self.running.set(readout.running, now);
         self.done.set(readout.done, now);
         self.shown.set(true, now);
@@ -64,8 +63,7 @@ impl Line {
     }
 
     fn animating(&self, now: Instant) -> bool {
-        self.time.animating(now)
-            || self.shown.animating(now)
+        self.shown.animating(now)
             || self.running.animating(now)
             || self.done.animating(now)
             || self.y.animating(now)
@@ -161,10 +159,18 @@ impl Meters {
             let symbol_y = y + height.saturating_sub(theme::ICON_XS) / 2;
             Element::Badge(symbol).paint(canvas, assets, &style, x, symbol_y);
             let color = faded(words, opacity);
-            let end = (x + self.content_width, y * scale);
+            let width = assets.text.measure(&line.time, theme::CAPTION).0;
+            let left = (x + self.content_width).saturating_sub(width) * scale;
             let text = &mut assets.text;
-            line.time
-                .paint_ending_at(canvas, text, theme::CAPTION, scale, color, end, now);
+            text.draw(
+                canvas,
+                &line.time,
+                theme::CAPTION,
+                scale,
+                color,
+                left,
+                y * scale,
+            );
         }
     }
 }

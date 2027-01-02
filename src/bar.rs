@@ -2,9 +2,12 @@ use std::time::Instant;
 
 use resvg::tiny_skia::PixmapMut;
 use smithay_client_toolkit::{
-    reexports::client::{
-        protocol::{wl_output, wl_shm},
-        QueueHandle,
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        client::{
+            protocol::{wl_output, wl_shm},
+            QueueHandle,
+        },
     },
     shell::{
         wlr_layer::{Anchor, Layer, LayerSurface},
@@ -36,6 +39,7 @@ const CLOCK_PADDING: u32 = theme::SPACE_S;
 const CLOCK_TEXT: theme::Type = theme::CAPTION;
 const DATE_TEXT: theme::Type = theme::CAPTION_MUTED;
 const WIDEST_TIME: &str = "00:00 PM";
+const WIDEST_SECONDS: &str = ":00";
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Stop {
@@ -84,6 +88,19 @@ pub struct Bar {
 }
 
 impl Bar {
+    pub fn offers(&self, widget: Widget) -> bool {
+        match widget {
+            Widget::Launcher | Widget::Clock => true,
+            Widget::Notifications => self.bell.is_some(),
+            Widget::Clipboard => self.copies.is_some(),
+            Widget::Volume => self.volume.is_some(),
+            Widget::Network => self.network.is_some(),
+            Widget::Bluetooth => self.bluetooth.is_some(),
+            Widget::Battery => self.battery.is_some(),
+            Widget::Desktop => self.minimize.is_some(),
+        }
+    }
+
     pub fn tool_area(&self, tool: Tool) -> Option<Rect> {
         if self.hidden.contains(&tool) {
             return None;
@@ -300,13 +317,34 @@ impl Coral {
         self.update_taskbar(self.bars.len() - 1);
     }
 
+    fn seconds_width(&mut self, text: &str) -> u32 {
+        let shown = self.seconds_shown.value(Instant::now()).clamp(0.0, 1.0);
+        let full = self.assets.text.measure(text, CLOCK_TEXT).0;
+        (full as f32 * shown).round() as u32
+    }
+
     fn clock_width(&mut self) -> u32 {
+        let seconds = self.seconds_width(WIDEST_SECONDS);
         let [time, date] = &self.time;
         let text = &mut self.assets.text;
         let widest = text.measure(WIDEST_TIME, CLOCK_TEXT).0;
-        time.width(text, CLOCK_TEXT)
-            .max(date.width(text, DATE_TEXT))
-            .max(widest)
+        let time_width = text.measure(time, CLOCK_TEXT).0.max(widest) + seconds;
+        time_width.max(text.measure(date, DATE_TEXT).0)
+    }
+
+    pub fn start_clock(&mut self) {
+        if let Some(running) = self.clock_timer.take() {
+            self.handle.remove(running);
+        }
+        let qh = self.qh.clone();
+        let timer = Timer::from_duration(clock::until_next_tick());
+        let started = self.handle.insert_source(timer, move |_, _, coral| {
+            coral.tick_clock(&qh);
+            TimeoutAction::ToDuration(clock::until_next_tick())
+        });
+        self.clock_timer = started
+            .inspect_err(|error| eprintln!("coral: the clock will not update: {error}"))
+            .ok();
     }
 
     /// Lays out both sides and returns the room left between them for apps.
@@ -343,7 +381,9 @@ impl Coral {
     }
 
     pub fn tick_clock(&mut self, qh: &QueueHandle<Self>) {
-        clock::show(&mut self.time);
+        clock::show(&mut self.time, &mut self.seconds);
+        let seconds = if clock::seconds_shown() { 1.0 } else { 0.0 };
+        self.seconds_shown.go(seconds, motion::ROLL, Instant::now());
         let shown = if clock::date_hidden() { 0.0 } else { 1.0 };
         self.date_shown.go(shown, motion::ROLL, Instant::now());
         for index in 0..self.bars.len() {
@@ -353,24 +393,30 @@ impl Coral {
     }
 
     pub fn update_taskbar(&mut self, index: usize) -> bool {
-        let apps = self.windows.apps();
+        let mut apps = self.windows.apps();
+        let any_open = !apps.is_empty();
+        self.launches.settle(&apps);
+        self.launches.add_placeholders(&mut apps);
         let entries = self.order.entries(&apps);
         let (left, right) = self.place_widgets(index);
         let bar = &mut self.bars[index];
         if let Some(minimize) = &mut bar.minimize {
-            minimize.state.disabled = apps.is_empty();
+            minimize.state.disabled = !any_open;
         }
-        let changed = bar.taskbar.update(
+        let mut changed = bar.taskbar.update(
             &entries,
             bar.width,
             (left, right),
             (theme::BAR_HEIGHT - button::TILE) / 2,
         );
+        let launches = &self.launches;
+        changed |= bar.taskbar.set_loading(|app| launches.pending(app));
         if changed {
             for app in &apps {
                 self.set_targets(index, &app.id);
             }
         }
+        self.follow_availability();
         changed
     }
 
@@ -383,8 +429,8 @@ impl Coral {
         self.refresh_popup(qh);
     }
 
-    fn follow_meters(&mut self, index: usize) {
-        let width = self.timing.meters.width(Instant::now());
+    fn follow_clock(&mut self, index: usize) {
+        let width = self.timing.meters.width(Instant::now()) + self.clock_width();
         if self.bars[index].laid_width != width {
             self.bars[index].laid_width = width;
             self.update_taskbar(index);
@@ -395,12 +441,14 @@ impl Coral {
         if self.bars[index].width == 0 {
             return;
         }
-        self.follow_meters(index);
+        self.follow_clock(index);
         let bar = &mut self.bars[index];
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         self.place_widgets(index);
         let clock_width = self.clock_width();
+        let seconds = self.seconds.clone();
+        let seconds_width = self.seconds_width(&seconds);
         self.keep_bar_focus(index);
         let top_edge = self.edge == Anchor::TOP;
         let opened = self
@@ -438,6 +486,7 @@ impl Coral {
         pixels[start..start + line].fill(self.theme.border.to_le_bytes());
         let now = Instant::now();
         bar.taskbar.tick(now);
+        bar.taskbar.set_marks_above(top_edge);
         if let Some((x, y)) = bar.pointer.filter(|_| !bar.taskbar.dragging()) {
             bar.taskbar.handle(Input::At(x, y));
         }
@@ -474,19 +523,40 @@ impl Coral {
             let both = time_height as f32 + date_height as f32 * shown;
             let top = (theme::BAR_HEIGHT as f32 - both) / 2.0 * scale as f32;
             let below = top + (time_height * scale) as f32;
-            for (line, size, y, opacity) in [
-                (time, CLOCK_TEXT, top, 1.0),
-                (date, DATE_TEXT, below, shown),
+            let (digits, period) = time.split_at(time.find(' ').unwrap_or(time.len()));
+            let digits_width = text.measure(digits, CLOCK_TEXT).0;
+            let time_width = digits_width + seconds_width + text.measure(period, CLOCK_TEXT).0;
+            let date_width = text.measure(date, DATE_TEXT).0;
+            let left_of = |width: u32| {
+                if on_right {
+                    right.saturating_sub(width)
+                } else {
+                    start
+                }
+            };
+            let time_left = left_of(time_width);
+            let fade_in = self.seconds_shown.value(now).clamp(0.0, 1.0).powi(2);
+            for (line, size, x, y, opacity) in [
+                (digits, CLOCK_TEXT, time_left, top, 1.0),
+                (
+                    seconds.as_str(),
+                    CLOCK_TEXT,
+                    time_left + digits_width,
+                    top,
+                    fade_in,
+                ),
+                (
+                    period,
+                    CLOCK_TEXT,
+                    time_left + digits_width + seconds_width,
+                    top,
+                    1.0,
+                ),
+                (date, DATE_TEXT, left_of(date_width), below, shown),
             ] {
                 let color = faded(size.color(&self.theme), opacity * bar.clock.presence);
                 let y = y.round() as u32;
-                if on_right {
-                    let end = (right, y);
-                    line.paint_ending_at(&mut pixmap, text, size, scale, color, end, now);
-                } else {
-                    let from = (start, y);
-                    line.paint_starting_at(&mut pixmap, text, size, scale, color, from, now);
-                }
+                text.draw(&mut pixmap, line, size, scale, color, x * scale, y);
             }
             let beside = if on_right {
                 Beside::Before(right.saturating_sub(clock_width))
@@ -519,8 +589,8 @@ impl Coral {
             || bar.clock.animating(now)
             || bar.moved.animating(now)
             || self.date_shown.animating(now)
+            || self.seconds_shown.animating(now)
             || self.timing.meters.animating(now)
-            || self.time.iter().any(|line| line.animating(now))
             || widgets
                 .into_iter()
                 .flatten()

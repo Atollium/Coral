@@ -23,7 +23,7 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    config::{Appearance, Config, Hours, LauncherTab, Position, Widget, Widgets},
+    config::{Appearance, Config, Hours, LauncherTab, Position, Widget, Widgets, WIDGETS},
     services::session,
     ui::{
         border,
@@ -31,7 +31,7 @@ use crate::{
         dialog::{Dialog, Picked},
         faded, fill_rounded,
         icon::Icon,
-        layout::{label, Element},
+        layout::{action, label, Element},
         motion::{self, Tween},
         popup::Key,
         state::{Fade, Input, Rect},
@@ -71,14 +71,13 @@ const ACCENTS: [(&str, Accent); 7] = [
 ];
 const REPOSITORY: &str = "https://github.com/Atollium/Coral";
 // Name, license, website.
-const CREDITS: [(&str, &str, &str); 5] = [
+const CREDITS: [(&str, &str, &str); 4] = [
     (
         "Clearstem",
         "MIT",
         "https://github.com/aurora-silicon/clearstem",
     ),
     ("EvenLab", "MIT", "https://meetevenlab.vercel.app"),
-    ("Geist Mono", "OFL 1.1", "https://vercel.com/font"),
     (
         "Hanken Grotesk",
         "OFL 1.1",
@@ -94,6 +93,7 @@ enum Choice {
     ReducedMotion,
     Bar(Position),
     Clock(Hours),
+    ShowSeconds,
     ShowDate,
     OpensTo(LauncherTab),
     Configure(Widget),
@@ -114,6 +114,7 @@ impl Choice {
             Self::ReducedMotion => config.reduced_motion = !config.reduced_motion,
             Self::Bar(bar) => config.bar = bar,
             Self::Clock(clock) => config.clock = clock,
+            Self::ShowSeconds => config.show_seconds = !config.show_seconds,
             Self::ShowDate => config.hide_date = !config.hide_date,
             Self::OpensTo(tab) => config.launcher_tab = tab,
             Self::Step(widget) => config.widgets.step(widget),
@@ -134,6 +135,7 @@ impl Choice {
             Self::ReducedMotion => config.reduced_motion,
             Self::Bar(bar) => config.bar == bar,
             Self::Clock(clock) => config.clock == clock,
+            Self::ShowSeconds => config.show_seconds,
             Self::ShowDate => !config.hide_date,
             Self::OpensTo(tab) => config.launcher_tab == tab,
             Self::Configure(_)
@@ -399,6 +401,7 @@ struct Slots {
     left: u32,
     right_heading: u32,
     right: u32,
+    end: u32,
 }
 
 impl Slots {
@@ -599,6 +602,7 @@ impl Page {
                 ];
                 self.segments(formats, config);
                 self.bottom += INSET;
+                self.switch("Show seconds", Choice::ShowSeconds, config);
                 self.switch("Show date", Choice::ShowDate, config);
             }
             _ => {}
@@ -635,7 +639,37 @@ impl Page {
         self.close();
     }
 
-    fn bar(&mut self, config: &Config, widgets: Widgets) {
+    fn unavailable(&mut self, missing: &[Widget], all: Widgets) {
+        if missing.is_empty() {
+            return;
+        }
+        self.open();
+        self.caption("Unavailable");
+        for &widget in missing {
+            let row = self.row(theme::CONTROL);
+            let parts = vec![
+                Element::Leading(Icon::Grip),
+                Element::Leading(symbol(widget)),
+                label(name(widget)),
+            ];
+            let note = self.note(Element::Row(parts));
+            note.place(Rect {
+                width: row.width - CONTROLS,
+                ..row
+            });
+            note.inset = theme::ROW_INSET;
+            note.state.disabled = true;
+            for control in controls(widget, row, all.shows(widget)) {
+                let content = Element::SmallIcon(control.icon);
+                let button = self.add(control.area, content, control.choice);
+                button.state.disabled = true;
+            }
+            self.bottom = row.y + ROW;
+        }
+        self.close();
+    }
+
+    fn bar(&mut self, config: &Config, widgets: Widgets, missing: &[Widget]) {
         self.open();
         self.caption("Bar position");
         self.tiles(
@@ -650,16 +684,24 @@ impl Page {
             config,
         );
         self.close();
+        let offered = |side: &[Widget]| -> Vec<Widget> {
+            side.iter()
+                .copied()
+                .filter(|widget| !missing.contains(widget))
+                .collect()
+        };
         let heading = theme::CONTROL_S;
         self.slots.left = self.bottom + heading;
-        self.side("Left", widgets.left(), widgets);
+        self.side("Left", &offered(widgets.left()), widgets);
         // The next section starts with its divider.
         self.slots.right_heading = self.bottom;
         self.slots.right = self.bottom + theme::DIVIDER + INSET + heading;
-        self.side("Right", widgets.right(), widgets);
+        self.side("Right", &offered(widgets.right()), widgets);
+        self.slots.end = self.bottom;
+        self.unavailable(missing, widgets);
     }
 
-    fn link(&mut self, name: &str, detail: String, url: &'static str) {
+    fn link(&mut self, name: &str, mark: Option<Icon>, detail: String, url: &'static str) {
         let row = self.row(theme::CONTROL);
         // Wider than the text column, so the hover fill has room around the words.
         let area = Rect {
@@ -667,11 +709,15 @@ impl Page {
             width: row.width + 2 * INSET,
             ..row
         };
-        let content = Element::Spread(
-            Box::new(label(name)),
-            Box::new(Element::Caption(detail)),
-            row.width,
-        );
+        let title = match mark {
+            Some(icon) => action(icon, name),
+            None => label(name),
+        };
+        let destination = Element::Row(vec![
+            Element::Caption(detail),
+            Element::SmallIcon(Icon::External),
+        ]);
+        let content = Element::Spread(Box::new(title), Box::new(destination), row.width);
         let button = self.add(area, content, Choice::Open(url));
         button.left = true;
         button.inset = INSET;
@@ -685,14 +731,15 @@ impl Page {
             env!("CARGO_PKG_VERSION")
         )));
         self.caption("A minimal, fast Wayland desktop shell by Atollium");
-        self.link("Source code", "MIT \u{b7} github.com".into(), REPOSITORY);
+        let detail = "MIT \u{b7} github.com".into();
+        self.link("Source code", Some(Icon::GitHub), detail, REPOSITORY);
         self.close();
         self.open();
         self.caption("Credits");
         for (name, license, url) in CREDITS {
             let host = url.trim_start_matches("https://").split('/').next();
             let host = host.unwrap_or_default().trim_start_matches("www.");
-            self.link(name, format!("{license} \u{b7} {host}"), url);
+            self.link(name, None, format!("{license} \u{b7} {host}"), url);
         }
         self.close();
         self.open();
@@ -734,6 +781,7 @@ pub struct Settings {
     lift: Tween,
     slots: Slots,
     rows: Vec<(Widget, Rect)>,
+    missing: Vec<Widget>,
     detail: Option<Widget>,
     drawn: (usize, Option<Widget>),
     pointer: (f64, f64),
@@ -794,7 +842,11 @@ impl Settings {
             APPEARANCE => page.appearance(config),
             BAR => match self.detail {
                 Some(widget) => page.detail(widget, config),
-                None => page.bar(config, self.preview.unwrap_or(config.widgets)),
+                None => page.bar(
+                    config,
+                    self.preview.unwrap_or(config.widgets),
+                    &self.missing,
+                ),
             },
             _ => page.about(self.confirming),
         }
@@ -858,6 +910,7 @@ impl Coral {
             lift: Tween::new(0.0),
             slots: Slots::default(),
             rows: Vec::new(),
+            missing: self.missing_widgets(),
             detail: None,
             drawn: (APPEARANCE, None),
             pointer: (0.0, 0.0),
@@ -873,6 +926,33 @@ impl Coral {
 
     fn close_settings(&mut self) {
         self.settings = None;
+    }
+
+    fn missing_widgets(&self) -> Vec<Widget> {
+        let Some(bar) = self.bars.first() else {
+            return Vec::new();
+        };
+        WIDGETS
+            .into_iter()
+            .filter(|&widget| !bar.offers(widget))
+            .collect()
+    }
+
+    pub fn follow_availability(&mut self) {
+        let missing = self.missing_widgets();
+        let Some(settings) = &mut self.settings else {
+            return;
+        };
+        if settings.missing == missing {
+            return;
+        }
+        settings.missing = missing;
+        settings.drag = None;
+        settings.settling = None;
+        settings.preview = None;
+        settings.refresh(&self.config);
+        let qh = self.qh.clone();
+        self.draw_settings(&qh);
     }
 
     pub fn refresh_settings(&mut self, qh: &QueueHandle<Self>) {
@@ -925,7 +1005,7 @@ impl Coral {
                     Choice::Step(widget) | Choice::Toggle(widget) => {
                         let mut widgets = settings.preview.unwrap_or(self.config.widgets);
                         if matches!(choice, Choice::Step(_)) {
-                            widgets.step(widget);
+                            widgets.step_among(widget, &settings.missing);
                         } else {
                             widgets.toggle(widget);
                         }
@@ -1025,7 +1105,9 @@ impl Coral {
                 let scrolled = settings.dialog.scrolled();
                 let page_top = scrolled + f64::from(settings.dialog.content().y);
                 let highest = page_top.max(f64::from(settings.slots.left));
-                let lowest = scrolled + f64::from(settings.size.1 - theme::CONTROL);
+                let window_end = scrolled + f64::from(settings.size.1 - theme::CONTROL);
+                let list_end = settings.slots.end.saturating_sub(INSET + theme::CONTROL);
+                let lowest = window_end.min(f64::from(list_end));
                 drag.y = (y - drag.grab).min(lowest).max(highest);
                 let far = (x - drag.start.0).abs().max((y - drag.start.1).abs()) > SLACK;
                 let began = !drag.moving && far;
@@ -1037,7 +1119,7 @@ impl Coral {
                 let before = settings.preview.unwrap_or(self.config.widgets);
                 let mut widgets = before;
                 let (right, at) = settings.slots.target(drag.y);
-                widgets.insert(drag.widget, right, at);
+                widgets.insert_among(drag.widget, right, at, &settings.missing);
                 if began {
                     settings.settling = None;
                     settings.lift = Tween::new(0.0);

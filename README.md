@@ -63,7 +63,8 @@ To try the taskbar with some windows open:
 
 Open apps sit in the middle. Every other widget can go on either side, in any
 order: drag rows in Settings, under Widgets. The eye hides a widget, except the
-launcher, and the gear opens its settings.
+launcher, and the gear opens its settings. Widgets this machine cannot use are
+listed apart.
 The positions described below are the defaults.
 
 ## Taskbar
@@ -73,7 +74,8 @@ The positions described below are the defaults.
 - Rest on an app to see its windows. Click a card to focus it, middle-click or
   the X to close it.
 - Middle-click or Shift+click an app to open a new window.
-- Right-click to open a new window, pin, unpin or close.
+- Right-click to open a new window, move, pin, unpin or close.
+- A moving line under an app means it is starting. It gives up after 20 seconds.
 - A second dot marks an app with more than one window.
 - Drag to reorder. Pins are saved in `~/.local/state/coral/pinned`.
 - Rest on a closed pinned app, or on the launcher, overflow or show desktop button,
@@ -167,7 +169,7 @@ this month, and Escape closes.
 ## Launcher
 
 Click the launcher button and type to search all apps. Tabs at the side list
-pinned apps, all apps or one category. Tab and Shift+Tab switch tabs and reach
+all apps, pinned apps or one category. Tab and Shift+Tab switch tabs and reach
 the power button. Arrows and Page Up and Page Down move, Enter
 starts the app. Escape clears the search, then closes, and a click outside
 closes. The list also scrolls with
@@ -204,6 +206,7 @@ clock = "24-hour"
 launcher_tab = "all"
 reduced_motion = false
 hide_date = false
+show_seconds = false
 
 [widgets]
 left = ["launcher", "notifications", "clipboard"]
@@ -250,7 +253,6 @@ Text:
 - [x] Font shaping
 - [x] Kerning
 - [x] Font fallback and emoji
-- [x] Bundle Geist Mono
 
 Components:
 
@@ -298,7 +300,7 @@ when working with an AI agent.
 ## Credits
 
 - [MingCute](https://www.mingcute.com) icons ([license](licenses/MingCute.txt))
-- [Geist](https://vercel.com/font) fonts ([Sans license](licenses/Geist.txt), [Mono license](licenses/GeistMono.txt))
+- [Geist](https://vercel.com/font) font ([license](licenses/Geist.txt))
 - [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk) font
   ([license](assets/fonts/HankenGrotesk-OFL.txt))
 - [EvenLab](https://meetevenlab.vercel.app) colors ([license](licenses/Evenlab.txt))

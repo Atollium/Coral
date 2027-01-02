@@ -72,9 +72,9 @@ impl Reading {
 
     fn words(self) -> Element {
         if self.muted {
-            Element::Rolling("Muted".into())
+            label("Muted")
         } else {
-            Element::Rolling(format!("{}%", self.percent))
+            label(&format!("{}%", self.percent))
         }
     }
 }
@@ -129,7 +129,6 @@ pub struct Osd {
     notice: Notice,
     appear: Tween,
     filled: Tween,
-    rolled: Tween,
     lifted: Tween,
     until: Instant,
     expiry: Option<RegistrationToken>,
@@ -239,8 +238,8 @@ fn paint_level(
     theme: &Theme,
     assets: &mut Assets,
     style: &Style,
-    (symbol, before, now): (Icon, Reading, Reading),
-    (filled, rolled): (f32, f32),
+    (symbol, now): (Icon, Reading),
+    filled: f32,
 ) {
     let widest = ["100%", "Muted"]
         .map(|words| label(words).size(&mut assets.text).0)
@@ -254,13 +253,10 @@ fn paint_level(
     paint_track(canvas, theme, start, (filled, now.muted), style.scale);
 
     let right = area.x + area.width - PADDING;
-    let shown = if rolled < 1.0 { before } else { now };
-    let (old, new) = (shown.words(), now.words());
-    let (old_width, _) = old.size(&mut assets.text);
-    let (width, height) = new.size(&mut assets.text);
+    let words = now.words();
+    let (width, height) = words.size(&mut assets.text);
     let y = HEIGHT.saturating_sub(height) / 2;
-    let (from, to) = ((right - old_width, y), (right - width, y));
-    new.paint_change(&old, canvas, assets, style, rolled, from, to);
+    words.paint(canvas, assets, style, right - width, y);
 }
 
 fn paint_notice(
@@ -268,7 +264,7 @@ fn paint_notice(
     theme: &Theme,
     assets: &mut Assets,
     notice: &Notice,
-    motion: (f32, f32),
+    filled: f32,
     scale: u32,
 ) {
     let mut style = Style {
@@ -284,24 +280,20 @@ fn paint_notice(
         opacity: 1.0,
     };
     match notice {
-        Notice::Level {
-            symbol,
-            before,
-            now,
-        } => {
+        Notice::Level { symbol, now, .. } => {
             if now.muted {
                 style.symbol = theme.danger;
                 style.color = theme.danger;
             }
-            let level = (*symbol, *before, *now);
-            paint_level(canvas, theme, assets, &style, level, motion);
+            let level = (*symbol, *now);
+            paint_level(canvas, theme, assets, &style, level, filled);
         }
         Notice::Device { symbol, name } => {
             paint_line(canvas, theme, assets, &style, (*symbol, name.as_str()));
         }
-        Notice::Brightness { before, now } => {
-            let level = (Icon::Brightness, *before, *now);
-            paint_level(canvas, theme, assets, &style, level, motion);
+        Notice::Brightness { now, .. } => {
+            let level = (Icon::Brightness, *now);
+            paint_level(canvas, theme, assets, &style, level, filled);
         }
         Notice::Copied => {
             paint_line(canvas, theme, assets, &style, (Icon::Check, "Copied"));
@@ -341,12 +333,10 @@ impl Osd {
             self.filled = Tween::new(before.fraction());
         }
         self.filled.go(reading.fraction(), motion::ROLL, now);
-        self.rolled = Tween::new(0.0);
-        self.rolled.go(1.0, motion::ROLL, now);
     }
 
     fn animating(&self, now: Instant) -> bool {
-        [self.appear, self.filled, self.rolled, self.lifted]
+        [self.appear, self.filled, self.lifted]
             .iter()
             .any(|tween| tween.animating(now))
     }
@@ -416,7 +406,6 @@ impl Coral {
             notice,
             appear: Tween::appear(now),
             filled: Tween::new(0.0),
-            rolled: Tween::new(1.0),
             lifted: Tween::new(0.0),
             until: now,
             expiry: None,
@@ -505,9 +494,9 @@ impl Coral {
         let now = Instant::now();
         if let Some(mut pixmap) = PixmapMut::from_bytes(canvas, width as u32, height as u32) {
             let scale = osd.scale as u32;
-            let motion = (osd.filled.value(now), osd.rolled.value(now));
+            let filled = osd.filled.value(now);
             let assets = &mut self.assets;
-            paint_notice(&mut pixmap, &self.theme, assets, &osd.notice, motion, scale);
+            paint_notice(&mut pixmap, &self.theme, assets, &osd.notice, filled, scale);
             let appear = osd.appear.value(now);
             if appear < 1.0 {
                 let offset = toward * SLIDE * (1.0 - appear) * scale as f32;

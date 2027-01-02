@@ -6,9 +6,9 @@ use super::{
     boot_clock::since_boot,
     graph,
     icon::Icon,
-    motion, spinner,
+    spinner,
     state::{mix, Rect},
-    text::{rises, Text},
+    text::Text,
     theme, Assets,
 };
 
@@ -40,9 +40,6 @@ pub enum Element {
     Preview(Arc<Pixmap>),
     Rule,
     Spinner,
-    Rolling(String),
-    Counter(String, u64),
-    RollingDisplay(String),
     Elapsed(Duration, Option<Duration>),
     Live(String, Option<String>, u32),
     Graph(String, graph::Trace, u32),
@@ -52,13 +49,7 @@ pub enum Element {
 }
 
 pub fn parted(text: &str) -> Element {
-    lines(text, |part| {
-        if part.ends_with('%') {
-            Element::Rolling(part.into())
-        } else {
-            label(part)
-        }
-    })
+    lines(text, label)
 }
 
 pub fn parted_caption(text: &str) -> Element {
@@ -98,6 +89,10 @@ pub fn label(text: &str) -> Element {
     Element::Label(text.into())
 }
 
+pub fn action(name: Icon, text: &str) -> Element {
+    Element::Row(vec![Element::SmallIcon(name), label(text)])
+}
+
 pub fn image(path: Option<PathBuf>) -> Element {
     Element::Image(path, theme::ICON_APP)
 }
@@ -123,13 +118,16 @@ pub struct Style {
 fn stamp(canvas: &mut PixmapMut, image: PixmapRef, x: u32, y: u32, zoom: f32, opacity: f32) {
     let (w, h) = (image.width() as f32, image.height() as f32);
     let (cx, cy) = (x as f32 + w / 2.0, y as f32 + h / 2.0);
+    let quality = if zoom == 1.0 {
+        FilterQuality::Nearest
+    } else if zoom > 1.0 {
+        FilterQuality::Bicubic
+    } else {
+        FilterQuality::Bilinear
+    };
     let paint = PixmapPaint {
         opacity: opacity.clamp(0.0, 1.0),
-        quality: if zoom == 1.0 {
-            FilterQuality::Nearest
-        } else {
-            FilterQuality::Bilinear
-        },
+        quality,
         ..PixmapPaint::default()
     };
     let transform = Transform::from_row(zoom, 0.0, 0.0, zoom, cx * (1.0 - zoom), cy * (1.0 - zoom));
@@ -234,10 +232,6 @@ impl Element {
             Element::Preview(_) => PREVIEW,
             Element::Rule => (theme::DIVIDER, theme::ICON_XS),
             Element::Spinner => (spinner::SIDE, spinner::SIDE),
-            Element::Rolling(value) | Element::Counter(value, _) => {
-                text.measure(value, theme::BODY)
-            }
-            Element::RollingDisplay(value) => text.measure(value, theme::DISPLAY),
             Element::Elapsed(..) => text.measure("00", theme::BODY),
             Element::Live(key, _, width) => (*width, text.measure(key, theme::CAPTION_MUTED).1),
             Element::Graph(_, _, width) => (*width, graph::HEIGHT),
@@ -302,28 +296,6 @@ impl Element {
                 })
                 .collect(),
             _ => Vec::new(),
-        }
-    }
-
-    pub fn change_length(&self) -> Duration {
-        if self.rolls() {
-            motion::ROLL
-        } else {
-            motion::SLOW
-        }
-    }
-
-    fn rolls(&self) -> bool {
-        match self {
-            Element::Rolling(_)
-            | Element::Counter(..)
-            | Element::RollingDisplay(_)
-            | Element::Live(..) => true,
-            Element::Spread(left, right, _) => left.rolls() || right.rolls(),
-            Element::Row(children) | Element::Stack(children) | Element::Column(children) => {
-                children.iter().any(Element::rolls)
-            }
-            _ => false,
         }
     }
 
@@ -402,15 +374,8 @@ impl Element {
             (Element::Elapsed(..), Element::Elapsed(..)) => {
                 self.paint(canvas, assets, style, x, y);
             }
-            (Element::RollingDisplay(a), Element::RollingDisplay(b)) if a != b => {
-                let color = super::faded(style.color, style.opacity);
-                let scale = style.scale;
-                let before = (a.as_str(), (from.0 * scale, y * scale));
-                let after = (b.as_str(), (to.0 * scale, y * scale));
-                let size = theme::DISPLAY;
-                assets
-                    .text
-                    .draw_change(canvas, before, after, size, scale, color, t, rises(a, b));
+            (Element::Display(_), Element::Display(_)) => {
+                self.paint(canvas, assets, style, x, y);
             }
             (Element::Graph(_, before, _), Element::Graph(_, after, width)) => {
                 let (from, to) = (before.ceiling as f32, after.ceiling as f32);
@@ -422,53 +387,8 @@ impl Element {
                 };
                 paint_graph(canvas, after, from + (to - from) * t, area, style);
             }
-            (Element::Rolling(a), Element::Rolling(b)) if a != b => {
-                let color = super::faded(style.color, style.opacity);
-                let scale = style.scale;
-                let before = (a.as_str(), (from.0 * scale, y * scale));
-                let after = (b.as_str(), (to.0 * scale, y * scale));
-                assets.text.draw_change(
-                    canvas,
-                    before,
-                    after,
-                    theme::BODY,
-                    scale,
-                    color,
-                    t,
-                    rises(a, b),
-                );
-            }
-            (Element::Counter(a, earlier), Element::Counter(b, later)) if a != b => {
-                let color = super::faded(style.color, style.opacity);
-                let scale = style.scale;
-                let before = (a.as_str(), (from.0 * scale, y * scale));
-                let after = (b.as_str(), (to.0 * scale, y * scale));
-                let (size, rising) = (theme::BODY, later >= earlier);
-                assets
-                    .text
-                    .draw_change(canvas, before, after, size, scale, color, t, rising);
-            }
-            (Element::Live(a, Some(before), width), Element::Live(b, Some(after), _))
-                if a == b && before != after =>
-            {
-                self.paint_live_key(canvas, assets, style, x, y);
-                let color = super::faded(style.color, style.opacity);
-                let scale = style.scale;
-                let mut placed = |value: &str| {
-                    let taken = assets.text.measure(value, theme::CAPTION).0.min(*width);
-                    ((x + width - taken) * scale, y * scale)
-                };
-                let (before_origin, after_origin) = (placed(before), placed(after));
-                assets.text.draw_change(
-                    canvas,
-                    (before, before_origin),
-                    (after, after_origin),
-                    theme::CAPTION,
-                    scale,
-                    color,
-                    t,
-                    rises(before, after),
-                );
+            (Element::Live(a, Some(_), _), Element::Live(b, Some(_), _)) if a == b => {
+                self.paint(canvas, assets, style, x, y);
             }
             (Element::Live(a, before, _), Element::Live(b, after, _))
                 if a == b && before != after =>
@@ -537,9 +457,6 @@ impl Element {
             | Element::Title(_)
             | Element::Detail(_)
             | Element::Display(_)
-            | Element::Rolling(_)
-            | Element::RollingDisplay(_)
-            | Element::Counter(..)
             | Element::Elapsed(..) => Some(style.color),
             Element::Caption(_) | Element::Quiet(_) | Element::Live(..) => Some(style.muted),
             Element::Alert(..) => Some(style.danger),
@@ -724,12 +641,6 @@ impl Element {
             Element::Spinner => {
                 let color = super::faded(style.muted, style.opacity);
                 spinner::paint(canvas, x, y, color, style.scale);
-            }
-            Element::RollingDisplay(value) => {
-                Element::Display(value.clone()).paint(canvas, assets, style, x, y);
-            }
-            Element::Rolling(value) | Element::Counter(value, _) => {
-                Element::Label(value.clone()).paint(canvas, assets, style, x, y);
             }
             Element::Elapsed(banked, since) => {
                 let shown = hundredths(*banked, *since);

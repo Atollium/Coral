@@ -5,15 +5,22 @@ mod timing;
 
 use std::{
     sync::atomic::{AtomicBool, Ordering},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use jiff::ZonedDateTime;
 
-use crate::ui::ticker::Ticker;
-
 static TWELVE_HOURS: AtomicBool = AtomicBool::new(false);
 static DATE_HIDDEN: AtomicBool = AtomicBool::new(false);
+static SECONDS_SHOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn show_seconds(shown: bool) {
+    SECONDS_SHOWN.store(shown, Ordering::Relaxed);
+}
+
+pub fn seconds_shown() -> bool {
+    SECONDS_SHOWN.load(Ordering::Relaxed)
+}
 
 pub fn hide_date(hidden: bool) {
     DATE_HIDDEN.store(hidden, Ordering::Relaxed);
@@ -45,12 +52,13 @@ pub fn with_seconds(time: &ZonedDateTime) -> String {
     time.strftime(pattern).to_string()
 }
 
-pub fn show([time, date]: &mut [Ticker; 2]) {
-    let text = format(&ZonedDateTime::now());
+pub fn show([time, date]: &mut [String; 2], seconds: &mut String) {
+    let now = ZonedDateTime::now();
+    *seconds = now.strftime(":%S").to_string();
+    let text = format(&now);
     let (hours, day) = text.split_once('\n').unwrap_or((&text, ""));
-    let now = Instant::now();
-    time.set(hours, now);
-    date.set(day, now);
+    *time = hours.into();
+    *date = day.into();
 }
 
 fn format(time: &ZonedDateTime) -> String {
@@ -61,10 +69,14 @@ fn format(time: &ZonedDateTime) -> String {
     )
 }
 
-pub fn until_next_minute() -> Duration {
+pub fn until_next_tick() -> Duration {
     let now = ZonedDateTime::now();
-    let into = Duration::new(now.second() as u64, now.subsec_nanosecond() as u32);
-    Duration::from_secs(60).saturating_sub(into)
+    let into_second = Duration::from_nanos(now.subsec_nanosecond() as u64);
+    if seconds_shown() {
+        return Duration::from_secs(1).saturating_sub(into_second);
+    }
+    let into_minute = Duration::from_secs(now.second() as u64) + into_second;
+    Duration::from_secs(60).saturating_sub(into_minute)
 }
 
 #[cfg(test)]

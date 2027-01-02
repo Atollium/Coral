@@ -126,7 +126,7 @@ impl List {
         }
     }
 
-    fn select(&mut self, index: usize) {
+    pub fn select(&mut self, index: usize) {
         self.selected = index;
         let lowest = (index + 1).saturating_sub(self.visible);
         self.offset = self.offset.clamp(lowest, index);

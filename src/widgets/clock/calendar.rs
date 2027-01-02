@@ -85,7 +85,7 @@ fn clock(now: &ZonedDateTime) -> Button {
         width: GRID_WIDTH,
         height: CLOCK_HEIGHT,
     };
-    let time = Element::RollingDisplay(super::with_seconds(now));
+    let time = Element::Display(super::with_seconds(now));
     let mut line = Button::sized(area, time);
     line.left = true;
     line.inset = TEXT_INSET;

@@ -100,7 +100,7 @@ Modelled on Windows 11. It is finished when everything below works.
 | Drag | other icons slide out of the way |
 | Tab switch | 180 ms: the new page fades in and slides 16 px, from the side of its tab in a row and always from below beside side tabs |
 | Graph | A smooth line over a shaded area, scrolling left one sample a second |
-| Live value | 250 ms: a spinner fades into the first value; later each changed character rolls a few pixels with a very brief fade, up when the value rises and down when it falls. Tooltip percentages roll too |
+| Live value | 250 ms: a spinner fades into the first value; later changes replace the text at once |
 | Popup, menu and launcher | 180 ms fade and 4 px slide, in and out |
 | Minimize and restore | the compositor is told where the button is, so its animation can aim there |
 
@@ -187,7 +187,7 @@ Uses UPower over the system D-Bus.
 - **Where:** centered, 8 px from the bar, over everything. It takes no clicks or focus.
 - **Behavior:** one of each kind (volume, brightness, device, clipboard, timer), at most three. A new kind appears nearest the bar and the others glide away from it; a repeat updates its own in place. At the limit, the one due to leave soonest goes. Each leaves after 1.5 s, the timer's after 10 s.
 - **Volume:** output and microphone level or mute, drawn as icon, bar and value. Red when muted. Not shown while the mixer or the volume tooltip is open.
-- **Motion:** a pop-up makes way for another in 180 ms. The bar glides to its new value and the changed characters roll, both in 250 ms.
+- **Motion:** a pop-up makes way for another in 180 ms. The bar glides to its new value in 250 ms and the text changes at once.
 - **Device:** the new default output or input by name.
 - **Brightness:** the first backlight's level, drawn like volume, whenever it changes. Read from sysfs and woken by the kernel, not polled.
 - **Clipboard:** "Copied" after choosing an entry from the history.
@@ -196,11 +196,11 @@ Uses UPower over the system D-Bus.
 
 ## Calendar
 
-- **Click the clock:** a popup with the time including seconds in large text, which rolls as it changes, and one month under a dividing line.
+- **Click the clock:** a popup with the time including seconds in large text, and one month under a dividing line.
 - **Month:** starts on Monday, always six weeks. Today is filled with the accent, in its deeper shade in light mode, and days of other months are smaller and muted. Days are display only.
 - **Moving:** the arrows or scrolling change the month, and the days fade and slide in from that side. Reopening returns to this month.
-- **Timer and stopwatch:** two rows under a dividing line below the month, one countdown and one stopwatch. The countdown shows hours, minutes and seconds, up to 99:59:59. Typing more than a box holds sets it to its most. Clicking one of them selects it for typing, with an accent outline; Up and Down step it and Left and Right move. Scrolling over one steps it before it starts. Minus and plus change a minute at any time; while it runs they change what is left, and plus on a finished countdown runs it again for that minute. Minus never takes it to zero, and plus dims when what is left is 99:59:59. Enter starts it. Play on a finished countdown repeats it, and Reset returns to the length that was set. Reset fades in once there is something to reset and fades out after. The stopwatch stops at 99:59:59.99. The stopwatch shows hundredths in the popup, in the same three columns, and seconds on the bar. Its digits roll as the countdown's do, all but the hundredths. Past an hour its columns are hours, minutes and seconds. Both keep counting through suspend and ignore changes to the system clock. Neither is kept across restarts.
-- **On the bar:** the clock keeps room for the widest time, so changing the format moves nothing. While a countdown or stopwatch is started, it grows to the left with their times, the two stacked and aligned at the right, 12 from the time and date. It grows and shrinks in 180 ms and changing digits roll, as do the clock and date. A paused one is muted.
+- **Timer and stopwatch:** two rows under a dividing line below the month, one countdown and one stopwatch. The countdown shows hours, minutes and seconds, up to 99:59:59. Typing more than a box holds sets it to its most. Clicking one of them selects it for typing, with an accent outline; Up and Down step it and Left and Right move. Scrolling over one steps it before it starts. Minus and plus change a minute at any time; while it runs they change what is left, and plus on a finished countdown runs it again for that minute. Minus never takes it to zero, and plus dims when what is left is 99:59:59. Enter starts it. Play on a finished countdown repeats it, and Reset returns to the length that was set. Reset fades in once there is something to reset and fades out after. The stopwatch stops at 99:59:59.99. The stopwatch shows hundredths in the popup, in the same three columns, and seconds on the bar. Past an hour its columns are hours, minutes and seconds. Both keep counting through suspend and ignore changes to the system clock. Neither is kept across restarts.
+- **On the bar:** the clock keeps room for the widest time, so changing the format moves nothing. While a countdown or stopwatch is started, it grows to the left with their times, the two stacked and aligned at the right, 12 from the time and date. It grows and shrinks in 180 ms. Changing digits, the clock and the date change at once. A paused one is muted.
 - **Finishing:** the countdown ends with an on-screen pop-up and no sound. It stays at zero, red on the bar and in the calendar, until reset, repeated or extended.
 - **Commands:** `coral timer 10m` (also `90s`, `1h30m`, or a bare number of minutes) starts a countdown, replacing any other. `coral timer toggle`, `coral timer reset`, `coral stopwatch toggle` and `coral stopwatch reset` act as the buttons do.
 - **Keyboard:** `coral calendar` opens or closes it. Page Up and Page Down change the month, Home returns to today, Escape closes.
@@ -274,7 +274,7 @@ Colors are EvenLab lightness, chroma and hue, converted in `ui/color.rs`. EvenLa
 | Purple | 0.268 | 292.2 |
 | Pink | 0.247 | 358.3 |
 
-- **Fonts:** Hanken Grotesk (default) and Geist Mono, bundled with their license.
+- **Fonts:** Hanken Grotesk, bundled with its license.
 - **Icons:** MingCute. Line by default, Fill for active. Embed only those used.
 
 ## Interaction states
@@ -338,7 +338,7 @@ button(row![icon(Icon::SpeakerHigh), label("40%")])
 ## Performance rules
 
 - One event loop that sleeps until an event arrives.
-- Clock wakes once a minute; per-second updates only while the calendar is open or a countdown or stopwatch runs.
+- Clock wakes once a minute, or once a second with seconds shown on the bar; other per-second updates only while the calendar is open or a countdown or stopwatch runs.
 - Redraw only changed areas; request frames only while animating.
 - Create popups on open and destroy them on close.
 - Cache rasterized icons per size and scale.

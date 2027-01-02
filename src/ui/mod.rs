@@ -19,7 +19,6 @@ pub mod tabs;
 pub mod text;
 pub mod text_input;
 pub mod theme;
-pub mod ticker;
 pub mod toggle;
 pub mod turn;
 

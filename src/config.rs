@@ -32,6 +32,7 @@ pub struct Config {
     pub clock: Hours,
     pub reduced_motion: bool,
     pub hide_date: bool,
+    pub show_seconds: bool,
     pub launcher_tab: LauncherTab,
     // A table, so it has to stay last for the file to be written.
     pub widgets: Widgets,
@@ -59,7 +60,7 @@ impl Widget {
 
 const COUNT: usize = 9;
 // The default order. The first `DEFAULT_LEFT` start on the left.
-const WIDGETS: [Widget; COUNT] = [
+pub const WIDGETS: [Widget; COUNT] = [
     Widget::Launcher,
     Widget::Notifications,
     Widget::Clipboard,
@@ -186,6 +187,37 @@ impl Widgets {
         let hidden = self.hidden;
         *self = sides.into();
         self.hidden = hidden;
+    }
+
+    pub fn insert_among(&mut self, widget: Widget, right: bool, at: usize, absent: &[Widget]) {
+        let side = if right { self.right() } else { self.left() };
+        let place = side
+            .iter()
+            .filter(|&&other| other != widget)
+            .enumerate()
+            .filter(|(_, other)| !absent.contains(other))
+            .nth(at)
+            .map_or(side.len(), |(place, _)| place);
+        self.insert(widget, right, place);
+    }
+
+    fn offered(&self, absent: &[Widget]) -> [Vec<Widget>; 2] {
+        [self.left(), self.right()].map(|side| {
+            side.iter()
+                .copied()
+                .filter(|widget| !absent.contains(widget))
+                .collect()
+        })
+    }
+
+    pub fn step_among(&mut self, widget: Widget, absent: &[Widget]) {
+        let before = self.offered(absent);
+        for _ in 0..COUNT {
+            self.step(widget);
+            if self.offered(absent) != before {
+                return;
+            }
+        }
     }
 
     /// Moves a widget one place down the list: past the end of the left side it
@@ -331,6 +363,7 @@ impl Config {
         motion::set_reduced(self.reduced_motion);
         clock::use_twelve_hours(self.clock == Hours::Twelve);
         clock::hide_date(self.hide_date);
+        clock::show_seconds(self.show_seconds);
     }
 }
 
@@ -395,6 +428,7 @@ impl Coral {
         self.restyle(qh, config.theme(), config.edge());
         self.move_toast(qh);
         self.tick_clock(qh);
+        self.start_clock();
         self.refresh_settings(qh);
     }
 }

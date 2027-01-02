@@ -270,8 +270,10 @@ impl App {
         resolve(&data_dirs(), theme().as_deref(), &self.icon)
     }
 
-    pub fn launch(&self) {
-        describe(&self.entry, &self.name, None).launch();
+    pub fn launch(&self) -> bool {
+        let info = describe(&self.entry, &self.name, None);
+        info.launch();
+        info.opens_own_window()
     }
 }
 
@@ -356,6 +358,10 @@ pub fn info(app: &str) -> Info {
 impl Info {
     pub fn can_launch(&self) -> bool {
         !self.exec.is_empty()
+    }
+
+    pub fn opens_own_window(&self) -> bool {
+        self.can_launch() && !self.terminal
     }
 
     pub fn launch(&self) {

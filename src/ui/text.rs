@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
 use super::theme;
 
@@ -22,20 +22,16 @@ use swash::{
 
 const SANS: &[u8] = include_bytes!("../../assets/fonts/HankenGrotesk-Regular.ttf");
 const HEADING: &[u8] = include_bytes!("../../assets/fonts/HankenGrotesk-Medium.ttf");
-const MONO: &[u8] = include_bytes!("../../assets/fonts/GeistMono-Regular.ttf");
 const LINES: usize = 256;
-const ROLL_TRAVEL: f32 = 0.25;
-const ROLL_FADE_SHARE: f32 = 0.35;
 const TABULAR_FIGURES: FeatureTag = FeatureTag::new(b"tnum");
 
 fn fonts() -> FontSystem {
     let mut db = fontdb::Database::new();
-    for font in [SANS, HEADING, MONO] {
+    for font in [SANS, HEADING] {
         db.load_font_source(fontdb::Source::Binary(Arc::new(font)));
     }
     db.load_system_fonts();
     db.set_sans_serif_family("Hanken Grotesk");
-    db.set_monospace_family("Geist Mono");
     let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
@@ -179,116 +175,6 @@ impl Text {
         x: u32,
         y: u32,
     ) {
-        let still = |_: &LayoutGlyph| Some(Shift::NONE);
-        let rows = 0..canvas.height() as i32;
-        self.draw_glyphs(canvas, text, style, scale, color, (x, y), rows, still);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_change(
-        &mut self,
-        canvas: &mut PixmapMut,
-        (before, before_origin): (&str, (u32, u32)),
-        (after, after_origin): (&str, (u32, u32)),
-        style: theme::Type,
-        scale: u32,
-        color: u32,
-        progress: f32,
-        rising: bool,
-    ) {
-        let key = style.key();
-        let old: Vec<_> = self
-            .shape(before, key)
-            .glyphs
-            .iter()
-            .map(|glyph| (from_end(before, glyph.start), glyph.x))
-            .collect();
-        let new: Vec<_> = self
-            .shape(after, key)
-            .glyphs
-            .iter()
-            .map(|glyph| (glyph.start, from_end(after, glyph.start), glyph.x))
-            .collect();
-        let (ascent, descent) = line_box((style.size * scale) as f32);
-        let height = (ascent + descent).ceil();
-        let travel = height * ROLL_TRAVEL;
-        let top = after_origin.1 as i32;
-        let rows = top..top + height as i32;
-        let toward = if rising { 1.0 } else { -1.0 };
-        let apart = before_origin.0 as f32 - after_origin.0 as f32;
-        let faded_in = (progress / ROLL_FADE_SHARE).min(1.0);
-
-        for &(start, place, x) in &new {
-            let only = |right: f32, down: f32, opacity: f32| {
-                move |glyph: &LayoutGlyph| {
-                    (glyph.start == start).then_some(Shift {
-                        right,
-                        down,
-                        opacity,
-                    })
-                }
-            };
-            if let Some(&(_, old_x)) = old.iter().find(|(other, _)| *other == place) {
-                let right = (apart + (old_x - x) * scale as f32) * (1.0 - progress);
-                let kept = only(right, 0.0, 1.0);
-                self.draw_glyphs(
-                    canvas,
-                    after,
-                    style,
-                    scale,
-                    color,
-                    after_origin,
-                    rows.clone(),
-                    kept,
-                );
-                continue;
-            }
-            let entering = only(0.0, toward * travel * (1.0 - progress), faded_in);
-            self.draw_glyphs(
-                canvas,
-                after,
-                style,
-                scale,
-                color,
-                after_origin,
-                rows.clone(),
-                entering,
-            );
-        }
-
-        let leaving = |glyph: &LayoutGlyph| {
-            let place = from_end(before, glyph.start);
-            let stays = new.iter().any(|(_, other, _)| *other == place);
-            (!stays).then_some(Shift {
-                right: 0.0,
-                down: -toward * travel * progress,
-                opacity: 1.0 - faded_in,
-            })
-        };
-        self.draw_glyphs(
-            canvas,
-            before,
-            style,
-            scale,
-            color,
-            before_origin,
-            rows,
-            leaving,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn draw_glyphs(
-        &mut self,
-        canvas: &mut PixmapMut,
-        text: &str,
-        style: theme::Type,
-        scale: u32,
-        color: u32,
-        origin: (u32, u32),
-        rows: Range<i32>,
-        place: impl Fn(&LayoutGlyph) -> Option<Shift>,
-    ) {
         let size = style.size;
         let key = style.key();
         self.shape(text, key);
@@ -302,7 +188,7 @@ impl Text {
         let Some(line) = lines.get(&key).and_then(|sized| sized.get(text)) else {
             return;
         };
-        let baseline = origin.1 as f32 + line_box((size * scale) as f32).0.round();
+        let baseline = y as f32 + line_box((size * scale) as f32).0.round();
         let [opaque, r, g, b] = color.to_be_bytes();
 
         let (width, height) = (canvas.width() as i32, canvas.height() as i32);
@@ -310,11 +196,7 @@ impl Text {
         let light = 299 * r as u32 + 587 * g as u32 + 114 * b as u32 > 128_000;
 
         for glyph in &line.glyphs {
-            let Some(shift) = place(glyph) else {
-                continue;
-            };
-            let alpha = (f32::from(opaque) * shift.opacity.clamp(0.0, 1.0)) as u8;
-            let offset = (origin.0 as f32 + shift.right, baseline + shift.down);
+            let offset = (x as f32, baseline);
             let glyph = glyph.physical(offset, scale as f32);
             let image = glyphs
                 .entry((glyph.cache_key, light))
@@ -327,7 +209,7 @@ impl Text {
             for row in 0..image.placement.height {
                 for column in 0..image.placement.width {
                     let (px, py) = (left + column as i32, top + row as i32);
-                    if px < 0 || py < 0 || px >= width || py >= height || !rows.contains(&py) {
+                    if px < 0 || py < 0 || px >= width || py >= height {
                         continue;
                     }
                     let i = (row * image.placement.width + column) as usize;
@@ -344,7 +226,7 @@ impl Text {
                             })
                         }
                         _ => {
-                            let coverage = image.data[i] as u32 * alpha as u32 / 255;
+                            let coverage = image.data[i] as u32 * opaque as u32 / 255;
                             blend_srgb_with_mode(lut, [r, g, b], under, coverage as u8)
                         }
                     };
@@ -353,41 +235,6 @@ impl Text {
             }
         }
     }
-}
-
-#[derive(Clone, Copy)]
-struct Shift {
-    right: f32,
-    down: f32,
-    opacity: f32,
-}
-
-impl Shift {
-    const NONE: Self = Self {
-        right: 0.0,
-        down: 0.0,
-        opacity: 1.0,
-    };
-}
-
-fn from_end(text: &str, start: usize) -> (usize, Option<char>) {
-    let rest = &text[start..];
-    (rest.chars().count(), rest.chars().next())
-}
-
-pub fn rises(before: &str, after: &str) -> bool {
-    amount(after) >= amount(before)
-}
-
-fn amount(text: &str) -> f64 {
-    let number: String = text
-        .chars()
-        .skip_while(|character| !character.is_ascii_digit())
-        .take_while(|character| character.is_ascii_digit() || matches!(character, '.' | ':'))
-        .collect();
-    number.split(':').fold(0.0, |total, part| {
-        total * 60.0 + part.parse().unwrap_or(0.0)
-    })
 }
 
 fn rasterize(
@@ -421,13 +268,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_time_counting_down_does_not_rise() {
-        assert!(!rises("04:59", "04:58"));
-        assert!(!rises("1:00:00", "59:59"));
-        assert!(rises("00:59", "01:00"));
-    }
-
-    #[test]
     fn text_marks_the_canvas_within_its_width() {
         let mut text = Text::default();
         let (width, height) = text.measure("Coral", theme::BODY);
@@ -453,18 +293,13 @@ mod tests {
         let apart = text.shape("A", 100).width + text.shape("V", 100).width;
         assert!(text.shape("AV", 100).width < apart);
 
-        for (family, name) in [
-            (fontdb::Family::SansSerif, "Hanken Grotesk"),
-            (fontdb::Family::Monospace, "Geist Mono"),
-        ] {
-            let query = fontdb::Query {
-                families: &[family],
-                ..Default::default()
-            };
-            let id = text.fonts.db().query(&query).expect("bundled font");
-            let face = text.fonts.db().face(id).unwrap();
-            assert_eq!(face.families[0].0, name);
-            assert!(matches!(face.source, fontdb::Source::Binary(_)));
-        }
+        let query = fontdb::Query {
+            families: &[fontdb::Family::SansSerif],
+            ..Default::default()
+        };
+        let id = text.fonts.db().query(&query).expect("bundled font");
+        let face = text.fonts.db().face(id).unwrap();
+        assert_eq!(face.families[0].0, "Hanken Grotesk");
+        assert!(matches!(face.source, fontdb::Source::Binary(_)));
     }
 }

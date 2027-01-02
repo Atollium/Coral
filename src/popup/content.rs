@@ -11,7 +11,7 @@ use crate::{
     ui::{
         button::{self, Button, Mark},
         icon::Icon,
-        layout::{image, label, parted, Element, THUMBNAIL},
+        layout::{action, image, label, parted, Element, THUMBNAIL},
         popup::{Popup, GAP, PADDING},
         state::{Fade, Rect},
         theme,
@@ -24,6 +24,15 @@ const NAME: u32 = 120;
 const TIP: u32 = 400;
 const CLOSE: u32 = theme::CONTROL_S;
 const CARD_CLOSE_INSET: u32 = theme::SPACE_S - (CLOSE - theme::ICON_APP) / 2;
+const CARD_NAME: u32 = CARD_WIDTH
+    - theme::SPACE_S
+    - theme::ICON_APP
+    - theme::SPACE_S
+    - CARD_CLOSE_INSET
+    - CLOSE
+    - theme::SPACE_XS;
+const LISTED_NAME: u32 =
+    CARD_WIDTH - theme::ROW_INSET - theme::ICON_APP - theme::SPACE_S - CLOSE - 2 * theme::SPACE_XS;
 
 #[derive(Clone, PartialEq)]
 pub enum Kind {
@@ -154,8 +163,8 @@ pub(super) struct Built {
 }
 
 impl Coral {
-    fn title(&mut self, icon: Element, name: &str) -> Element {
-        let name = self.assets.text.truncate(name, NAME);
+    fn title(&mut self, icon: Element, name: &str, limit: u32) -> Element {
+        let name = self.assets.text.truncate(name, limit);
         Element::Row(vec![icon, label(&name)])
     }
 
@@ -178,7 +187,8 @@ impl Coral {
         let mut actions = Vec::new();
         for (i, window) in windows.iter().enumerate() {
             let i = i as u32;
-            let row = self.title(image(file.clone()), &window.title);
+            let limit = if cards { CARD_NAME } else { LISTED_NAME };
+            let row = self.title(image(file.clone()), &window.title, limit);
             let (area, content) = if cards {
                 let area = Rect {
                     x: PADDING + i * (CARD_WIDTH + GAP),
@@ -248,43 +258,49 @@ impl Coral {
         let mut rows = Vec::new();
         let mut actions = Vec::new();
         if can_launch {
-            rows.push(label("New window"));
+            rows.push(action(Icon::Plus, "New window"));
             actions.push(Action::Launch(app.into()));
         }
-        let launchers = rows.len();
-        let pin = if pinned {
-            "Unpin from taskbar"
-        } else {
-            "Pin to taskbar"
-        };
-        rows.push(label(pin));
-        actions.push(Action::Pin(app.into(), !pinned));
+        let mut breaks = vec![rows.len()];
         if let Some((place, count)) = self.bars[index].taskbar.place_in_group(app) {
             if place > 0 {
-                rows.push(label("Move left"));
+                rows.push(action(Icon::Back, "Move left"));
                 actions.push(Action::MoveApp(app.into(), place - 1));
             }
             if place + 1 < count {
-                rows.push(label("Move right"));
+                rows.push(action(Icon::Next, "Move right"));
                 actions.push(Action::MoveApp(app.into(), place + 1));
             }
         }
+        let pin_at = rows.len();
+        breaks.push(pin_at);
+        rows.push(if pinned {
+            action(Icon::Unpin, "Unpin")
+        } else {
+            action(Icon::Pin, "Pin")
+        });
+        actions.push(Action::Pin(app.into(), !pinned));
+        if windows > 0 {
+            breaks.push(rows.len());
+        }
         if windows == 1 {
-            rows.push(label("Close window"));
+            rows.push(action(Icon::Close, "Close window"));
             actions.push(Action::CloseAll(app.into()));
         } else if windows > 1 {
-            rows.push(label("Close all"));
+            rows.push(action(Icon::Close, "Close all"));
             actions.push(Action::AskToClose(app.into()));
         }
         let mut content = Popup::new(rows, &mut self.assets);
         for item in &mut content.items {
             item.left = true;
         }
-        if launchers > 0 {
-            content.separate(launchers);
+        content.items[pin_at].warns = pinned;
+        breaks.retain(|&before| before > 0);
+        breaks.dedup();
+        for before in breaks {
+            content.separate(before);
         }
         if windows > 0 {
-            content.separate(content.items.len() - 1);
             if let Some(close) = content.items.last_mut() {
                 close.warns = true;
             }
@@ -485,7 +501,7 @@ impl Coral {
                     .iter()
                     .map(|app| {
                         let info = crate::services::apps::info(app);
-                        self.title(image(info.icon), &info.name)
+                        self.title(image(info.icon), &info.name, NAME)
                     })
                     .collect();
                 let mut content = Popup::new(rows, &mut self.assets);
@@ -577,7 +593,13 @@ impl Coral {
             .info(&app)
             .and_then(|i| i.icon.clone());
         for (i, window) in now.iter().enumerate() {
-            let row = self.title(image(file.clone()), &window.title);
+            let thumbnailed = self
+                .popup
+                .as_ref()
+                .and_then(|open| open.content.items.get(2 * i))
+                .is_some_and(|card| matches!(card.content, Element::Column(_)));
+            let limit = if thumbnailed { CARD_NAME } else { LISTED_NAME };
+            let row = self.title(image(file.clone()), &window.title, limit);
             let Some(card) = self
                 .popup
                 .as_mut()

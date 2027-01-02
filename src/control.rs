@@ -19,7 +19,7 @@ use crate::{
     ipc::Command,
     popup::{Action, Kind, Tool},
     services::{
-        apps,
+        apps, launches,
         windows::{self, Click},
     },
     ui::{motion, popup::Key, sheet, state::Input},
@@ -212,11 +212,32 @@ impl Coral {
         }
     }
 
-    fn launch(&self, index: usize, app: &str) {
-        match self.bars[index].taskbar.info(app) {
-            Some(info) => info.launch(),
-            None => apps::info(app).launch(),
+    fn launch(&mut self, qh: &QueueHandle<Self>, index: usize, app: &str) {
+        let start = |info: &apps::Info| {
+            info.launch();
+            info.opens_own_window()
+        };
+        let awaited = match self.bars[index].taskbar.info(app) {
+            Some(info) => start(info),
+            None => start(&apps::info(app)),
+        };
+        if awaited {
+            self.expect_window(qh, app);
         }
+    }
+
+    pub fn expect_window(&mut self, qh: &QueueHandle<Self>, app: &str) {
+        self.launches.start(app, self.windows.of(app).len());
+        let later = qh.clone();
+        let timer = Timer::from_duration(launches::LIMIT);
+        let added = self.handle.insert_source(timer, move |_, _, coral| {
+            coral.update_taskbars(&later);
+            TimeoutAction::Drop
+        });
+        if let Err(error) = added {
+            eprintln!("coral: could not time the start of {app}: {error}");
+        }
+        self.update_taskbars(qh);
     }
 
     fn activate(
@@ -236,7 +257,9 @@ impl Coral {
         self.leave_keys(qh);
         self.close_popup(qh);
         if count == 0 {
-            self.launch(index, app);
+            if !self.launches.pending(app) {
+                self.launch(qh, index, app);
+            }
         } else if let (Some(click), Some(seat)) =
             (click.or_else(|| self.windows.click(app)), &self.seat)
         {
@@ -497,7 +520,7 @@ impl Coral {
             (Action::Launch(app), _) => {
                 self.close_popup(qh);
                 self.leave_keys(qh);
-                self.launch(index, &app);
+                self.launch(qh, index, &app);
             }
             (Action::Pin(app, pin), _) => {
                 self.close_popup(qh);
@@ -555,7 +578,7 @@ impl Coral {
                     .take()
                     .filter(|a| over.as_ref() == Some(a))
                 {
-                    self.launch(index, &app);
+                    self.launch(qh, index, &app);
                 }
             }
             (Input::Release, BTN_RIGHT) => {
@@ -701,7 +724,7 @@ impl Coral {
         if let Some(app) = tasks.clicked {
             if shift {
                 self.close_popup(qh);
-                self.launch(index, &app);
+                self.launch(qh, index, &app);
             } else {
                 let click = pressed.filter(|p| p.0 == app).and_then(|p| p.1);
                 self.activate(qh, index, &app, click);

@@ -24,6 +24,11 @@ const PILL_HEIGHT: u32 = 16;
 const RUNNING_LENGTH: f32 = theme::STROKE_MARK as f32;
 const FOCUSED_LENGTH: f32 = 16.0;
 const GHOST: f32 = 0.35;
+const HOVER_GROWTH: f32 = 0.1;
+const PRESS_SHRINK: f32 = 0.22;
+const LOADING_TRACK: u32 = 16;
+const LOADING_SEGMENT: u32 = 6;
+const LOADING_SWEEP: Duration = Duration::from_millis(1200);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Mark {
@@ -48,6 +53,7 @@ pub struct Button {
     /// Draws the icon in the color a label would have.
     pub inked: bool,
     pub state: State,
+    pub mark_above: bool,
     mark: Mark,
     line: Tween,
     stacked: bool,
@@ -68,6 +74,8 @@ pub struct Button {
     shift: Tween,
     dimming: Option<Fade>,
     change: Option<(Option<Element>, Tween)>,
+    zoom: Tween,
+    loading: Option<Instant>,
     area: Rect,
     pub content: Element,
 }
@@ -100,6 +108,7 @@ impl Button {
             key: None,
             inked: false,
             state: State::default(),
+            mark_above: false,
             mark: Mark::None,
             line: Tween::new(0.0),
             stacked: false,
@@ -120,6 +129,8 @@ impl Button {
             shift: Tween::new(0.0),
             dimming: None,
             change: None,
+            zoom: Tween::new(1.0),
+            loading: None,
             area,
             content,
         }
@@ -180,6 +191,7 @@ impl Button {
 
     pub fn carry(&mut self, old: &Button, now: Instant) {
         self.state.carry(&old.state);
+        self.zoom = old.zoom;
         let mut dimming = old.dimming.unwrap_or(Fade::at(old.state.disabled));
         dimming.set(self.state.disabled, now);
         self.dimming = Some(dimming);
@@ -192,16 +204,14 @@ impl Button {
         self.change = if self.content == old.content {
             old.change.clone()
         } else {
-            let length = self.content.change_length();
-            Some((Some(old.content.clone()), changing(length, now)))
+            Some((Some(old.content.clone()), changing(motion::SLOW, now)))
         };
     }
 
     pub fn swap(&mut self, content: Element, now: Instant) {
         if self.content != content {
             let old = std::mem::replace(&mut self.content, content);
-            let length = self.content.change_length();
-            self.change = Some((Some(old), changing(length, now)));
+            self.change = Some((Some(old), changing(motion::SLOW, now)));
         }
     }
 
@@ -221,6 +231,14 @@ impl Button {
         changed
     }
 
+    fn indicator_y(&self, area: Rect) -> u32 {
+        if self.mark_above {
+            area.y
+        } else {
+            area.y + area.height - MARK_HEIGHT
+        }
+    }
+
     pub fn set_stacked(&mut self, stacked: bool, now: Instant) -> bool {
         let changed = self.stacked != stacked;
         self.stacked = stacked;
@@ -230,7 +248,39 @@ impl Button {
     }
 
     pub fn handle(&mut self, input: Input) -> Response {
-        self.state.handle(self.area, input)
+        let response = self.state.handle(self.area, input);
+        self.resize_icon(Instant::now());
+        response
+    }
+
+    fn resize_icon(&mut self, now: Instant) {
+        let still = self.state.disabled || motion::reduced();
+        let hovered = !still && self.state.hovered();
+        let pressed = !still && self.state.pressed();
+        let grown = if hovered { HOVER_GROWTH } else { 0.0 };
+        let shrunk = if pressed { PRESS_SHRINK } else { 0.0 };
+        self.zoom.go(1.0 + grown - shrunk, motion::QUICK, now);
+    }
+
+    pub fn set_loading(&mut self, loading: bool, now: Instant) -> bool {
+        if loading == self.loading.is_some() {
+            return false;
+        }
+        self.loading = loading.then_some(now);
+        true
+    }
+
+    fn icon_zoom(&self, now: Instant) -> f32 {
+        let has_icon = match &self.content {
+            Element::Icon(_) | Element::SmallIcon(_) | Element::Image(..) => true,
+            Element::Row(parts) => matches!(parts.first(), Some(Element::SmallIcon(_))),
+            _ => false,
+        };
+        if has_icon {
+            self.zoom.value(now)
+        } else {
+            1.0
+        }
     }
 
     pub fn animating(&self, now: Instant) -> bool {
@@ -245,6 +295,8 @@ impl Button {
             || self.line.animating(now)
             || self.stack.animating(now)
             || self.shift.animating(now)
+            || self.zoom.animating(now)
+            || (self.loading.is_some() && !motion::reduced())
             || self
                 .change
                 .as_ref()
@@ -284,7 +336,7 @@ impl Button {
         let color = mix(theme.muted, theme.accent, self.state.active_level(now));
         let line = Rect {
             x: area.x + area.width.saturating_sub(length + added) / 2,
-            y: area.y + area.height - MARK_HEIGHT,
+            y: self.indicator_y(area),
             width: length,
             height: MARK_HEIGHT,
         };
@@ -299,6 +351,41 @@ impl Button {
             let fill = faded(color, self.presence * stack);
             fill_rounded(canvas, dot, theme::RADIUS_MARK, fill, scale);
         }
+    }
+
+    fn paint_loading(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        area: Rect,
+        since: Instant,
+        scale: u32,
+        now: Instant,
+    ) {
+        let track = Rect {
+            x: area.x + area.width.saturating_sub(LOADING_TRACK) / 2,
+            y: self.indicator_y(area),
+            width: LOADING_TRACK,
+            height: MARK_HEIGHT,
+        };
+        let back = faded(theme.border, self.presence);
+        fill_rounded(canvas, track, theme::RADIUS_MARK, back, scale);
+        let sweeps =
+            now.saturating_duration_since(since).as_secs_f32() / LOADING_SWEEP.as_secs_f32();
+        let there_and_back = 1.0 - (2.0 * sweeps.fract() - 1.0).abs();
+        let travel = (LOADING_TRACK - LOADING_SEGMENT) as f32;
+        let segment = if motion::reduced() {
+            track
+        } else {
+            let offset = travel * motion::STATE.ease(there_and_back);
+            Rect {
+                x: track.x + offset.round() as u32,
+                width: LOADING_SEGMENT,
+                ..track
+            }
+        };
+        let fill = faded(theme.accent, self.presence);
+        fill_rounded(canvas, segment, theme::RADIUS_MARK, fill, scale);
     }
 
     fn alarm(&self, now: Instant) -> f32 {
@@ -380,7 +467,7 @@ impl Button {
             danger: theme.danger,
             fill: self.state.active_level(now),
             scale,
-            zoom: 0.5 + 0.5 * self.presence,
+            zoom: (0.5 + 0.5 * self.presence) * self.icon_zoom(now),
             opacity,
         };
         let x = if self.left {
@@ -521,7 +608,10 @@ impl Button {
             }
         }
 
-        self.paint_mark(canvas, theme, area, scale, now);
+        match self.loading {
+            Some(since) => self.paint_loading(canvas, theme, area, since, scale, now),
+            None => self.paint_mark(canvas, theme, area, scale, now),
+        }
         if self.editing {
             border(canvas, area, theme::RADIUS, theme.accent, scale);
         }

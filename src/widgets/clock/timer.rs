@@ -169,7 +169,7 @@ impl Coral {
             } else {
                 let shown = if hours { unit } else { unit + 1 };
                 let value = units(seconds)[shown];
-                Element::Counter(format!("{value:02}"), seconds)
+                Element::Label(format!("{value:02}"))
             };
             let mut button = readable(area, content);
             button.state.disabled = true;
@@ -190,7 +190,7 @@ impl Coral {
             || countdown.seconds_left(since_boot()),
             |entry| entry.length().as_secs(),
         );
-        let text = Element::Counter(format!("{:02}", units(total)[unit]), total);
+        let text = Element::Label(format!("{:02}", units(total)[unit]));
         let mut button = readable(unit_area(unit), text);
         button.state.disabled = countdown.started();
         button.danger = Fade::at(countdown.finished(since_boot()));

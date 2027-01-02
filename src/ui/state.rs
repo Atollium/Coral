@@ -136,6 +136,10 @@ impl State {
         self.hovered.on
     }
 
+    pub fn pressed(&self) -> bool {
+        self.pressed.on
+    }
+
     pub fn active(&self) -> bool {
         self.active.on
     }

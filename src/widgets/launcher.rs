@@ -26,7 +26,7 @@ use crate::{
         Assets,
     },
 };
-use menu::{Choice, Menu};
+use menu::{Choice, Menu, Moves};
 
 const NAME: u32 = search_panel::WIDTH
     - 2 * search_panel::PADDING
@@ -37,8 +37,8 @@ const NAME: u32 = search_panel::WIDTH
 const TABS: u32 = 136;
 
 const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
-    (Icon::Pin, "Pinned", &[]),
     (Icon::Launcher, "All apps", &[]),
+    (Icon::Pin, "Pinned", &[]),
     (Icon::Globe, "Internet", &["Network"]),
     (
         Icon::Music,
@@ -53,8 +53,8 @@ const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
 const SETTINGS: usize = 0;
 const POWER: usize = 1;
 const BUTTONS: [Icon; 2] = [Icon::Gear, Icon::Power];
-const PINNED: usize = 0;
-const ALL: usize = 1;
+const ALL: usize = 0;
+const PINNED: usize = 1;
 
 fn tabs() -> [(Icon, &'static str); CATEGORIES.len()] {
     CATEGORIES.map(|(icon, name, _)| (icon, name))
@@ -140,7 +140,7 @@ impl Launcher {
                 search_panel::PADDING,
                 search_panel::TOP,
                 TABS,
-                &[&tabs()[..=ALL], &tabs()[ALL + 1..]],
+                &[&tabs()[..=PINNED], &tabs()[PINNED + 1..]],
             ),
             tab: match first {
                 LauncherTab::All => ALL,
@@ -158,7 +158,7 @@ impl Launcher {
     }
 
     pub fn over_text(&self) -> bool {
-        self.menu.is_none() && self.panel.input.hovered()
+        self.panel.input.hovered()
     }
 
     pub fn selection(&self) -> Option<&str> {
@@ -232,10 +232,9 @@ impl Launcher {
         self.matches.get(result).map(|&i| &self.apps[i])
     }
 
-    pub fn launch(&self, result: usize) {
-        if let Some(app) = self.app(result) {
-            app.launch();
-        }
+    pub fn launch(&self, result: usize) -> Option<String> {
+        let app = self.app(result)?;
+        app.launch().then(|| app.id.clone())
     }
 
     pub fn toggle_pin(&mut self, result: usize, order: &mut Order) {
@@ -272,7 +271,13 @@ impl Launcher {
         let Some(app) = self.app(result) else {
             return;
         };
-        let mut menu = Menu::app(result, order.pinned(&app.id), assets);
+        let pinned = order.pinned(&app.id);
+        let movable = pinned && self.tab == PINNED;
+        let moves = Moves {
+            up: movable && result > 0,
+            down: movable && result + 1 < self.matches.len(),
+        };
+        let mut menu = Menu::app(result, pinned, moves, assets);
         let (width, height) = menu.popup.size();
         let (most_x, most_y) = self.panel.size();
         menu.x = x.min(most_x.saturating_sub(width + theme::SCREEN_GAP));
@@ -343,7 +348,7 @@ impl Launcher {
         self.close_menu();
     }
 
-    fn chosen(&mut self, item: usize, keyed: bool, assets: &mut Assets) -> Outcome {
+    fn chosen(&mut self, item: usize, keyed: bool, order: &Order, assets: &mut Assets) -> Outcome {
         let Some(menu) = &self.menu else {
             return Outcome::Idle;
         };
@@ -357,6 +362,12 @@ impl Launcher {
             Choice::Nothing | Choice::Cancel => Outcome::Redraw,
             Choice::Launch(result) => Outcome::Launch(result),
             Choice::Pin(result) => Outcome::Pin(result),
+            Choice::Move { from, to } => {
+                let outcome = self.move_pin(from, to, order);
+                self.panel.list.invalidate();
+                self.panel.list.select(to);
+                outcome
+            }
             Choice::Ask(action) => {
                 self.open_power_menu(Menu::confirm(action, keyed, assets));
                 Outcome::Redraw
@@ -372,22 +383,35 @@ impl Launcher {
         order: &Order,
         assets: &mut Assets,
     ) -> Outcome {
-        if let Some(menu) = &mut self.menu {
-            let response = menu.popup.handle(local(input, menu.x, menu.y));
-            let inside = menu.popup.items.iter().any(|item| item.state.hovered());
-            if let Some(item) = response.chosen.filter(|_| !secondary) {
-                return self.chosen(item, false, assets);
-            }
-            if matches!(input, Input::Press) && !inside {
-                self.close_menu();
+        let Some(menu) = &mut self.menu else {
+            return self.panel_pointer(input, secondary, order, assets);
+        };
+        let response = menu.popup.handle(local(input, menu.x, menu.y));
+        if let Some(item) = response.chosen.filter(|_| !secondary) {
+            return self.chosen(item, false, order, assets);
+        }
+        let covered = menu.covers_pointer();
+        let dismissed = !covered && matches!(input, Input::Press);
+        if dismissed {
+            self.close_menu();
+            if !secondary {
                 return Outcome::Redraw;
             }
-            return if response.redraw {
-                Outcome::Redraw
-            } else {
-                Outcome::Idle
-            };
         }
+        let behind = if covered { Input::Gone } else { input };
+        match self.panel_pointer(behind, secondary && !covered, order, assets) {
+            Outcome::Idle if response.redraw || dismissed => Outcome::Redraw,
+            outcome => outcome,
+        }
+    }
+
+    fn panel_pointer(
+        &mut self,
+        input: Input,
+        secondary: bool,
+        order: &Order,
+        assets: &mut Assets,
+    ) -> Outcome {
         if secondary {
             if let (Input::Press, Some((x, y))) = (input, self.panel.list.pointer()) {
                 if let Some((result, _)) = self.panel.list.row_at(x, y) {
@@ -442,7 +466,7 @@ impl Launcher {
                 _ => return Outcome::Idle,
             };
             return match menu.popup.key(key).chosen {
-                Some(item) => self.chosen(item, true, assets),
+                Some(item) => self.chosen(item, true, order, assets),
                 None => Outcome::Redraw,
             };
         }

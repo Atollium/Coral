@@ -190,7 +190,7 @@ impl Widget {
 
 fn traffic_tip(name: &str, received: Option<String>, sent: Option<String>) -> Element {
     let direction = |arrow: &str, speed: Option<String>| {
-        let speed = speed.map_or(Element::Spinner, Element::Rolling);
+        let speed = speed.map_or(Element::Spinner, Element::Label);
         Element::Row(vec![label(arrow), speed])
     };
     Element::Row(vec![

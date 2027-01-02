@@ -6,17 +6,34 @@ use crate::{
     services::session::Action,
     ui::{
         icon::Icon,
-        layout::{label, Element},
+        layout::{action, label, Element},
         motion::{self, Tween},
         popup::Popup,
-        state::Fade,
+        state::{Fade, Rect},
         theme::Theme,
         Assets,
     },
 };
 
+#[derive(Clone, Copy)]
+pub enum AppAction {
+    Launch,
+    MoveUp,
+    MoveDown,
+    Pin,
+}
+
+#[derive(Clone, Copy)]
+pub struct Moves {
+    pub up: bool,
+    pub down: bool,
+}
+
 pub enum Target {
-    App(usize),
+    App {
+        result: usize,
+        actions: Vec<AppAction>,
+    },
     Power(Vec<Action>),
     Confirm(Action),
 }
@@ -29,6 +46,7 @@ pub enum Choice {
     Cancel,
     Launch(usize),
     Pin(usize),
+    Move { from: usize, to: usize },
     Ask(Action),
     Run(Action),
 }
@@ -36,8 +54,7 @@ pub enum Choice {
 impl Target {
     pub fn choice(&self, item: usize) -> Choice {
         match self {
-            Target::App(result) if item == 0 => Choice::Launch(*result),
-            Target::App(result) => Choice::Pin(*result),
+            Target::App { result, actions } => app_choice(*result, actions[item]),
             Target::Power(actions) => match actions[item] {
                 action if action.ends_session() => Choice::Ask(action),
                 action => Choice::Run(action),
@@ -49,14 +66,29 @@ impl Target {
     }
 }
 
-fn action_row(action: Action) -> Element {
-    let icon = match action {
+fn app_choice(result: usize, chosen: AppAction) -> Choice {
+    match chosen {
+        AppAction::Launch => Choice::Launch(result),
+        AppAction::MoveUp => Choice::Move {
+            from: result,
+            to: result - 1,
+        },
+        AppAction::MoveDown => Choice::Move {
+            from: result,
+            to: result + 1,
+        },
+        AppAction::Pin => Choice::Pin(result),
+    }
+}
+
+fn action_row(session: Action) -> Element {
+    let icon = match session {
         Action::LogOut => Icon::SignOut,
         Action::Restart => Icon::Restart,
         Action::ShutDown => Icon::Power,
         Action::Suspend => Icon::Moon,
     };
-    Element::Row(vec![Element::SmallIcon(icon), label(action.name())])
+    action(icon, session.name())
 }
 
 pub struct Menu {
@@ -86,14 +118,32 @@ impl Menu {
         }
     }
 
-    pub fn app(result: usize, pinned: bool, assets: &mut Assets) -> Self {
-        let pin = if pinned {
-            "Unpin from taskbar"
+    pub fn app(result: usize, pinned: bool, moves: Moves, assets: &mut Assets) -> Self {
+        let mut rows = vec![action(Icon::App, "Open")];
+        let mut actions = vec![AppAction::Launch];
+        let after_open = rows.len();
+        if moves.up {
+            rows.push(action(Icon::Up, "Move up"));
+            actions.push(AppAction::MoveUp);
+        }
+        if moves.down {
+            rows.push(action(Icon::Down, "Move down"));
+            actions.push(AppAction::MoveDown);
+        }
+        let pin_at = rows.len();
+        rows.push(if pinned {
+            action(Icon::Unpin, "Unpin")
         } else {
-            "Pin to taskbar"
-        };
-        let rows = vec![label("Open"), label(pin)];
-        Self::new(rows, Target::App(result), -1.0, assets)
+            action(Icon::Pin, "Pin")
+        });
+        actions.push(AppAction::Pin);
+        let mut menu = Self::new(rows, Target::App { result, actions }, -1.0, assets);
+        menu.popup.items[pin_at].warns = pinned;
+        menu.popup.separate(after_open);
+        if pin_at > after_open {
+            menu.popup.separate(pin_at);
+        }
+        menu
     }
 
     pub fn power(actions: Vec<Action>, assets: &mut Assets) -> Self {
@@ -117,6 +167,19 @@ impl Menu {
             menu.popup.set_focus(Some(CANCEL));
         }
         menu
+    }
+
+    pub fn covers_pointer(&self) -> bool {
+        let (width, height) = self.popup.size();
+        let panel = Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        self.popup
+            .pointer
+            .is_some_and(|(x, y)| panel.contains(x, y))
     }
 
     pub fn hasty(&self) -> bool {

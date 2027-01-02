@@ -175,6 +175,22 @@ impl Taskbar {
         changed
     }
 
+    pub fn set_loading(&mut self, loading: impl Fn(&str) -> bool) -> bool {
+        let now = Instant::now();
+        let mut changed = false;
+        for item in &mut self.items {
+            let waiting = !item.leaving && loading(&item.app);
+            changed |= item.button.set_loading(waiting, now);
+        }
+        changed
+    }
+
+    pub fn set_marks_above(&mut self, above: bool) {
+        for item in &mut self.items {
+            item.button.mark_above = above;
+        }
+    }
+
     pub fn tick(&mut self, now: Instant) {
         self.items
             .retain(|item| !item.leaving || item.presence.animating(now));

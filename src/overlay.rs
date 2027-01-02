@@ -355,9 +355,13 @@ impl Coral {
                 action.run();
             }
             Outcome::Launch(result) => {
-                if let Some(overlay) = &self.overlay {
-                    overlay.launcher.launch(result);
-                    self.close_launcher(qh);
+                let Some(overlay) = &self.overlay else {
+                    return;
+                };
+                let awaited = overlay.launcher.launch(result);
+                self.close_launcher(qh);
+                if let Some(app) = awaited {
+                    self.expect_window(qh, &app);
                 }
             }
             Outcome::Pin(result) => {

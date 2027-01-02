@@ -16,11 +16,7 @@ use smithay_client_toolkit::{
     compositor::CompositorState,
     output::OutputState,
     reexports::{
-        calloop::{
-            channel,
-            timer::{TimeoutAction, Timer},
-            EventLoop,
-        },
+        calloop::{channel, EventLoop},
         calloop_wayland_source::WaylandSource,
         client::{globals::registry_queue_init, Connection},
     },
@@ -90,6 +86,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings: None,
         transition: None,
         date_shown: ui::motion::Tween::new(if config.hide_date { 0.0 } else { 1.0 }),
+        seconds_shown: ui::motion::Tween::new(if config.show_seconds { 1.0 } else { 0.0 }),
+        seconds: String::new(),
+        clock_timer: None,
         seats: SeatState::new(&globals, &qh),
         pointer: None,
         cursor: CursorIcon::Default,
@@ -115,6 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         windows: services::windows::Windows::default(),
         can_minimize: false,
         time: Default::default(),
+        launches: Default::default(),
         battery: None,
         volume: None,
         network: None,
@@ -127,7 +127,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bars: Vec::new(),
     };
 
-    widgets::clock::show(&mut coral.time);
+    widgets::clock::show(&mut coral.time, &mut coral.seconds);
 
     let windows = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
     let niri = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.eq_ignore_ascii_case("niri"));
@@ -136,12 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(error) = ipc::listen(&handle) {
         eprintln!("coral: commands are off: {error}");
     }
-    let clock = Timer::from_duration(widgets::clock::until_next_minute());
-    let clock_qh = qh.clone();
-    handle.insert_source(clock, move |_, _, coral| {
-        coral.tick_clock(&clock_qh);
-        TimeoutAction::ToDuration(widgets::clock::until_next_minute())
-    })?;
+    coral.start_clock();
     let (updates, volume) = channel::channel();
     coral.volume = Some(widgets::volume::Volume::new(services::volume::start(
         updates,
