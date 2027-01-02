@@ -116,7 +116,19 @@ impl Dialog {
 
     pub fn fill(&mut self, notes: Vec<Button>, mut items: Vec<Button>) {
         let now = Instant::now();
+        for item in items.iter_mut().filter(|item| item.key.is_some()) {
+            let same = |old: &&Button| old.key == item.key;
+            if let Some(old) = self.items.iter().find(same) {
+                item.carry(old, now);
+                if old.shown_y(now) != item.area().y as f32 {
+                    item.glide_from(old.shown_y(now), motion::SLOW, now);
+                }
+            }
+        }
         for (item, old) in items.iter_mut().zip(&self.items) {
+            if item.key.is_some() || old.key.is_some() {
+                continue;
+            }
             // Crossfades a button whose words changed.
             item.carry(old, now);
             if let (Some(new), Some(mut switch)) = (item.switch, old.switch) {
@@ -131,7 +143,7 @@ impl Dialog {
         let mut notes = notes;
         for note in &mut notes {
             if let Some(old) = self.notes.iter().find(|old| old.content == note.content) {
-                if old.area().y != note.area().y {
+                if old.shown_y(now) != note.area().y as f32 {
                     note.glide_from(old.shown_y(now), motion::SLOW, now);
                 }
             }
@@ -139,6 +151,13 @@ impl Dialog {
         self.notes = notes;
         self.items = items;
         self.set_focus(self.focus);
+    }
+
+    /// Keeps keyboard focus on an item that has changed places.
+    pub fn follow(&mut self, item: usize) {
+        if self.focus.is_some() {
+            self.set_focus(Some(self.tab_count + item));
+        }
     }
 
     fn set_focus(&mut self, focus: Option<usize>) {

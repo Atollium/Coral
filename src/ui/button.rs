@@ -42,6 +42,10 @@ pub struct Button {
     pub drain: Option<Drain>,
     pub bare: bool,
     pub outlined: bool,
+    /// Names a button that keeps its state when a list is reordered.
+    pub key: Option<u8>,
+    /// Draws the icon in the color a label would have.
+    pub inked: bool,
     pub state: State,
     mark: Mark,
     line: Tween,
@@ -90,6 +94,8 @@ impl Button {
             drain: None,
             bare: false,
             outlined: false,
+            key: None,
+            inked: false,
             state: State::default(),
             mark: Mark::None,
             line: Tween::new(0.0),
@@ -281,7 +287,7 @@ impl Button {
         }
         let (background, color) = self.state.colors(theme, now);
         let color = self.dimmed(color, theme, now);
-        let symbol = if self.state.on_surface {
+        let symbol = if self.state.on_surface && !self.inked {
             let lit = if self.state.marked {
                 theme.accent
             } else {

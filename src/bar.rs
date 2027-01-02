@@ -24,7 +24,7 @@ use crate::{
         state::{Input, Rect},
         theme,
     },
-    ui::{faded, motion},
+    ui::{faded, motion, motion::Tween},
     widgets::{clock, taskbar::Taskbar},
 };
 
@@ -40,6 +40,20 @@ pub enum Stop {
     Task(usize),
     Tool(Tool),
     Clock,
+}
+
+fn tool(widget: Widget) -> Option<Tool> {
+    Some(match widget {
+        Widget::Launcher => Tool::Launcher,
+        Widget::Notifications => Tool::Notifications,
+        Widget::Clipboard => Tool::Clipboard,
+        Widget::Volume => Tool::Volume,
+        Widget::Network => Tool::Network,
+        Widget::Bluetooth => Tool::Bluetooth,
+        Widget::Battery => Tool::Battery,
+        Widget::Desktop => Tool::Minimize,
+        Widget::Clock => return None,
+    })
 }
 
 pub struct Bar {
@@ -58,12 +72,19 @@ pub struct Bar {
     pub minimize: Option<Button>,
     pub clock: Button,
     laid_width: u32,
+    /// Where each widget was, and on which side, when the order last changed.
+    moves: Vec<(Widget, f32, bool, bool)>,
+    hidden: Vec<Tool>,
+    moved: Tween,
     pub pointer: Option<(f64, f64)>,
     pub frame_pending: bool,
 }
 
 impl Bar {
     pub fn tool_area(&self, tool: Tool) -> Option<Rect> {
+        if self.hidden.contains(&tool) {
+            return None;
+        }
         match tool {
             Tool::Launcher => Some(self.launcher.area()),
             Tool::More => self.taskbar.more_area(),
@@ -107,27 +128,81 @@ impl Bar {
         }
     }
 
+    /// Starts moving the widgets from where they are now to their new places.
+    pub fn rearrange(&mut self, old: Widgets) {
+        let now = Instant::now();
+        let mut moves = Vec::new();
+        for (side, right) in [(old.left(), false), (old.right(), true)] {
+            for &widget in side {
+                if let Some(button) = self.widget(widget) {
+                    moves.push((widget, button.area().x as f32, right, old.shows(widget)));
+                }
+            }
+        }
+        self.moves = moves;
+        self.moved = Tween::new(0.0);
+        self.moved.go(1.0, motion::ROLL, now);
+    }
+
+    /// Draws each moving widget part way: sliding along its own side, or fading
+    /// out of one side and into the other.
+    fn settle(&mut self, widgets: Widgets, now: Instant) {
+        let t = self.moved.value(now).clamp(0.0, 1.0);
+        let away = self.width + theme::CONTROL_L;
+        self.hidden.clear();
+        for side in [widgets.left(), widgets.right()] {
+            for &widget in side {
+                let shown = widgets.shows(widget);
+                if !shown {
+                    self.hidden.extend(tool(widget));
+                }
+                let before = self.moves.iter().find(|m| m.0 == widget).copied();
+                let Some(button) = self.widget(widget) else {
+                    continue;
+                };
+                let to = button.area().x as f32;
+                let (x, presence) = match before {
+                    Some((_, from, was_right, true)) if shown => {
+                        if was_right == widgets.on_right(widget) {
+                            (from + (to - from) * t, 1.0)
+                        } else if t < 0.5 {
+                            (from, 1.0 - 2.0 * t)
+                        } else {
+                            (to, 2.0 * t - 1.0)
+                        }
+                    }
+                    Some((_, _, _, false)) if shown => (to, t),
+                    Some((_, from, _, true)) if t < 1.0 => (from, 1.0 - t),
+                    _ if shown => (to, 1.0),
+                    _ => (away as f32, 0.0),
+                };
+                button.set_x(x.round().max(0.0) as u32);
+                button.presence = presence;
+            }
+        }
+        if !self.moved.animating(now) {
+            self.moves.clear();
+        }
+    }
+
     /// The keyboard's stop for a widget this bar shows and can use.
     fn stop(&self, widget: Widget) -> Option<Stop> {
-        let tool = match widget {
-            Widget::Launcher => return Some(Stop::Launcher),
-            Widget::Clock => return Some(Stop::Clock),
-            Widget::Notifications => Tool::Notifications,
-            Widget::Clipboard => Tool::Clipboard,
-            Widget::Volume => Tool::Volume,
-            Widget::Network => Tool::Network,
-            Widget::Bluetooth => Tool::Bluetooth,
-            Widget::Battery => Tool::Battery,
+        match widget {
+            Widget::Clock => Some(Stop::Clock),
+            Widget::Launcher => Some(Stop::Launcher),
             Widget::Desktop => {
                 let usable = self.minimize.as_ref().is_some_and(|b| !b.state.disabled);
-                return usable.then_some(Stop::Tool(Tool::Minimize));
+                usable.then_some(Stop::Tool(Tool::Minimize))
             }
-        };
-        self.tool_area(tool).map(|_| Stop::Tool(tool))
+            _ => {
+                let tool = tool(widget)?;
+                self.tool_area(tool).map(|_| Stop::Tool(tool))
+            }
+        }
     }
 
     pub fn stops(&self, widgets: &Widgets) -> Vec<Stop> {
-        let stop = |&widget: &Widget| self.stop(widget);
+        let stop = |&widget: &Widget| self.stop(widget).filter(|_| widgets.shows(widget));
         let tasks = (0..self.taskbar.count()).map(Stop::Task);
         widgets
             .left()
@@ -189,6 +264,9 @@ impl Coral {
             launcher,
             clock,
             laid_width: 0,
+            moves: Vec::new(),
+            hidden: Vec::new(),
+            moved: Tween::new(1.0),
             network: None,
             bluetooth: None,
             bell: None,
@@ -232,7 +310,7 @@ impl Coral {
             height: button::HEIGHT,
         });
         let mut left = MARGIN;
-        for &widget in widgets.left() {
+        for &widget in widgets.left().iter().filter(|&&w| widgets.shows(w)) {
             if let Some(button) = bar.widget(widget) {
                 button.set_x(left);
                 left += button.area().width + button::SPACING;
@@ -240,7 +318,7 @@ impl Coral {
         }
         let mut right = bar.width.saturating_sub(MARGIN);
         let mut end = right;
-        for &widget in widgets.right().iter().rev() {
+        for &widget in widgets.right().iter().rev().filter(|&&w| widgets.shows(w)) {
             if let Some(button) = bar.widget(widget) {
                 right = right.saturating_sub(button.area().width);
                 button.set_x(right);
@@ -248,6 +326,7 @@ impl Coral {
                 right = end;
             }
         }
+        bar.settle(widgets, Instant::now());
         (left, end)
     }
 
@@ -384,20 +463,23 @@ impl Coral {
                 (time, CLOCK_TEXT, top, 1.0),
                 (date, DATE_TEXT, below, shown),
             ] {
-                let color = faded(size.color(&self.theme), opacity);
+                let color = faded(size.color(&self.theme), opacity * bar.clock.presence);
                 let end = (right, y.round() as u32);
                 line.paint_ending_at(&mut pixmap, text, size, scale, color, end, now);
             }
             let column = right.saturating_sub(clock_width);
             let meters = &self.timing.meters;
-            meters.paint(
-                &mut pixmap,
-                &self.theme,
-                &mut self.assets,
-                scale,
-                column,
-                now,
-            );
+            // The timers have no fade of their own, so they change sides at the midpoint.
+            if bar.clock.presence >= 0.5 {
+                meters.paint(
+                    &mut pixmap,
+                    &self.theme,
+                    &mut self.assets,
+                    scale,
+                    column,
+                    now,
+                );
+            }
         }
 
         let surface = bar.layer.wl_surface();
@@ -413,6 +495,7 @@ impl Coral {
         let moving = bar.launcher.animating(now)
             || bar.taskbar.animating(now)
             || bar.clock.animating(now)
+            || bar.moved.animating(now)
             || self.date_shown.animating(now)
             || self.timing.meters.animating(now)
             || self.time.iter().any(|line| line.animating(now))

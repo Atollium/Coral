@@ -78,7 +78,7 @@ impl Tool {
             Tool::Bluetooth => "Bluetooth",
             Tool::Volume => "Volume",
             Tool::Notifications => "Notifications",
-            Tool::Minimize => "Minimize all",
+            Tool::Minimize => "Show desktop",
             Tool::Clipboard => "Clipboard",
             Tool::Battery => "Battery",
         }

@@ -133,6 +133,7 @@ impl Meters {
             let running = line.running.level(now);
             let done = line.done.level(now);
             let mark = mix(mix(theme.muted, theme.accent, running), theme.danger, done);
+            let words = mix(mix(theme.muted, theme.text, running), theme.danger, done);
             let style = Style {
                 color: mark,
                 symbol: mark,
@@ -148,7 +149,6 @@ impl Meters {
             let y = line.y.value(now).round() as u32;
             let symbol_y = y + height.saturating_sub(theme::ICON_XS) / 2;
             Element::Badge(symbol).paint(canvas, assets, &style, x, symbol_y);
-            let words = mix(mix(theme.muted, theme.text, running), theme.danger, done);
             let color = faded(words, opacity);
             let end = (x + self.content_width, y * scale);
             let text = &mut assets.text;

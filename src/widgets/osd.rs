@@ -273,7 +273,7 @@ fn paint_notice(
 ) {
     let mut style = Style {
         color: theme.text,
-        symbol: theme.muted,
+        symbol: theme.text,
         muted: theme.muted,
         line: theme.divider,
         shade: theme.hover,

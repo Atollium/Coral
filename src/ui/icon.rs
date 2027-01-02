@@ -52,7 +52,6 @@ pub enum Icon {
     Lock,
     Back,
     Down,
-    Up,
     Next,
     Connect,
     Disconnect,
@@ -77,18 +76,31 @@ pub enum Icon {
     BatteryHigh,
     BatteryCharging,
     Brightness,
+    Grip,
+    Blocks,
+    Panel,
+    EyeOff,
+    Eye,
+    Clock,
 }
 
 impl Icon {
     pub fn badge_side(self) -> u32 {
         match self {
-            Icon::Back | Icon::Down | Icon::Up | Icon::Next => theme::ICON_S,
+            Icon::Back | Icon::Down | Icon::Next => theme::ICON_S,
             _ => theme::ICON_XS,
         }
     }
 
     fn svg(self, filled: bool) -> &'static str {
         match (self, filled) {
+            (Icon::Grip, false) => include_str!("../../assets/icons/grip.svg"),
+            (Icon::Grip, true) => include_str!("../../assets/icons/grip-fill.svg"),
+            (Icon::Clock, _) => include_str!("../../assets/icons/clock.svg"),
+            (Icon::Eye, _) => include_str!("../../assets/icons/eye.svg"),
+            (Icon::EyeOff, _) => include_str!("../../assets/icons/eye-off.svg"),
+            (Icon::Panel, _) => include_str!("../../assets/icons/panel.svg"),
+            (Icon::Blocks, _) => include_str!("../../assets/icons/blocks.svg"),
             (Icon::BatteryLow, false) => include_str!("../../assets/icons/battery-low.svg"),
             (Icon::BatteryLow, true) => include_str!("../../assets/icons/battery-low-fill.svg"),
             (Icon::BatteryMedium, false) => include_str!("../../assets/icons/battery-medium.svg"),
@@ -211,7 +223,6 @@ impl Icon {
             (Icon::Lock, true) => include_str!("../../assets/icons/lock-fill.svg"),
             (Icon::Back, _) => include_str!("../../assets/icons/caret-left.svg"),
             (Icon::Down, _) => include_str!("../../assets/icons/caret-down.svg"),
-            (Icon::Up, _) => include_str!("../../assets/icons/caret-up.svg"),
             (Icon::Next, _) => include_str!("../../assets/icons/caret-right.svg"),
             (Icon::Connect, false) => include_str!("../../assets/icons/link.svg"),
             (Icon::Connect, true) => include_str!("../../assets/icons/link-fill.svg"),

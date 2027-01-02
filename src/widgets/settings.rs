@@ -23,13 +23,13 @@ use smithay_client_toolkit::{
 
 use crate::{
     app::Coral,
-    config::{Appearance, Config, Hours, Position, Widget},
+    config::{Appearance, Config, Hours, Position, Widget, Widgets},
     services::session,
     ui::{
         border,
         button::Button,
         dialog::{Dialog, Picked},
-        fill_rounded,
+        faded, fill_rounded,
         icon::Icon,
         layout::{label, Element},
         motion::{self, Tween},
@@ -43,14 +43,16 @@ use crate::{
 const SIZE: (u32, u32) = (560, 500);
 const TABS: [(Icon, &str); 4] = [
     (Icon::Brightness, "Appearance"),
-    (Icon::Desktop, "Bar"),
-    (Icon::Launcher, "Widgets"),
+    (Icon::Panel, "Bar"),
+    (Icon::Blocks, "Widgets"),
     (Icon::Gear, "About"),
 ];
 const APPEARANCE: usize = 0;
 const BAR: usize = 1;
 const WIDGETS: usize = 2;
-const MOVE: u32 = 96;
+const ROW: u32 = theme::CONTROL + theme::SPACE_XXS;
+// How far the pointer goes before a press on a row becomes a drag.
+const SLACK: f64 = 4.0;
 const INSET: u32 = theme::SPACE_S;
 const PREVIEW: u32 = 48;
 const TILE: u32 = PREVIEW + theme::CONTROL + theme::SPACE_XS;
@@ -91,8 +93,8 @@ enum Choice {
     Bar(Position),
     Clock(Hours),
     ShowDate,
-    Shift(Widget, bool),
-    Cross(Widget),
+    Step(Widget),
+    Toggle(Widget),
     AskReset,
     Reset,
     Open(&'static str),
@@ -108,8 +110,8 @@ impl Choice {
             Self::Bar(bar) => config.bar = bar,
             Self::Clock(clock) => config.clock = clock,
             Self::ShowDate => config.hide_date = !config.hide_date,
-            Self::Shift(widget, later) => config.widgets.shift(widget, later),
-            Self::Cross(widget) => config.widgets.cross(widget),
+            Self::Step(widget) => config.widgets.step(widget),
+            Self::Toggle(widget) => config.widgets.toggle(widget),
             Self::AskReset | Self::Reset | Self::Open(_) | Self::OpenConfig => {}
         }
     }
@@ -122,8 +124,8 @@ impl Choice {
             Self::Bar(bar) => config.bar == bar,
             Self::Clock(clock) => config.clock == clock,
             Self::ShowDate => !config.hide_date,
-            Self::Shift(..)
-            | Self::Cross(_)
+            Self::Step(_)
+            | Self::Toggle(_)
             | Self::AskReset
             | Self::Reset
             | Self::Open(_)
@@ -137,7 +139,8 @@ type Recolor = (Accent, Accent, f32);
 
 #[derive(Clone, Copy)]
 enum Art {
-    Rule(Rect),
+    /// A divider, how far it still has to travel, and the travel.
+    Rule(Rect, f32, Tween),
     Theme(Rect, Appearance),
     Screen(Rect, Position),
     /// The number is the button the swatch belongs to.
@@ -162,7 +165,7 @@ impl Art {
         scale: u32,
     ) {
         match self {
-            Self::Rule(area) => fill_rounded(canvas, area, 0, theme.divider, scale),
+            Self::Rule(..) => {}
             Self::Theme(area, appearance) => {
                 let make = match appearance {
                     Appearance::Dark => Theme::dark,
@@ -194,9 +197,11 @@ impl Art {
         }
     }
 
-    fn under(self, canvas: &mut PixmapMut, theme: &Theme, accent: Recolor, scale: u32) {
-        if matches!(self, Self::Rule(_)) {
-            self.shape(canvas, theme, accent, scale);
+    fn under(self, canvas: &mut PixmapMut, theme: &Theme, now: Instant, scale: u32) {
+        if let Self::Rule(area, from, travel) = self {
+            let left = from * (1.0 - travel.value(now));
+            let y = (area.y as f32 + left).round().max(0.0) as u32;
+            fill_rounded(canvas, Rect { y, ..area }, 0, theme.divider, scale);
         }
     }
 
@@ -214,7 +219,7 @@ impl Art {
         scale: u32,
     ) {
         let (area, accent, item) = match self {
-            Self::Rule(_) => return,
+            Self::Rule(..) => return,
             Self::Theme(area, appearance) => {
                 self.shape(canvas, theme, accent_shift, scale);
                 let name = match appearance {
@@ -293,6 +298,79 @@ fn name(widget: Widget) -> &'static str {
     }
 }
 
+fn symbol(widget: Widget) -> Icon {
+    match widget {
+        Widget::Launcher => Icon::Launcher,
+        Widget::Notifications => Icon::Bell,
+        Widget::Clipboard => Icon::Clipboard,
+        Widget::Volume => Icon::VolumeHigh,
+        Widget::Network => Icon::WifiHigh,
+        Widget::Bluetooth => Icon::Bluetooth,
+        Widget::Battery => Icon::BatteryHigh,
+        Widget::Clock => Icon::Clock,
+        Widget::Desktop => Icon::Desktop,
+    }
+}
+
+fn row_button(widget: Widget, area: Rect, shown: bool) -> Button {
+    let words = if shown {
+        label(name(widget))
+    } else {
+        Element::Quiet(name(widget).into())
+    };
+    let parts = vec![
+        Element::Leading(Icon::Grip),
+        Element::Leading(symbol(widget)),
+        words,
+    ];
+    let area = Rect {
+        width: area.width - theme::CONTROL - theme::SPACE_XS,
+        ..area
+    };
+    let mut button = Button::sized(area, Element::Row(parts));
+    button.state.subtle = true;
+    button.left = true;
+    button.key = Some(widget as u8 * 2);
+    button
+}
+
+fn eye(widget: Widget, row: Rect, shown: bool) -> (Rect, Element, Choice) {
+    let x = row.width - theme::CONTROL;
+    let area = inside(row, x, 0, theme::CONTROL, theme::CONTROL);
+    let icon = if shown { Icon::Eye } else { Icon::EyeOff };
+    (area, Element::SmallIcon(icon), Choice::Toggle(widget))
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    widget: Widget,
+    /// Where the pointer took hold: the press, and its height within the row.
+    start: (f64, f64),
+    grab: f64,
+    row: Rect,
+    y: f64,
+    moving: bool,
+}
+
+/// Where each side's rows begin, to tell where a dragged row would land.
+#[derive(Clone, Copy, Default)]
+struct Slots {
+    left: u32,
+    right_heading: u32,
+    right: u32,
+}
+
+impl Slots {
+    /// The side and place under a row whose top is at `top`.
+    fn target(self, top: f64) -> (bool, usize) {
+        let middle = top + f64::from(theme::CONTROL) / 2.0;
+        let right = middle >= f64::from(self.right_heading);
+        let first = if right { self.right } else { self.left };
+        let at = (middle - f64::from(first)) / f64::from(ROW);
+        (right, at.max(0.0) as usize)
+    }
+}
+
 struct Page {
     area: Rect,
     bottom: u32,
@@ -300,6 +378,10 @@ struct Page {
     items: Vec<Button>,
     choices: Vec<Choice>,
     art: Vec<Art>,
+    slots: Slots,
+    rows: Vec<(Widget, Rect)>,
+    /// The row being dragged, whose place is left empty.
+    held: Option<Widget>,
 }
 
 impl Page {
@@ -311,6 +393,9 @@ impl Page {
             items: Vec::new(),
             choices: Vec::new(),
             art: Vec::new(),
+            slots: Slots::default(),
+            rows: Vec::new(),
+            held: None,
         }
     }
 
@@ -326,12 +411,13 @@ impl Page {
     /// Starts a section, with a line between it and the one above.
     fn open(&mut self) {
         if self.bottom > self.area.y {
-            self.art.push(Art::Rule(Rect {
+            let line = Rect {
                 x: self.area.x,
                 y: self.bottom,
                 width: self.area.width,
                 height: theme::DIVIDER,
-            }));
+            };
+            self.art.push(Art::Rule(line, 0.0, Tween::new(1.0)));
             self.bottom += theme::DIVIDER + INSET;
         }
     }
@@ -467,45 +553,40 @@ impl Page {
         self.close();
     }
 
-    fn side(&mut self, heading: &str, widgets: &[Widget], other: &str) {
+    fn side(&mut self, heading: &str, widgets: &[Widget], all: Widgets) {
         self.open();
         self.caption(heading);
-        for (index, &widget) in widgets.iter().enumerate() {
+        if widgets.is_empty() {
             let row = self.row(theme::CONTROL);
-            self.note(label(name(widget))).place(row);
-            let cross = inside(row, row.width - MOVE, 0, MOVE, theme::CONTROL);
-            let later = inside(
-                row,
-                cross.x - row.x - SWATCH - theme::SPACE_XS,
-                0,
-                SWATCH,
-                SWATCH,
-            );
-            let earlier = Rect {
-                x: later.x - SWATCH,
-                ..later
-            };
-            for (area, icon, down, stuck) in [
-                (earlier, Icon::Up, false, index == 0),
-                (later, Icon::Down, true, index + 1 == widgets.len()),
-            ] {
-                let choice = Choice::Shift(widget, down);
-                let button = self.add(area, Element::SmallIcon(icon), choice);
-                button.state.disabled = stuck;
-                // An arrow that cannot move anything is not shown.
-                button.concealed = Fade::at(stuck);
-                button.state.on_surface = true;
+            self.note(Element::Caption("Drag a widget here".into()))
+                .place(row);
+            self.bottom = row.y + ROW;
+        }
+        for &widget in widgets {
+            let row = self.row(theme::CONTROL);
+            self.rows.push((widget, row));
+            let shown = all.shows(widget);
+            if self.held != Some(widget) {
+                self.items.push(row_button(widget, row, shown));
+                self.choices.push(Choice::Step(widget));
+                let (area, content, choice) = eye(widget, row, shown);
+                let button = self.add(area, content, choice);
+                button.key = Some(widget as u8 * 2 + 1);
+                button.inked = shown;
             }
-            self.add(cross, label(other), Choice::Cross(widget))
-                .outlined = true;
-            self.bottom = row.y + theme::CONTROL + theme::SPACE_XXS;
+            self.bottom += ROW;
         }
         self.close();
     }
 
-    fn widgets(&mut self, config: &Config) {
-        self.side("Left of the apps", config.widgets.left(), "Move right");
-        self.side("Right of the apps", config.widgets.right(), "Move left");
+    fn widgets(&mut self, widgets: Widgets) {
+        let heading = theme::CONTROL_S;
+        self.slots.left = self.bottom + heading;
+        self.side("Left", widgets.left(), widgets);
+        // The next section starts with its divider.
+        self.slots.right_heading = self.bottom;
+        self.slots.right = self.bottom + theme::DIVIDER + INSET + heading;
+        self.side("Right", widgets.right(), widgets);
     }
 
     fn link(&mut self, name: &str, detail: String, url: &'static str) {
@@ -574,6 +655,17 @@ pub struct Settings {
     confirming: bool,
     accent: (Accent, Accent, Tween),
     error: Option<String>,
+    /// An order chosen here that the config has not caught up with yet.
+    preview: Option<Widgets>,
+    drag: Option<Drag>,
+    /// A row just let go, and how lifted it was then.
+    settling: Option<(Drag, f32)>,
+    /// How far a dragged row has risen out of the list.
+    lift: Tween,
+    slots: Slots,
+    rows: Vec<(Widget, Rect)>,
+    drawn_tab: usize,
+    pointer: (f64, f64),
     size: (u32, u32),
     scale: i32,
     configured: bool,
@@ -593,10 +685,17 @@ impl Settings {
             self.accent = (self.accent.1, config.accent, tween);
         }
         let mut page = Page::new(self.dialog.content());
+        if self.preview == Some(config.widgets) {
+            self.preview = None;
+        }
+        let dragged = self.drag.filter(|drag| drag.moving);
+        page.held = dragged
+            .or(self.settling.map(|(drag, _)| drag))
+            .map(|drag| drag.widget);
         match self.dialog.tab() {
             APPEARANCE => page.appearance(config),
             BAR => page.bar(config),
-            WIDGETS => page.widgets(config),
+            WIDGETS => page.widgets(self.preview.unwrap_or(config.widgets)),
             _ => page.about(self.confirming),
         }
         if let Some(error) = &self.error {
@@ -604,7 +703,27 @@ impl Settings {
             note.danger = Fade::at(true);
         }
         self.choices = page.choices;
+        let now = Instant::now();
+        let mut old = self.art.iter().filter_map(|piece| match *piece {
+            Art::Rule(area, from, travel) => Some(area.y as f32 + from * (1.0 - travel.value(now))),
+            _ => None,
+        });
+        if self.drawn_tab == self.dialog.tab() {
+            for piece in &mut page.art {
+                if let Art::Rule(area, from, travel) = piece {
+                    let Some(was) = old.next() else { break };
+                    if was != area.y as f32 {
+                        *from = was - area.y as f32;
+                        *travel = Tween::new(0.0);
+                        travel.go(1.0, motion::SLOW, now);
+                    }
+                }
+            }
+        }
+        self.drawn_tab = self.dialog.tab();
         self.art = page.art;
+        self.slots = page.slots;
+        self.rows = page.rows;
         self.dialog.fill(page.notes, page.items);
     }
 }
@@ -631,6 +750,14 @@ impl Coral {
             confirming: false,
             accent: (self.config.accent, self.config.accent, Tween::new(1.0)),
             error: None,
+            preview: None,
+            drag: None,
+            settling: None,
+            lift: Tween::new(0.0),
+            slots: Slots::default(),
+            rows: Vec::new(),
+            drawn_tab: APPEARANCE,
+            pointer: (0.0, 0.0),
             size: SIZE,
             scale: 1,
             configured: false,
@@ -662,6 +789,10 @@ impl Coral {
             Picked::Close => return self.close_settings(),
             Picked::Tab(tab) => {
                 settings.confirming = false;
+                settings.settling = None;
+                if settings.drag.take().is_some() {
+                    settings.preview = None;
+                }
                 settings.dialog.select(tab);
                 settings.refresh(&self.config);
             }
@@ -672,14 +803,40 @@ impl Coral {
                 settings.confirming = matches!(choice, Choice::AskReset);
                 let saved = match choice {
                     Choice::AskReset => Ok(()),
-                    Choice::Reset => Config::reset(),
+                    Choice::Reset => {
+                        settings.preview = None;
+                        Config::reset()
+                    }
                     Choice::Open(url) => session::open(url),
                     Choice::OpenConfig => Config::ensure_file()
                         .and_then(|path| session::open(&path.to_string_lossy())),
+                    Choice::Step(widget) | Choice::Toggle(widget) => {
+                        let mut widgets = settings.preview.unwrap_or(self.config.widgets);
+                        if matches!(choice, Choice::Step(_)) {
+                            widgets.step(widget);
+                        } else {
+                            widgets.toggle(widget);
+                        }
+                        settings.preview = Some(widgets);
+                        Config::save(|config| config.widgets = widgets)
+                    }
                     _ => Config::save(|config| choice.apply(config)),
                 };
+                if saved.is_err() {
+                    settings.preview = None;
+                }
                 settings.error = saved.err();
                 settings.refresh(&self.config);
+                if let Choice::Step(widget) | Choice::Toggle(widget) = choice {
+                    let moved = |c: &Choice| match (choice, c) {
+                        (Choice::Step(_), Choice::Step(w)) => *w == widget,
+                        (Choice::Toggle(_), Choice::Toggle(w)) => *w == widget,
+                        _ => false,
+                    };
+                    if let Some(item) = settings.choices.iter().position(moved) {
+                        settings.dialog.follow(item);
+                    }
+                }
             }
         }
         self.draw_settings(qh);
@@ -700,13 +857,102 @@ impl Coral {
         input: Input,
         button: u32,
     ) -> bool {
-        let Some(settings) = self.settings.as_mut().filter(|s| s.owns(surface)) else {
+        if !self.settings.as_ref().is_some_and(|s| s.owns(surface)) {
             return false;
-        };
+        }
         if !matches!(button, BTN_MIDDLE | BTN_RIGHT) {
+            if self.drag_row(qh, input) {
+                return true;
+            }
+            let Some(settings) = &mut self.settings else {
+                return true;
+            };
             let picked = settings.dialog.handle(input);
             self.picked(qh, picked);
         }
+        true
+    }
+
+    /// Follows a row being dragged. True when the input needs nothing more.
+    fn drag_row(&mut self, qh: &QueueHandle<Self>, input: Input) -> bool {
+        let Some(settings) = &mut self.settings else {
+            return false;
+        };
+        match input {
+            Input::At(x, y) => {
+                settings.pointer = (x, y);
+                let Some(mut drag) = settings.drag else {
+                    return false;
+                };
+                drag.y = y - drag.grab;
+                let far = (x - drag.start.0).abs().max((y - drag.start.1).abs()) > SLACK;
+                let began = !drag.moving && far;
+                drag.moving |= far;
+                settings.drag = Some(drag);
+                if !drag.moving {
+                    return false;
+                }
+                let before = settings.preview.unwrap_or(self.config.widgets);
+                let mut widgets = before;
+                let (right, at) = settings.slots.target(drag.y);
+                widgets.insert(drag.widget, right, at);
+                if began {
+                    settings.settling = None;
+                    settings.lift = Tween::new(0.0);
+                    settings.lift.go(1.0, motion::ROLL, Instant::now());
+                    // Lets go of the hover on the row that was picked up.
+                    settings.dialog.handle(Input::Gone);
+                }
+                if began || widgets != before {
+                    settings.preview = Some(widgets);
+                    settings.refresh(&self.config);
+                }
+            }
+            Input::Press => {
+                let (x, y) = settings.pointer;
+                let row = settings.rows.iter().find(|(_, row)| {
+                    row.contains(x, y) && x < f64::from(row.x + row.width - theme::CONTROL)
+                });
+                settings.drag = row.map(|&(widget, row)| Drag {
+                    widget,
+                    start: (x, y),
+                    grab: y - f64::from(row.y),
+                    row,
+                    y: f64::from(row.y),
+                    moving: false,
+                });
+                return false;
+            }
+            Input::Release => {
+                // A click on a row does nothing: only the keyboard steps it.
+                let Some(drag) = settings.drag.take() else {
+                    return false;
+                };
+                settings.dialog.handle(Input::Gone);
+                if drag.moving {
+                    let now = Instant::now();
+                    settings.settling = Some((drag, settings.lift.value(now)));
+                    settings.lift.go(0.0, motion::ROLL, now);
+                    let widgets = settings.preview.unwrap_or(self.config.widgets);
+                    let saved = Config::save(|config| config.widgets = widgets);
+                    if saved.is_err() {
+                        settings.preview = None;
+                    }
+                    settings.error = saved.err();
+                    settings.refresh(&self.config);
+                }
+            }
+            Input::Gone => {
+                settings.settling = None;
+                if settings.drag.take().is_none() {
+                    return false;
+                }
+                settings.preview = None;
+                settings.refresh(&self.config);
+                return false;
+            }
+        }
+        self.draw_settings(qh);
         true
     }
 
@@ -747,6 +993,10 @@ impl Coral {
         let Some(settings) = self.settings.as_mut().filter(|s| s.configured) else {
             return;
         };
+        if settings.settling.is_some() && !settings.lift.animating(Instant::now()) {
+            settings.settling = None;
+            settings.refresh(&self.config);
+        }
         let width = settings.size.0 as i32 * settings.scale;
         let height = settings.size.1 as i32 * settings.scale;
         let Ok((buffer, canvas)) =
@@ -762,6 +1012,32 @@ impl Coral {
             let (was, is, tween) = settings.accent;
             let accent = (was, is, tween.value(now).clamp(0.0, 1.0));
             let dialog = &settings.dialog;
+            let shown = settings.preview.unwrap_or(config.widgets);
+            let level = settings.lift.value(now).clamp(0.0, 1.0);
+            let dragged = settings.drag.filter(|drag| drag.moving);
+            let settling = settings.settling.map(|(drag, from)| {
+                let row = settings.rows.iter().find(|(w, _)| *w == drag.widget);
+                let to = row.map_or(drag.y, |(_, row)| f64::from(row.y));
+                // The way back down also carries it to its place.
+                let left = f64::from(level / from.max(f32::EPSILON)).min(1.0);
+                let y = to + (drag.y - to) * left;
+                Drag { y, ..drag }
+            });
+            let lifted = dragged.or(settling).map(|drag| {
+                let row = Rect {
+                    y: drag.y.max(0.0).round() as u32,
+                    ..drag.row
+                };
+                let visible = shown.shows(drag.widget);
+                let mut button = row_button(drag.widget, row, visible);
+                button.state.on_surface = true;
+                let (area, content, _) = eye(drag.widget, row, visible);
+                let mut eye = Button::sized(area, content);
+                eye.state.on_surface = true;
+                eye.inked = visible;
+                eye.presence = 1.0 - level;
+                (button, eye)
+            });
             dialog.paint(
                 &mut pixmap,
                 theme,
@@ -770,19 +1046,35 @@ impl Coral {
                 now,
                 |canvas, _| {
                     for piece in art {
-                        piece.under(canvas, theme, accent, scale);
+                        piece.under(canvas, theme, now, scale);
                     }
                 },
                 |canvas, assets| {
                     for piece in art {
                         piece.over(canvas, assets, theme, config, accent, dialog, now, scale);
                     }
+                    if let Some((button, eye)) = &lifted {
+                        let area = button.area();
+                        let fill = faded(theme.surface, level);
+                        fill_rounded(canvas, area, theme::RADIUS, fill, scale);
+                        let edge = faded(theme.border, level);
+                        border(canvas, area, theme::RADIUS, edge, scale);
+                        button.paint(canvas, theme, assets, scale, now);
+                        eye.paint(canvas, theme, assets, scale, now);
+                    }
                 },
             );
         }
         let surface = settings.window.wl_surface();
         if !settings.frame_pending
-            && (settings.dialog.animating(now) || settings.accent.2.animating(now))
+            && (settings.dialog.animating(now)
+                || settings.accent.2.animating(now)
+                || settings.lift.animating(now)
+                || settings.settling.is_some()
+                || settings
+                    .art
+                    .iter()
+                    .any(|piece| matches!(piece, Art::Rule(_, _, travel) if travel.animating(now))))
         {
             surface.frame(qh, surface.clone());
             settings.frame_pending = true;

@@ -554,7 +554,7 @@ impl Coral {
         let mut sheet = Sheet::<Action>::new().tall(PANEL);
         sheet.title("Notifications");
         let reason = "Another notification app may be open";
-        sheet.fact(&mut self.assets.text, reason, theme::CONTROL);
+        sheet.notice(&mut self.assets.text, reason, theme::CONTROL);
         sheet.finish(self.edge == Anchor::TOP)
     }
 

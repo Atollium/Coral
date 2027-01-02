@@ -71,6 +71,8 @@ const DEFAULT_LEFT: usize = 3;
 pub struct Widgets {
     order: [Widget; COUNT],
     split: usize,
+    /// One bit for each widget kept off the bar.
+    hidden: u16,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -78,6 +80,7 @@ pub struct Widgets {
 struct Sides {
     left: Vec<Widget>,
     right: Vec<Widget>,
+    hidden: Vec<Widget>,
 }
 
 impl Default for Widgets {
@@ -85,6 +88,7 @@ impl Default for Widgets {
         Self {
             order: WIDGETS,
             split: DEFAULT_LEFT,
+            hidden: 0,
         }
     }
 }
@@ -117,6 +121,7 @@ impl From<Sides> for Widgets {
         Self {
             order: std::array::from_fn(|index| left[index]),
             split,
+            hidden: sides.hidden.iter().fold(0, |bits, &w| bits | 1 << w as u16),
         }
     }
 }
@@ -126,6 +131,7 @@ impl From<Widgets> for Sides {
         Self {
             left: widgets.left().to_vec(),
             right: widgets.right().to_vec(),
+            hidden: WIDGETS.into_iter().filter(|&w| !widgets.shows(w)).collect(),
         }
     }
 }
@@ -143,35 +149,50 @@ impl Widgets {
         self.right().contains(&widget)
     }
 
-    /// Moves a widget one place along its own side.
-    pub fn shift(&mut self, widget: Widget, later: bool) {
-        let right = self.on_right(widget);
-        let split = self.split;
-        let side = if right {
-            &mut self.order[split..]
-        } else {
-            &mut self.order[..split]
+    pub fn shows(&self, widget: Widget) -> bool {
+        self.hidden & (1 << widget as u16) == 0
+    }
+
+    pub fn toggle(&mut self, widget: Widget) {
+        self.hidden ^= 1 << widget as u16;
+    }
+
+    /// Puts a widget on a side, `at` places from that side's start.
+    pub fn insert(&mut self, widget: Widget, right: bool, at: usize) {
+        let keep = |side: &[Widget]| -> Vec<Widget> {
+            side.iter()
+                .copied()
+                .filter(|&other| other != widget)
+                .collect()
         };
+        let mut sides = Sides {
+            left: keep(self.left()),
+            right: keep(self.right()),
+            hidden: Vec::new(),
+        };
+        let side = if right {
+            &mut sides.right
+        } else {
+            &mut sides.left
+        };
+        side.insert(at.min(side.len()), widget);
+        let hidden = self.hidden;
+        *self = sides.into();
+        self.hidden = hidden;
+    }
+
+    /// Moves a widget one place down the list: past the end of the left side it
+    /// joins the right, and from the very end it returns to the top.
+    pub fn step(&mut self, widget: Widget) {
+        let right = self.on_right(widget);
+        let side = if right { self.right() } else { self.left() };
         let Some(at) = side.iter().position(|&other| other == widget) else {
             return;
         };
-        let to = if later { at + 1 } else { at.wrapping_sub(1) };
-        if to < side.len() {
-            side.swap(at, to);
-        }
-    }
-
-    /// Moves a widget to the other side, next to the apps.
-    pub fn cross(&mut self, widget: Widget) {
-        let Some(at) = self.order.iter().position(|&other| other == widget) else {
-            return;
-        };
-        if at < self.split {
-            self.order[at..self.split].rotate_left(1);
-            self.split -= 1;
+        if at + 1 < side.len() {
+            self.insert(widget, right, at + 1);
         } else {
-            self.order[self.split..=at].rotate_right(1);
-            self.split += 1;
+            self.insert(widget, !right, 0);
         }
     }
 }
@@ -350,6 +371,11 @@ impl Coral {
         self.take_popup(qh);
         self.closing_popup = None;
         config.apply_globals();
+        if config.widgets != self.config.widgets {
+            for bar in &mut self.bars {
+                bar.rearrange(self.config.widgets);
+            }
+        }
         self.config = config;
         self.restyle(qh, config.theme(), config.edge());
         self.move_toast(qh);
@@ -365,19 +391,21 @@ mod tests {
     #[test]
     fn widgets_move_and_survive_the_file() {
         let mut config = Config::default();
-        config.widgets.cross(Widget::Launcher);
-        config.widgets.shift(Widget::Launcher, true);
-        config.widgets.cross(Widget::Clock);
+        config.widgets.insert(Widget::Launcher, true, 1);
+        config.widgets.insert(Widget::Clock, false, 0);
         assert_eq!(
             config.widgets.left(),
-            [Widget::Notifications, Widget::Clipboard, Widget::Clock]
+            [Widget::Clock, Widget::Notifications, Widget::Clipboard]
         );
         assert_eq!(
             config.widgets.right()[..2],
             [Widget::Volume, Widget::Launcher]
         );
+        config.widgets.step(Widget::Clipboard);
+        assert_eq!(config.widgets.right()[0], Widget::Clipboard);
         let text = toml::to_string(&config).unwrap();
         assert_eq!(toml::from_str::<Config>(&text).unwrap(), config);
+
         let partial: Config =
             toml::from_str("[widgets]\nright = [\"launcher\", \"launcher\"]").unwrap();
         assert_eq!(partial.widgets.right()[0], Widget::Launcher);

@@ -7,7 +7,7 @@ use super::{
     graph,
     icon::Icon,
     motion, spinner,
-    state::Rect,
+    state::{mix, Rect},
     text::{rises, Text},
     theme, Assets,
 };
@@ -486,19 +486,23 @@ impl Element {
             (Element::Row(a), Element::Row(b)) | (Element::Stack(a), Element::Stack(b)) => {
                 let before = old.places(&mut assets.text, from.0, from.1);
                 let after = self.places(&mut assets.text, to.0, to.1);
+                let (was, is) = (old.ink(style), self.ink(style));
+                // Icons change color along with their words.
+                let words = was.zip(is).map(|(was, is)| mix(was, is, t)).or(is);
                 for i in 0..a.len().max(b.len()) {
                     match (a.get(i), b.get(i)) {
                         (Some(a), Some(b)) => {
                             let (from, to) = (before[i], after[i]);
-                            b.paint_change(a, canvas, assets, style, t, from, to);
+                            let style = b.beside(words, style);
+                            b.paint_change(a, canvas, assets, &style, t, from, to);
                         }
                         (Some(a), None) => {
                             let (x, y) = before[i];
-                            a.paint(canvas, assets, &faded(1.0 - t), x, y);
+                            a.paint(canvas, assets, &a.beside(was, &faded(1.0 - t)), x, y);
                         }
                         (None, Some(b)) => {
                             let (x, y) = after[i];
-                            b.paint(canvas, assets, &faded(t), x, y);
+                            b.paint(canvas, assets, &b.beside(is, &faded(t)), x, y);
                         }
                         (None, None) => {}
                     }
@@ -523,6 +527,43 @@ impl Element {
                 old.paint(canvas, assets, &faded(1.0 - t), x, y);
                 self.paint(canvas, assets, &faded(t), x, y);
             }
+        }
+    }
+
+    /// The color of the first words in this element.
+    fn ink(&self, style: &Style) -> Option<u32> {
+        match self {
+            Element::Label(_)
+            | Element::Title(_)
+            | Element::Detail(_)
+            | Element::Display(_)
+            | Element::Rolling(_)
+            | Element::RollingDisplay(_)
+            | Element::Counter(..)
+            | Element::Elapsed(..) => Some(style.color),
+            Element::Caption(_) | Element::Quiet(_) | Element::Live(..) => Some(style.muted),
+            Element::Alert(..) => Some(style.danger),
+            Element::Row(parts) | Element::Stack(parts) | Element::Column(parts) => {
+                parts.iter().find_map(|part| part.ink(style))
+            }
+            _ => None,
+        }
+    }
+
+    /// An icon takes the exact color of the words beside it.
+    fn beside(&self, words: Option<u32>, style: &Style) -> Style {
+        let handle = matches!(self, Element::Leading(Icon::Grip));
+        let icon = matches!(
+            self,
+            Element::Icon(_) | Element::SmallIcon(_) | Element::Leading(_) | Element::Badge(_)
+        );
+        match words.filter(|_| icon && !handle) {
+            Some(ink) => Style {
+                color: ink,
+                symbol: ink,
+                ..*style
+            },
+            None => *style,
         }
     }
 
@@ -746,7 +787,8 @@ impl Element {
                 let mut left = x;
                 for child in children {
                     let (w, h) = child.size(&mut assets.text);
-                    child.paint(canvas, assets, style, left, y + (height - h) / 2);
+                    let style = child.beside(self.ink(style), style);
+                    child.paint(canvas, assets, &style, left, y + (height - h) / 2);
                     left += w + ICON_GAP;
                 }
             }
@@ -754,7 +796,8 @@ impl Element {
                 let mut top = y;
                 for child in children {
                     let (w, h) = child.size(&mut assets.text);
-                    child.paint(canvas, assets, style, x + (width - w) / 2, top);
+                    let style = child.beside(self.ink(style), style);
+                    child.paint(canvas, assets, &style, x + (width - w) / 2, top);
                     top += h + GAP;
                 }
             }
