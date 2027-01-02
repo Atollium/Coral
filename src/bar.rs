@@ -143,8 +143,7 @@ impl Coral {
         layer.set_size(0, theme::BAR_HEIGHT);
         layer.set_exclusive_zone(theme::BAR_HEIGHT as i32);
         layer.commit();
-        let button_y = (theme::BAR_HEIGHT - button::TILE) / 2;
-        let launcher = Button::tile(MARGIN, button_y, icon(Icon::Launcher));
+        let launcher = Button::tray(MARGIN, icon(Icon::Launcher));
         let mut clock = Button::sized(Rect::default(), Element::Row(Vec::new()));
         clock.state.subtle = true;
         let clock_width = clock::widest_width(&mut self.assets.text, CLOCK_TEXT, DATE_TEXT);
