@@ -164,6 +164,13 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 - **Keyboard:** `coral notifications` opens or closes the history. Arrows move, Enter chooses, Escape closes.
 - **Do Not Disturb:** a switch in the history and a right-click on the bell. Only critical pop-ups show; everything is still recorded.
 
+## Clipboard
+
+- **Icon:** a clipboard left of the bell. Hidden when the compositor has no `wlr-data-control`.
+- **History:** the last 50 copied texts, newest first, five at a time. Text over 64 KiB and anything a password manager marks as secret are left out. Memory only. Images come later.
+- **Choosing:** a click copies the entry again, which moves it to the top, and closes the popup. Each entry has a remove button, and Clear all asks first.
+- **Keyboard:** `coral clipboard` opens or closes it. Arrows move, Enter chooses, Escape goes back, then closes.
+
 ## Calendar
 
 - **Click the clock:** a popup with the time including seconds in large text, which rolls as it changes, and one month under a dividing line.

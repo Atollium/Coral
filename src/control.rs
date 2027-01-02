@@ -282,6 +282,13 @@ impl Coral {
                 }
                 return;
             }
+            let copies = self.popup.as_ref().is_some_and(|p| {
+                p.kind == Kind::Clipboard && p.surface.wl_surface() == &event.surface
+            });
+            if copies {
+                self.scroll_clipboard(qh, vertical.absolute);
+                return;
+            }
             let calendar = self.popup.as_ref().is_some_and(|p| {
                 p.kind == Kind::Calendar && p.surface.wl_surface() == &event.surface
             });
@@ -407,6 +414,10 @@ impl Coral {
             (Action::ClearNotes, _) => self.clear_notes(qh),
             (Action::AskToClear(clearing), _) => self.ask_to_clear(qh, clearing),
             (Action::StepMonth(months), _) => self.step_month(qh, months),
+            (Action::CopyEntry(id), _) => self.copy_entry(qh, id),
+            (Action::DropEntry(id), _) => self.drop_entry(qh, id),
+            (Action::ClearHistory, _) => self.clear_history(qh),
+            (Action::AskToClearHistory(clearing), _) => self.ask_to_clear_history(qh, clearing),
             (Action::ToggleWifi, _) => self.toggle_wifi(),
             (Action::ToggleBluetooth, _) => self.toggle_bluetooth(),
             (Action::PairDevice(path), _) => self.pair_device(path),
@@ -546,6 +557,7 @@ impl Coral {
             Kind::Bluetooth => bar.tool_at(x, y) == Some(Tool::Bluetooth),
             Kind::Notifications => bar.tool_at(x, y) == Some(Tool::Notifications),
             Kind::Calendar => bar.clock.area().contains(x, y),
+            Kind::Clipboard => bar.tool_at(x, y) == Some(Tool::Clipboard),
             Kind::Previews(app) => button == BTN_LEFT && over.as_ref() == Some(app),
             Kind::Menu(_) | Kind::CloseAll(_) | Kind::Name(_) | Kind::Tooltip(_) => false,
         });
@@ -586,6 +598,9 @@ impl Coral {
                 if let Some(bell) = &mut bar.bell {
                     bell.handle(Input::Press);
                 }
+                if let Some(copies) = &mut bar.copies {
+                    copies.handle(Input::Press);
+                }
                 if let Some(minimize) = &mut bar.minimize {
                     minimize.handle(Input::Press);
                 }
@@ -611,6 +626,8 @@ impl Coral {
         let volume = volume.unwrap_or_default();
         let bell = bar.bell.as_mut().map(|b| b.handle(input));
         let bell = bell.unwrap_or_default();
+        let copies = bar.copies.as_mut().map(|c| c.handle(input));
+        let copies = copies.unwrap_or_default();
         let minimize = bar.minimize.as_mut().map(|m| m.handle(input));
         let minimize = minimize.unwrap_or_default();
         let released = matches!(input, Input::Release);
@@ -697,6 +714,17 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Calendar, Some(serial));
             }
         }
+        if copies.clicked {
+            if self
+                .popup
+                .as_ref()
+                .is_some_and(|p| p.kind == Kind::Clipboard)
+            {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Clipboard, Some(serial));
+            }
+        }
         if minimize.clicked {
             self.windows.minimize_all();
         }
@@ -707,6 +735,7 @@ impl Coral {
             || bluetooth.redraw
             || volume.redraw
             || bell.redraw
+            || copies.redraw
             || minimize.redraw
             || released
         {
@@ -826,6 +855,7 @@ impl Coral {
                 self.scroll_devices_for_key(qh, key);
                 self.scroll_notes_for_key(qh, key);
                 self.scroll_calendar_for_key(qh, key);
+                self.scroll_clipboard_for_key(qh, key);
                 let today = key == Key::Home;
                 if today
                     && self
@@ -910,6 +940,9 @@ impl Coral {
             Stop::Tool(Tool::Notifications) => {
                 self.open_from_keys(qh, index, Kind::Notifications, serial);
             }
+            Stop::Tool(Tool::Clipboard) => {
+                self.open_from_keys(qh, index, Kind::Clipboard, serial);
+            }
             Stop::Tool(Tool::Minimize) => {
                 self.leave_keys(qh);
                 self.windows.minimize_all();
@@ -977,6 +1010,7 @@ impl Coral {
             Command::Launcher => self.toggle_launcher(&qh, index),
             Command::Notifications => self.toggle_panel(&qh, index, Kind::Notifications),
             Command::Calendar => self.toggle_panel(&qh, index, Kind::Calendar),
+            Command::Clipboard => self.toggle_panel(&qh, index, Kind::Clipboard),
             Command::Focus => {
                 if self.control.keys.is_some() {
                     self.close_popup(&qh);

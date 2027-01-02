@@ -49,6 +49,7 @@ pub struct Bar {
     pub network: Option<Button>,
     pub bluetooth: Option<Button>,
     pub bell: Option<Button>,
+    pub copies: Option<Button>,
     pub volume: Option<Button>,
     pub minimize: Option<Button>,
     pub clock: Button,
@@ -67,6 +68,7 @@ impl Bar {
             Tool::Volume => self.volume.as_ref().map(Button::area),
             Tool::Notifications => self.bell.as_ref().map(Button::area),
             Tool::Minimize => self.minimize.as_ref().map(Button::area),
+            Tool::Clipboard => self.copies.as_ref().map(Button::area),
         }
     }
 
@@ -79,6 +81,7 @@ impl Bar {
             Tool::Volume,
             Tool::Notifications,
             Tool::Minimize,
+            Tool::Clipboard,
         ]
         .into_iter()
         .find(|&tool| self.tool_area(tool).is_some_and(|a| a.contains(x, y)))
@@ -87,6 +90,7 @@ impl Bar {
     pub fn stops(&self) -> Vec<Stop> {
         let tasks = (0..self.taskbar.count()).map(Stop::Task);
         let tools = [
+            Tool::Clipboard,
             Tool::Notifications,
             Tool::Volume,
             Tool::Network,
@@ -116,6 +120,7 @@ impl Bar {
         self.launcher.state.focused = stop == Some(Stop::Launcher);
         self.clock.state.focused = stop == Some(Stop::Clock);
         for (tool, button) in [
+            (Tool::Clipboard, &mut self.copies),
             (Tool::Notifications, &mut self.bell),
             (Tool::Volume, &mut self.volume),
             (Tool::Network, &mut self.network),
@@ -161,6 +166,10 @@ impl Coral {
             network: None,
             bluetooth: None,
             bell: None,
+            copies: self
+                .history
+                .available()
+                .then(|| Button::tray(0, icon(Icon::Clipboard))),
             volume: None,
             minimize: self
                 .can_minimize
@@ -206,6 +215,10 @@ impl Coral {
         if let Some(bell) = &mut self.bars[index].bell {
             left = left.saturating_sub(button::SPACING + bell.area().width);
             bell.set_x(left);
+        }
+        if let Some(copies) = &mut self.bars[index].copies {
+            left = left.saturating_sub(button::SPACING + copies.area().width);
+            copies.set_x(left);
         }
         left
     }
@@ -270,6 +283,7 @@ impl Coral {
         bar.clock.state.set_active(shows(Kind::Calendar));
         bar.taskbar.set_more_active(shows(Kind::Overflow));
         for (button, kind) in [
+            (&mut bar.copies, Kind::Clipboard),
             (&mut bar.bell, Kind::Notifications),
             (&mut bar.bluetooth, Kind::Bluetooth),
             (&mut bar.volume, Kind::Mixer),
@@ -307,6 +321,7 @@ impl Coral {
                 &bar.bluetooth,
                 &bar.volume,
                 &bar.bell,
+                &bar.copies,
                 &bar.minimize,
             ];
             for button in widgets.into_iter().flatten() {
@@ -347,6 +362,7 @@ impl Coral {
             &bar.bluetooth,
             &bar.volume,
             &bar.bell,
+            &bar.copies,
             &bar.minimize,
         ];
         let moving = bar.launcher.animating(now)

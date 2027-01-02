@@ -195,6 +195,7 @@ impl Coral {
             Kind::Bluetooth => bar.tool_area(Tool::Bluetooth),
             Kind::Notifications => bar.tool_area(Tool::Notifications),
             Kind::Calendar => Some(bar.clock.area()),
+            Kind::Clipboard => bar.tool_area(Tool::Clipboard),
             Kind::Tooltip(tool) => bar.tool_area(*tool),
         };
         let (parent, scale) = (bar.layer.wl_surface().clone(), bar.scale);
@@ -287,6 +288,10 @@ impl Coral {
         }
         if open.kind == Kind::Notifications {
             self.rewind_notes();
+            self.leave_panel_keys(qh);
+        }
+        if open.kind == Kind::Clipboard {
+            self.clipboard_view = Default::default();
             self.leave_panel_keys(qh);
         }
         if open.kind == Kind::Calendar {

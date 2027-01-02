@@ -33,7 +33,8 @@ use crate::{
     overlay::Overlay,
     popup::OpenPopup,
     services::{
-        apps::Catalog, capture::Captures, clipboard::Clipboard, order::Order, windows::Windows,
+        apps::Catalog, capture::Captures, clipboard::Clipboard, history::History, order::Order,
+        windows::Windows,
     },
     ui::{theme, Assets},
 };
@@ -56,6 +57,8 @@ pub struct Coral {
     pub keyboard_device: Option<wl_keyboard::WlKeyboard>,
     pub keyboard: Keyboard,
     pub clipboard: Clipboard,
+    pub history: History,
+    pub clipboard_view: crate::widgets::clipboard::Panel,
     pub calendar: crate::widgets::clock::calendar::Calendar,
     pub control: Control,
     pub order: Order,
@@ -265,6 +268,7 @@ impl SeatHandler for Coral {
             self.keyboard_device = Some(seat.get_keyboard(qh, ()));
             self.ime.attach(&seat, qh);
             self.clipboard.attach(&seat, qh);
+            self.history.attach(&seat, qh);
         }
     }
 

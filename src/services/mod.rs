@@ -2,6 +2,7 @@ pub mod apps;
 pub mod bluetooth;
 pub mod capture;
 pub mod clipboard;
+pub mod history;
 pub mod network;
 pub mod notifications;
 pub mod obex;

@@ -64,6 +64,7 @@ pub enum Icon {
     Bell,
     BellOff,
     Dot,
+    Clipboard,
 }
 
 impl Icon {
@@ -80,6 +81,8 @@ impl Icon {
             (Icon::Bell, true) => include_str!("../../assets/icons/bell-fill.svg"),
             (Icon::BellOff, false) => include_str!("../../assets/icons/bell-slash.svg"),
             (Icon::BellOff, true) => include_str!("../../assets/icons/bell-slash-fill.svg"),
+            (Icon::Clipboard, false) => include_str!("../../assets/icons/clipboard.svg"),
+            (Icon::Clipboard, true) => include_str!("../../assets/icons/clipboard-fill.svg"),
             (Icon::Dot, false) => include_str!("../../assets/icons/dot-outline.svg"),
             (Icon::Dot, true) => include_str!("../../assets/icons/dot-outline-fill.svg"),
             (Icon::Launcher, false) => include_str!("../../assets/icons/squares-four.svg"),

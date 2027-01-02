@@ -1,4 +1,5 @@
 pub mod bluetooth;
+pub mod clipboard;
 pub mod clock;
 pub mod launcher;
 pub mod network;

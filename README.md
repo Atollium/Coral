@@ -86,6 +86,14 @@ one to open it, or use its buttons. Clear all asks first. Right-click the bell, 
 the list, for Do Not Disturb, which lets only critical ones pop up. Coral cannot
 show them while another notification server is running.
 
+## Clipboard
+
+The clipboard left of the bell keeps the last 50 texts you copied, until Coral
+closes. Click one to copy it again, then paste as usual. The X removes one, and
+Clear all asks first. Anything a password manager marks as secret is skipped, as
+is text over 64 KiB. It needs a compositor with `wlr-data-control`, and is
+hidden without one.
+
 ## Calendar
 
 Click the clock for the time and a month that starts on Monday. The arrows and the wheel change the month, and reopening returns
@@ -125,6 +133,7 @@ Bind these to keys in your compositor:
 - `coral launcher`: opens or closes the launcher.
 - `coral notifications`: opens or closes the notification history.
 - `coral calendar`: opens or closes the calendar.
+- `coral clipboard`: opens or closes the clipboard history.
 - `coral taskbar focus`: arrows move along the whole bar, Enter activates, Menu
   or Shift+F10 does what a right-click does, Escape leaves. Run it again to leave.
 - `coral taskbar activate 3`: acts as a click on the third app.

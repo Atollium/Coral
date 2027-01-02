@@ -38,6 +38,7 @@ pub enum Kind {
     Bluetooth,
     Notifications,
     Calendar,
+    Clipboard,
 }
 
 impl Kind {
@@ -63,6 +64,7 @@ pub enum Tool {
     Volume,
     Notifications,
     Minimize,
+    Clipboard,
 }
 
 impl Tool {
@@ -75,6 +77,7 @@ impl Tool {
             Tool::Volume => "Volume",
             Tool::Notifications => "Notifications",
             Tool::Minimize => "Minimize all",
+            Tool::Clipboard => "Clipboard",
         }
     }
 }
@@ -91,6 +94,10 @@ pub enum Action {
     ClearNotes,
     AskToClear(bool),
     StepMonth(i32),
+    CopyEntry(u32),
+    DropEntry(u32),
+    ClearHistory,
+    AskToClearHistory(bool),
     PairDevice(String),
     ConnectDevice(String),
     DisconnectDevice(String),
@@ -381,6 +388,15 @@ impl Coral {
             }
             Kind::Notifications => {
                 let (content, actions) = self.notification_panel()?;
+                Some(Built {
+                    content,
+                    actions,
+                    windows: Vec::new(),
+                    passive: false,
+                })
+            }
+            Kind::Clipboard => {
+                let (content, actions) = self.clipboard_panel();
                 Some(Built {
                     content,
                     actions,

@@ -19,6 +19,7 @@ pub enum Command {
     Launcher,
     Notifications,
     Calendar,
+    Clipboard,
 }
 
 pub fn parse(line: &str) -> Option<Command> {
@@ -27,6 +28,7 @@ pub fn parse(line: &str) -> Option<Command> {
         ["launcher"] => Some(Command::Launcher),
         ["notifications"] => Some(Command::Notifications),
         ["calendar"] => Some(Command::Calendar),
+        ["clipboard"] => Some(Command::Clipboard),
         ["taskbar", "focus"] => Some(Command::Focus),
         ["taskbar", "activate", number] => number
             .parse()
