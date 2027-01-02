@@ -141,6 +141,9 @@ Bind these to keys in your compositor:
 - `coral notifications`: opens or closes the notification history.
 - `coral calendar`: opens or closes the calendar.
 - `coral clipboard`: opens or closes the clipboard history.
+- `coral timer 10m`: starts a countdown. `90s`, `1h30m` and plain minutes work too.
+- `coral timer toggle` and `coral timer reset`: pause, resume, repeat or reset it.
+- `coral stopwatch toggle` and `coral stopwatch reset`: the same for the stopwatch.
 - `coral taskbar focus`: arrows move along the whole bar, Enter activates, Menu
   or Shift+F10 does what a right-click does, Escape leaves. Run it again to leave.
 - `coral taskbar activate 3`: acts as a click on the third app.

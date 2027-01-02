@@ -1017,6 +1017,11 @@ impl Coral {
             Command::Notifications => self.toggle_panel(&qh, index, Kind::Notifications),
             Command::Calendar => self.toggle_panel(&qh, index, Kind::Calendar),
             Command::Clipboard => self.toggle_panel(&qh, index, Kind::Clipboard),
+            Command::Timer(length) => self.start_countdown(&qh, length),
+            Command::ToggleTimer => self.toggle_countdown(&qh),
+            Command::ResetTimer => self.reset_countdown(&qh),
+            Command::ToggleStopwatch => self.toggle_stopwatch(&qh),
+            Command::ResetStopwatch => self.reset_stopwatch(&qh),
             Command::Focus => {
                 if self.control.keys.is_some() {
                     self.close_popup(&qh);

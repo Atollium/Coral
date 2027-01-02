@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    mem::{self, Discriminant},
+    time::{Duration, Instant},
+};
 
 use resvg::tiny_skia::PixmapMut;
 use smithay_client_toolkit::{
@@ -35,6 +38,9 @@ use crate::{
 };
 
 const SHOWN: Duration = Duration::from_millis(1500);
+const ALERT_SHOWN: Duration = Duration::from_secs(10);
+const AT_ONCE: usize = 3;
+const STACK_STEP: u32 = HEIGHT + theme::SCREEN_GAP;
 const WIDTH: u32 = 240;
 const HEIGHT: u32 = theme::CONTROL_L;
 const PADDING: u32 = theme::SPACE_S + theme::SPACE_XS;
@@ -70,7 +76,9 @@ impl Reading {
     }
 }
 
-#[derive(Debug, PartialEq)]
+pub type NoticeKind = Discriminant<Notice>;
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
     Level {
         symbol: Icon,
@@ -85,12 +93,27 @@ pub enum Notice {
     TimerFinished,
 }
 
+impl Notice {
+    pub fn kind(&self) -> NoticeKind {
+        mem::discriminant(self)
+    }
+
+    fn lasts(&self) -> Duration {
+        match self {
+            Notice::TimerFinished => ALERT_SHOWN,
+            _ => SHOWN,
+        }
+    }
+}
+
 pub struct Osd {
     layer: LayerSurface,
     notice: Notice,
     appear: Tween,
     filled: Tween,
     rolled: Tween,
+    lifted: Tween,
+    until: Instant,
     expiry: Option<RegistrationToken>,
     scale: i32,
     configured: bool,
@@ -294,7 +317,7 @@ impl Osd {
     }
 
     fn animating(&self, now: Instant) -> bool {
-        [self.appear, self.filled, self.rolled]
+        [self.appear, self.filled, self.rolled, self.lifted]
             .iter()
             .any(|tween| tween.animating(now))
     }
@@ -309,22 +332,42 @@ impl Coral {
 
     pub fn show_osd(&mut self, qh: &QueueHandle<Self>, notice: Notice) {
         let now = Instant::now();
-        let mut osd = match self.osd.take() {
-            Some(osd) => osd,
-            None => self.new_osd(qh, now),
+        let (kind, lasts) = (notice.kind(), notice.lasts());
+        let index = match self.osds.iter().position(|osd| osd.notice.kind() == kind) {
+            Some(index) => index,
+            None => self.add_osd(qh, notice.clone(), now),
         };
-        if let Some(expiry) = osd.expiry.take() {
-            self.handle.remove(expiry);
+        let expiry = self.expire_osd(qh, kind, lasts);
+        let osd = &mut self.osds[index];
+        if let Some(previous) = mem::replace(&mut osd.expiry, expiry) {
+            self.handle.remove(previous);
         }
+        osd.until = now + lasts;
         osd.announce(notice, now);
         osd.leaving = false;
         osd.appear.go(1.0, motion::SLOW, now);
-        osd.expiry = self.expire_osd(qh);
-        self.osd = Some(osd);
-        self.draw_osd(qh);
+        self.restack_osds(qh);
     }
 
-    fn new_osd(&self, qh: &QueueHandle<Self>, now: Instant) -> Osd {
+    fn add_osd(&mut self, qh: &QueueHandle<Self>, notice: Notice, now: Instant) -> usize {
+        self.make_room_for_osd(qh);
+        let osd = self.new_osd(qh, notice, now);
+        self.osds.insert(0, osd);
+        0
+    }
+
+    fn make_room_for_osd(&mut self, qh: &QueueHandle<Self>) {
+        let staying = self.osds.iter().filter(|osd| !osd.leaving);
+        if staying.clone().count() < AT_ONCE {
+            return;
+        }
+        let soonest = staying.min_by_key(|osd| osd.until);
+        if let Some(kind) = soonest.map(|osd| osd.notice.kind()) {
+            self.retire_osd(qh, kind);
+        }
+    }
+
+    fn new_osd(&self, qh: &QueueHandle<Self>, notice: Notice, now: Instant) -> Osd {
         let surface = self.compositor.create_surface(qh);
         let layer = self.layer_shell.create_layer_surface(
             qh,
@@ -341,10 +384,12 @@ impl Coral {
         layer.commit();
         Osd {
             layer,
-            notice: Notice::Copied,
+            notice,
             appear: Tween::appear(now),
             filled: Tween::new(0.0),
             rolled: Tween::new(1.0),
+            lifted: Tween::new(0.0),
+            until: now,
             expiry: None,
             scale: 1,
             configured: false,
@@ -353,33 +398,61 @@ impl Coral {
         }
     }
 
-    fn expire_osd(&self, qh: &QueueHandle<Self>) -> Option<RegistrationToken> {
+    fn expire_osd(
+        &self,
+        qh: &QueueHandle<Self>,
+        kind: NoticeKind,
+        lasts: Duration,
+    ) -> Option<RegistrationToken> {
         let qh = qh.clone();
-        let timer = Timer::from_duration(SHOWN);
+        let timer = Timer::from_duration(lasts);
         let added = self.handle.insert_source(timer, move |_, _, coral| {
-            coral.retire_osd(&qh);
+            coral.expired_osd(&qh, kind);
             TimeoutAction::Drop
         });
         added.ok()
     }
 
-    fn retire_osd(&mut self, qh: &QueueHandle<Self>) {
-        let Some(osd) = &mut self.osd else {
-            return;
-        };
-        osd.expiry = None;
-        if motion::reduced() || !osd.configured {
-            self.osd = None;
-            return;
+    fn expired_osd(&mut self, qh: &QueueHandle<Self>, kind: NoticeKind) {
+        if let Some(osd) = self.osds.iter_mut().find(|osd| osd.notice.kind() == kind) {
+            osd.expiry = None;
         }
-        osd.leaving = true;
-        osd.appear.vanish(Instant::now());
-        self.draw_osd(qh);
+        self.retire_osd(qh, kind);
     }
 
-    fn draw_osd(&mut self, qh: &QueueHandle<Self>) {
+    pub fn retire_osd(&mut self, qh: &QueueHandle<Self>, kind: NoticeKind) {
+        let shown = |osd: &Osd| !osd.leaving && osd.notice.kind() == kind;
+        let Some(index) = self.osds.iter().position(shown) else {
+            return;
+        };
+        let osd = &mut self.osds[index];
+        if let Some(expiry) = osd.expiry.take() {
+            self.handle.remove(expiry);
+        }
+        if motion::reduced() || !osd.configured {
+            self.osds.remove(index);
+        } else {
+            osd.leaving = true;
+            osd.appear.vanish(Instant::now());
+        }
+        self.restack_osds(qh);
+    }
+
+    fn restack_osds(&mut self, qh: &QueueHandle<Self>) {
+        let now = Instant::now();
+        let staying = self.osds.iter_mut().filter(|osd| !osd.leaving);
+        for (slot, osd) in (0..).zip(staying) {
+            let lift = (slot * STACK_STEP) as f32;
+            osd.lifted.go(lift, motion::SLOW, now);
+        }
+        for index in 0..self.osds.len() {
+            self.draw_osd(qh, index);
+        }
+    }
+
+    fn draw_osd(&mut self, qh: &QueueHandle<Self>, index: usize) {
         let toward = if self.edge == Anchor::TOP { -1.0 } else { 1.0 };
-        let Some(osd) = &mut self.osd else {
+        let Some(osd) = self.osds.get_mut(index) else {
             return;
         };
         if !osd.configured {
@@ -405,6 +478,9 @@ impl Coral {
                 fade_and_slide(&mut pixmap, appear, offset);
             }
         }
+        let gap = theme::SCREEN_GAP as i32;
+        let away = gap + osd.lifted.value(now).round() as i32;
+        osd.layer.set_margin(away, gap, away, gap);
         let surface = osd.layer.wl_surface();
         if !osd.frame_pending && osd.animating(now) {
             surface.frame(qh, surface.clone());
@@ -417,22 +493,29 @@ impl Coral {
         }
     }
 
+    fn osd_on(&self, surface: &wl_surface::WlSurface) -> Option<usize> {
+        self.osds
+            .iter()
+            .position(|osd| osd.layer.wl_surface() == surface)
+    }
+
     pub fn configure_osd(&mut self, qh: &QueueHandle<Self>, layer: &LayerSurface) -> bool {
-        let Some(osd) = self.osd.as_mut().filter(|osd| &osd.layer == layer) else {
+        let Some(index) = self.osd_on(layer.wl_surface()) else {
             return false;
         };
-        osd.configured = true;
-        self.draw_osd(qh);
+        self.osds[index].configured = true;
+        self.draw_osd(qh, index);
         true
     }
 
-    pub fn forget_osd(&mut self, layer: &LayerSurface) {
-        let Some(osd) = self.osd.take_if(|osd| &osd.layer == layer) else {
+    pub fn forget_osd(&mut self, qh: &QueueHandle<Self>, layer: &LayerSurface) {
+        let Some(index) = self.osd_on(layer.wl_surface()) else {
             return;
         };
-        if let Some(expiry) = osd.expiry {
+        if let Some(expiry) = self.osds.remove(index).expiry {
             self.handle.remove(expiry);
         }
+        self.restack_osds(qh);
     }
 
     pub fn osd_scale(
@@ -441,31 +524,24 @@ impl Coral {
         surface: &wl_surface::WlSurface,
         scale: i32,
     ) -> bool {
-        let Some(osd) = self
-            .osd
-            .as_mut()
-            .filter(|osd| osd.layer.wl_surface() == surface)
-        else {
+        let Some(index) = self.osd_on(surface) else {
             return false;
         };
-        osd.scale = scale;
-        self.draw_osd(qh);
+        self.osds[index].scale = scale;
+        self.draw_osd(qh, index);
         true
     }
 
     pub fn osd_frame(&mut self, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface) -> bool {
-        let Some(osd) = self
-            .osd
-            .as_mut()
-            .filter(|osd| osd.layer.wl_surface() == surface)
-        else {
+        let Some(index) = self.osd_on(surface) else {
             return false;
         };
+        let osd = &mut self.osds[index];
         osd.frame_pending = false;
         if osd.leaving && !osd.appear.animating(Instant::now()) {
-            self.osd = None;
+            self.osds.remove(index);
         } else {
-            self.draw_osd(qh);
+            self.draw_osd(qh, index);
         }
         true
     }

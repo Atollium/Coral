@@ -12,6 +12,7 @@ jiff = "1"
 kbvm = { version = "0.1", default-features = false, features = ["compose"] }
 pulseaudio = "0.3.2"
 resvg = { version = "0.51.0", default-features = false }
+rustix = { version = "1", features = ["time"] }
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
 swash = "0.2.11"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "png-format"] }

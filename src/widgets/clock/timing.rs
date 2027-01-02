@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 const SECOND: Duration = Duration::from_secs(1);
 const MINUTE_SECONDS: u64 = 60;
@@ -13,16 +13,16 @@ pub const LAST_UNIT: usize = 2;
 #[derive(Default)]
 pub struct Stopwatch {
     banked: Duration,
-    since: Option<SystemTime>,
+    since: Option<Duration>,
 }
 
 impl Stopwatch {
-    pub fn parts(&self) -> (Duration, Option<SystemTime>) {
+    pub fn parts(&self) -> (Duration, Option<Duration>) {
         (self.banked, self.since)
     }
 
-    pub fn elapsed(&self, now: SystemTime) -> Duration {
-        let current = self.since.and_then(|since| now.duration_since(since).ok());
+    pub fn elapsed(&self, now: Duration) -> Duration {
+        let current = self.since.map(|since| now.saturating_sub(since));
         self.banked + current.unwrap_or_default()
     }
 
@@ -34,7 +34,7 @@ impl Stopwatch {
         self.running() || !self.banked.is_zero()
     }
 
-    pub fn toggle(&mut self, now: SystemTime) {
+    pub fn toggle(&mut self, now: Duration) {
         if self.running() {
             self.banked = self.elapsed(now);
             self.since = None;
@@ -47,7 +47,7 @@ impl Stopwatch {
         *self = Self::default();
     }
 
-    pub fn next_change(&self, now: SystemTime) -> Option<Duration> {
+    pub fn next_change(&self, now: Duration) -> Option<Duration> {
         let into = Duration::from_nanos(self.elapsed(now).subsec_nanos().into());
         self.running().then(|| SECOND - into)
     }
@@ -55,6 +55,7 @@ impl Stopwatch {
 
 pub struct Countdown {
     length: Duration,
+    total: Duration,
     watch: Stopwatch,
 }
 
@@ -62,14 +63,15 @@ impl Default for Countdown {
     fn default() -> Self {
         Self {
             length: DEFAULT_LENGTH,
+            total: DEFAULT_LENGTH,
             watch: Stopwatch::default(),
         }
     }
 }
 
 impl Countdown {
-    pub fn remaining(&self, now: SystemTime) -> Duration {
-        self.length.saturating_sub(self.watch.elapsed(now))
+    pub fn remaining(&self, now: Duration) -> Duration {
+        self.total.saturating_sub(self.watch.elapsed(now))
     }
 
     pub fn running(&self) -> bool {
@@ -80,23 +82,35 @@ impl Countdown {
         self.watch.started()
     }
 
-    pub fn finished(&self, now: SystemTime) -> bool {
+    pub fn finished(&self, now: Duration) -> bool {
         !self.running() && self.started() && self.remaining(now).is_zero()
     }
 
-    pub fn toggle(&mut self, now: SystemTime) {
-        if !self.finished(now) {
-            self.watch.toggle(now);
+    pub fn toggle(&mut self, now: Duration) {
+        if self.running() && self.remaining(now).is_zero() {
+            return;
         }
+        if self.finished(now) {
+            self.reset();
+        }
+        self.watch.toggle(now);
+    }
+
+    pub fn start(&mut self, length: Duration, now: Duration) {
+        self.reset();
+        self.set_length(length);
+        self.toggle(now);
     }
 
     pub fn reset(&mut self) {
+        self.total = self.length;
         self.watch.reset();
     }
 
     pub fn set_length(&mut self, length: Duration) {
         if !self.started() && !length.is_zero() {
             self.length = length.min(LONGEST);
+            self.total = self.length;
         }
     }
 
@@ -104,28 +118,45 @@ impl Countdown {
         self.length
     }
 
-    pub fn step(&mut self, seconds: i64) {
-        let stepped = self.length.as_secs().saturating_add_signed(seconds);
-        self.set_length(Duration::from_secs(stepped));
+    pub fn can_shorten(&self, by: Duration, now: Duration) -> bool {
+        self.remaining(now) > by
     }
 
-    pub fn finish(&mut self, now: SystemTime) -> bool {
+    pub fn step(&mut self, seconds: i64, now: Duration) {
+        let by = Duration::from_secs(seconds.unsigned_abs());
+        if seconds < 0 && !self.can_shorten(by, now) {
+            return;
+        }
+        if !self.started() {
+            let stepped = self.length.as_secs().saturating_add_signed(seconds);
+            self.set_length(Duration::from_secs(stepped));
+            return;
+        }
+        let finished = self.finished(now);
+        let stepped = self.total.as_secs().saturating_add_signed(seconds);
+        self.total = Duration::from_secs(stepped).min(LONGEST);
+        if finished {
+            self.watch.toggle(now);
+        }
+    }
+
+    pub fn finish(&mut self, now: Duration) -> bool {
         if !self.running() || !self.remaining(now).is_zero() {
             return false;
         }
         self.watch = Stopwatch {
-            banked: self.length,
+            banked: self.total,
             since: None,
         };
         true
     }
 
-    pub fn seconds_left(&self, now: SystemTime) -> u64 {
+    pub fn seconds_left(&self, now: Duration) -> u64 {
         let left = self.remaining(now);
         left.as_secs() + u64::from(left.subsec_nanos() > 0)
     }
 
-    pub fn next_change(&self, now: SystemTime) -> Option<Duration> {
+    pub fn next_change(&self, now: Duration) -> Option<Duration> {
         let into = Duration::from_nanos(self.remaining(now).subsec_nanos().into());
         let wait = if into.is_zero() { SECOND } else { into };
         self.running().then_some(wait)
@@ -214,8 +245,8 @@ impl Entry {
 mod tests {
     use super::*;
 
-    fn at(seconds: u64) -> SystemTime {
-        SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+    fn at(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
     }
 
     #[test]
@@ -229,7 +260,22 @@ mod tests {
         assert!(countdown.finish(at(1100)));
         assert!(!countdown.finish(at(1101)));
         countdown.toggle(at(1102));
-        assert!(countdown.finished(at(1103)));
+        assert!(countdown.running());
+        assert_eq!(countdown.seconds_left(at(1102)), 300);
+    }
+
+    #[test]
+    fn added_time_restarts_a_finished_countdown_and_reset_forgets_it() {
+        let mut countdown = Countdown::default();
+        countdown.start(at(120), at(0));
+        assert!(countdown.finish(at(120)));
+        countdown.step(-60, at(121));
+        assert!(countdown.finished(at(121)));
+        countdown.step(60, at(130));
+        assert!(countdown.running());
+        assert_eq!(countdown.seconds_left(at(130)), 60);
+        countdown.reset();
+        assert_eq!(countdown.seconds_left(at(131)), 120);
     }
 
     #[test]

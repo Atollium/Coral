@@ -80,7 +80,7 @@ pub struct Coral {
     pub bluetooth: Option<crate::widgets::bluetooth::Widget>,
     pub notifications: Option<crate::widgets::notifications::Widget>,
     pub toast: Option<crate::widgets::notifications::toast::Toast>,
-    pub osd: Option<crate::widgets::osd::Osd>,
+    pub osds: Vec<crate::widgets::osd::Osd>,
     pub activation: Option<smithay_client_toolkit::activation::ActivationState>,
     pub assets: Assets,
     pub bars: Vec<Bar>,
@@ -90,7 +90,7 @@ impl LayerShellHandler for Coral {
     fn closed(&mut self, _: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface) {
         self.forget_popups(layer.wl_surface());
         self.forget_toast(qh, layer);
-        self.forget_osd(layer);
+        self.forget_osd(qh, layer);
         if self
             .overlay
             .as_ref()

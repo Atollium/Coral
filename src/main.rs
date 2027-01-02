@@ -45,13 +45,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "notifications",
             "calendar",
             "clipboard",
+            "timer",
+            "stopwatch",
         ]
         .contains(&a.as_str())
     }) {
         let line = args.join(" ");
         if ipc::parse(&line).is_none() {
             return Err(
-                "usage: coral launcher | coral notifications | coral calendar | coral clipboard | coral taskbar focus | coral taskbar activate <number>"
+                "usage: coral launcher | coral notifications | coral calendar | coral clipboard | coral timer <length, like 10m or 1h30m> | coral timer toggle | coral timer reset | coral stopwatch toggle | coral stopwatch reset | coral taskbar focus | coral taskbar activate <number>"
                     .into(),
             );
         }
@@ -125,7 +127,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bluetooth: None,
         notifications: None,
         toast: None,
-        osd: None,
+        osds: Vec::new(),
         activation: smithay_client_toolkit::activation::ActivationState::bind(&globals, &qh).ok(),
         assets: ui::Assets::default(),
         bars: Vec::new(),

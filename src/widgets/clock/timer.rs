@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use smithay_client_toolkit::reexports::{
     calloop::{
@@ -17,6 +17,7 @@ use crate::{
     app::Coral,
     popup::Action,
     ui::{
+        boot_clock::since_boot,
         button::Button,
         icon::Icon,
         layout::{icon, label, Element},
@@ -46,6 +47,7 @@ const STOPWATCH_Y: u32 = ROWS_Y + ROW_SPACING;
 pub const ROWS_HEIGHT: u32 = ROW_SPACING + SQUARE;
 const MINUTES: usize = 1;
 const HOUR: Duration = Duration::from_secs(60 * 60);
+const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct Timing {
@@ -57,7 +59,7 @@ pub struct Timing {
 
 impl Timing {
     fn readouts(&self) -> [Option<Readout>; 2] {
-        let now = SystemTime::now();
+        let now = since_boot();
         let countdown = self.countdown.started().then(|| Readout {
             symbol: Icon::Hourglass,
             time: face(self.countdown.seconds_left(now)),
@@ -147,7 +149,7 @@ impl Coral {
     fn stopwatch_readout(&self) -> Vec<Button> {
         let stopwatch = &self.timing.stopwatch;
         let (banked, since) = stopwatch.parts();
-        let hours = stopwatch.elapsed(SystemTime::now()) >= HOUR;
+        let hours = stopwatch.elapsed(since_boot()) >= HOUR;
         let last_mark = if hours { ":" } else { "." };
         let units = (0..=LAST_UNIT).map(|unit| {
             let area = Rect {
@@ -170,13 +172,13 @@ impl Coral {
         let countdown = &self.timing.countdown;
         let entry = self.calendar.entry.as_ref();
         let value = entry.map_or_else(
-            || units(countdown.seconds_left(SystemTime::now()))[unit],
+            || units(countdown.seconds_left(since_boot()))[unit],
             |entry| entry.value(unit),
         );
         let text = Element::Rolling(format!("{value:02}"));
         let mut button = readable(unit_area(unit), text);
         button.state.disabled = countdown.started();
-        button.danger = Fade::at(countdown.finished(SystemTime::now()));
+        button.danger = Fade::at(countdown.finished(since_boot()));
         if entry.is_some_and(|entry| entry.unit == unit) {
             button.state.show_active();
             button.editing = true;
@@ -188,14 +190,14 @@ impl Coral {
         let countdown = &self.timing.countdown;
         let stopwatch = &self.timing.stopwatch;
         let idle = !countdown.started();
-        let shortenable = idle && countdown.length().as_secs() > UNIT_SECONDS[MINUTES];
+        let shortenable = countdown.can_shorten(MINUTE, since_boot());
 
         let shorter = control(SHORTER_X, ROWS_Y, icon(Icon::Minus), shortenable);
-        let longer = control(LONGER_X, ROWS_Y, icon(Icon::Plus), idle);
+        let longer = control(LONGER_X, ROWS_Y, icon(Icon::Plus), true);
         let rewind = control(RESET_X, ROWS_Y, icon(Icon::Restart), !idle);
-        let finished = countdown.finished(SystemTime::now());
+        let finished = countdown.finished(since_boot());
         let symbol = start_symbol(countdown.running());
-        let run = control(START_X, ROWS_Y, symbol, !finished);
+        let run = control(START_X, ROWS_Y, symbol, true);
         let clear = control(
             RESET_X,
             STOPWATCH_Y,
@@ -230,16 +232,20 @@ impl Coral {
     }
 
     pub fn step_duration(&mut self, qh: &QueueHandle<Self>, minutes: i32) {
-        self.wind_unit(qh, MINUTES, minutes.into());
+        self.keep_entry();
+        let seconds = i64::from(minutes) * UNIT_SECONDS[MINUTES] as i64;
+        self.timing.countdown.step(seconds, since_boot());
+        self.hush_countdown(qh);
+        self.timing_changed(qh);
     }
 
     pub(super) fn wind_unit(&mut self, qh: &QueueHandle<Self>, unit: usize, by: i64) {
+        if self.timing.countdown.started() {
+            return;
+        }
         self.keep_entry();
         let seconds = by * UNIT_SECONDS[unit] as i64;
-        let length = self.timing.countdown.length().as_secs() as i64;
-        if length + seconds > 0 {
-            self.timing.countdown.step(seconds);
-        }
+        self.timing.countdown.step(seconds, since_boot());
         self.refresh_calendar(qh);
     }
 
@@ -258,19 +264,32 @@ impl Coral {
 
     pub fn toggle_countdown(&mut self, qh: &QueueHandle<Self>) {
         self.keep_entry();
-        self.timing.countdown.toggle(SystemTime::now());
+        self.timing.countdown.toggle(since_boot());
+        self.hush_countdown(qh);
         self.timing_changed(qh);
     }
 
     pub fn reset_countdown(&mut self, qh: &QueueHandle<Self>) {
         self.keep_entry();
         self.timing.countdown.reset();
+        self.hush_countdown(qh);
         self.timing_changed(qh);
+    }
+
+    pub fn start_countdown(&mut self, qh: &QueueHandle<Self>, length: Duration) {
+        self.calendar.entry = None;
+        self.timing.countdown.start(length, since_boot());
+        self.hush_countdown(qh);
+        self.timing_changed(qh);
+    }
+
+    fn hush_countdown(&mut self, qh: &QueueHandle<Self>) {
+        self.retire_osd(qh, Notice::TimerFinished.kind());
     }
 
     pub fn toggle_stopwatch(&mut self, qh: &QueueHandle<Self>) {
         self.keep_entry();
-        self.timing.stopwatch.toggle(SystemTime::now());
+        self.timing.stopwatch.toggle(since_boot());
         self.timing_changed(qh);
     }
 
@@ -360,7 +379,7 @@ impl Coral {
 
     pub(super) fn settle_focus(&mut self, qh: &QueueHandle<Self>) {
         let selected = self.calendar.entry.as_ref().map(|entry| entry.unit);
-        let finished = self.timing.countdown.finished(SystemTime::now());
+        let finished = self.timing.countdown.finished(since_boot());
         let Some(open) = &mut self.popup else {
             return;
         };
@@ -380,7 +399,7 @@ impl Coral {
     }
 
     fn timing_changed(&mut self, qh: &QueueHandle<Self>) {
-        if self.timing.countdown.finish(SystemTime::now()) {
+        if self.timing.countdown.finish(since_boot()) {
             self.show_osd(qh, Notice::TimerFinished);
         }
         self.schedule_tick(qh);
@@ -392,7 +411,7 @@ impl Coral {
         if let Some(tick) = self.timing.tick.take() {
             self.handle.remove(tick);
         }
-        let now = SystemTime::now();
+        let now = since_boot();
         let countdown = self.timing.countdown.next_change(now);
         let stopwatch = self.timing.stopwatch.next_change(now);
         let Some(wait) = countdown.into_iter().chain(stopwatch).min() else {

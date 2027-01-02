@@ -1,13 +1,11 @@
-use std::{
-    path::PathBuf,
-    rc::Rc,
-    sync::Arc,
-    time::{Duration, SystemTime},
-};
+use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
-use super::{graph, icon::Icon, motion, spinner, state::Rect, text::Text, theme, Assets};
+use super::{
+    boot_clock::since_boot, graph, icon::Icon, motion, spinner, state::Rect, text::Text, theme,
+    Assets,
+};
 
 const GAP: u32 = theme::SPACE_XS;
 const ICON_GAP: u32 = theme::SPACE_S;
@@ -37,7 +35,7 @@ pub enum Element {
     Spinner,
     Rolling(String),
     RollingDisplay(String),
-    Elapsed(Duration, Option<SystemTime>, usize),
+    Elapsed(Duration, Option<Duration>, usize),
     Live(String, Option<String>, u32),
     Graph(String, graph::Trace, u32),
     Row(Vec<Element>),
@@ -74,8 +72,8 @@ fn lines(text: &str, line: fn(&str) -> Element) -> Element {
     Element::Row(parts)
 }
 
-fn elapsed_part(banked: Duration, since: Option<SystemTime>, part: usize) -> String {
-    let current = since.and_then(|since| since.elapsed().ok());
+fn elapsed_part(banked: Duration, since: Option<Duration>, part: usize) -> String {
+    let current = since.map(|since| since_boot().saturating_sub(since));
     let elapsed = banked + current.unwrap_or_default();
     let seconds = elapsed.as_secs();
     let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);

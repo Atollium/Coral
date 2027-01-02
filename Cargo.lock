@@ -297,6 +297,7 @@ dependencies = [
  "kbvm",
  "pulseaudio",
  "resvg",
+ "rustix",
  "smithay-client-toolkit",
  "swash",
  "tiny-skia",
