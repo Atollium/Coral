@@ -198,7 +198,7 @@ Widgets:
 - [x] Internet: Wi-Fi and wired
 - [x] Bluetooth
 - [x] Notifications
-- [ ] Timer and clipboard
+- [x] Timer and clipboard
 - [ ] Battery, and the brightness pop-up
 
 Also:

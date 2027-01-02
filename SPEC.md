@@ -227,7 +227,7 @@ Coral is the desktop's notification server (`org.freedesktop.Notifications`). It
 | Shadows and glows | none |
 | Icon size | 12 marks, 16 chevrons and beside text, 18 alone, 20 app icons in popups, 24 on the bar and beside two lines |
 | Text styles | 14 and 12, each as `text` or `muted`, in regular; 14 medium for titles; 22 medium for the calendar’s time and a pairing code. Digits are tabular |
-| Motion | 60 ms hover and press, 120 ms states, 180 ms popups, tab switches and live values, one spinner turn in 800 ms; movement eases with cubic-bezier(.205, .06, .05, .965), switches with (.59, .01, .1, 1) |
+| Motion | 60 ms hover and press, 120 ms states, 180 ms popups and tab switches, 250 ms live values, one spinner turn in 800 ms; movement eases with cubic-bezier(.205, .06, .05, .965), switches with (.59, .01, .1, 1) |
 
 ### Color
 
