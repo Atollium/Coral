@@ -3,11 +3,38 @@ mod meters;
 pub mod timer;
 mod timing;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
 use jiff::ZonedDateTime;
 
 use crate::ui::ticker::Ticker;
+
+static TWELVE_HOURS: AtomicBool = AtomicBool::new(false);
+
+pub fn use_twelve_hours() {
+    TWELVE_HOURS.store(true, Ordering::Relaxed);
+}
+
+pub fn hours_and_minutes(time: &ZonedDateTime) -> String {
+    let pattern = if TWELVE_HOURS.load(Ordering::Relaxed) {
+        "%-I:%M %p"
+    } else {
+        "%H:%M"
+    };
+    time.strftime(pattern).to_string()
+}
+
+pub fn with_seconds(time: &ZonedDateTime) -> String {
+    let pattern = if TWELVE_HOURS.load(Ordering::Relaxed) {
+        "%-I:%M:%S %p"
+    } else {
+        "%H:%M:%S"
+    };
+    time.strftime(pattern).to_string()
+}
 
 pub fn show([time, date]: &mut [Ticker; 2]) {
     let text = format(&ZonedDateTime::now());
@@ -18,7 +45,11 @@ pub fn show([time, date]: &mut [Ticker; 2]) {
 }
 
 fn format(time: &ZonedDateTime) -> String {
-    time.strftime("%H:%M\n%a %-d %b").to_string()
+    format!(
+        "{}\n{}",
+        hours_and_minutes(time),
+        time.strftime("%a %-d %b")
+    )
 }
 
 pub fn until_next_minute() -> Duration {

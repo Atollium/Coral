@@ -1,5 +1,6 @@
 mod app;
 mod bar;
+mod config;
 mod control;
 mod ime;
 mod ipc;
@@ -33,6 +34,7 @@ use smithay_client_toolkit::{
 };
 
 use app::Coral;
+use config::{Appearance, Config, Hours, Position};
 use ui::theme;
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 
@@ -60,15 +62,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(ipc::send(&line)?);
     }
     let has_flag = |flag: &str| args.iter().any(|arg| arg == flag);
-    if has_flag("--reduced-motion") {
+    let config = Config::load();
+    if config.reduced_motion || has_flag("--reduced-motion") {
         ui::motion::reduce();
     }
-    let theme = if has_flag("--light") {
-        theme::Theme::light(theme::Accent::default())
+    if config.clock == Hours::Twelve {
+        widgets::clock::use_twelve_hours();
+    }
+    let theme = if config.theme == Appearance::Light || has_flag("--light") {
+        theme::Theme::light(config.accent)
     } else {
-        theme::Theme::dark(theme::Accent::default())
+        theme::Theme::dark(config.accent)
     };
-    let edge = if has_flag("--top") {
+    let edge = if config.bar == Position::Top || has_flag("--top") {
         Anchor::TOP
     } else {
         Anchor::BOTTOM

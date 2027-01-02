@@ -1,3 +1,5 @@
+use serde::Deserialize;
+
 use super::{color::lch, state::mix};
 
 pub const SPACE_XXS: u32 = 2;
@@ -91,8 +93,8 @@ impl Type {
 
 pub const BAR_HEIGHT: u32 = 48;
 
-#[derive(Clone, Copy, Default)]
-#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
 pub enum Accent {
     Red,
     Orange,

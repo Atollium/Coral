@@ -41,6 +41,7 @@ use crate::{
         text::Text,
         theme,
     },
+    widgets::clock,
 };
 
 const KEPT: usize = 50;
@@ -169,12 +170,11 @@ fn picture(note: &Note) -> Option<PathBuf> {
 }
 
 fn stamp(at: &ZonedDateTime) -> String {
-    let format = if at.date() == ZonedDateTime::now().date() {
-        "%H:%M"
+    if at.date() == ZonedDateTime::now().date() {
+        clock::hours_and_minutes(at)
     } else {
-        "%-d %b"
-    };
-    at.strftime(format).to_string()
+        at.strftime("%-d %b").to_string()
+    }
 }
 
 fn about(text: &mut Text, entry: &Entry) -> Element {

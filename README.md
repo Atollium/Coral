@@ -138,8 +138,24 @@ Dead keys, Compose and input methods work in the search field.
 
 ## Accent colors
 
-Red, orange, yellow, green, blue (default), purple and pink. There are no
-settings yet, so only blue can be used.
+Red, orange, yellow, green, blue (default), purple and pink. Set one in the
+config file.
+
+## Config
+
+Coral reads `~/.config/coral/config.toml` when it starts. The file and every
+line in it are optional. These are the defaults:
+
+```toml
+accent = "blue"
+theme = "dark"
+bar = "bottom"
+clock = "24-hour"
+reduced_motion = false
+```
+
+`theme` can be `"light"`, `bar` can be `"top"` and `clock` can be `"12-hour"`.
+A file with a mistake is ignored, and Coral prints why.
 
 ## Commands
 
