@@ -194,6 +194,7 @@ impl Text {
         scale: u32,
         color: u32,
         progress: f32,
+        rising: bool,
     ) {
         let key = style.key();
         let old: Vec<_> = self
@@ -213,7 +214,6 @@ impl Text {
         let travel = height * ROLL_TRAVEL;
         let top = after_origin.1 as i32;
         let rows = top..top + height as i32;
-        let rising = amount(after) >= amount(before);
         let toward = if rising { 1.0 } else { -1.0 };
         let apart = before_origin.0 as f32 - after_origin.0 as f32;
         let faded_in = (progress / ROLL_FADE_SHARE).min(1.0);
@@ -375,13 +375,19 @@ fn from_end(text: &str, start: usize) -> (usize, Option<char>) {
     (rest.chars().count(), rest.chars().next())
 }
 
+pub fn rises(before: &str, after: &str) -> bool {
+    amount(after) >= amount(before)
+}
+
 fn amount(text: &str) -> f64 {
     let number: String = text
         .chars()
         .skip_while(|character| !character.is_ascii_digit())
-        .take_while(|character| character.is_ascii_digit() || *character == '.')
+        .take_while(|character| character.is_ascii_digit() || matches!(character, '.' | ':'))
         .collect();
-    number.parse().unwrap_or(0.0)
+    number.split(':').fold(0.0, |total, part| {
+        total * 60.0 + part.parse().unwrap_or(0.0)
+    })
 }
 
 fn rasterize(
@@ -413,6 +419,13 @@ fn rasterize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_counting_down_does_not_rise() {
+        assert!(!rises("04:59", "04:58"));
+        assert!(!rises("1:00:00", "59:59"));
+        assert!(rises("00:59", "01:00"));
+    }
 
     #[test]
     fn text_marks_the_canvas_within_its_width() {

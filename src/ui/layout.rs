@@ -3,8 +3,13 @@ use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Transform};
 
 use super::{
-    boot_clock::since_boot, graph, icon::Icon, motion, spinner, state::Rect, text::Text, theme,
-    Assets,
+    boot_clock::since_boot,
+    graph,
+    icon::Icon,
+    motion, spinner,
+    state::Rect,
+    text::{rises, Text},
+    theme, Assets,
 };
 
 const GAP: u32 = theme::SPACE_XS;
@@ -34,6 +39,7 @@ pub enum Element {
     Rule,
     Spinner,
     Rolling(String),
+    Counter(String, u64),
     RollingDisplay(String),
     Elapsed(Duration, Option<Duration>, usize),
     Live(String, Option<String>, u32),
@@ -229,7 +235,9 @@ impl Element {
             Element::Preview(_) => PREVIEW,
             Element::Rule => (theme::DIVIDER, theme::ICON_XS),
             Element::Spinner => (spinner::SIDE, spinner::SIDE),
-            Element::Rolling(value) => text.measure(value, theme::BODY),
+            Element::Rolling(value) | Element::Counter(value, _) => {
+                text.measure(value, theme::BODY)
+            }
             Element::RollingDisplay(value) => text.measure(value, theme::DISPLAY),
             Element::Elapsed(..) => text.measure("00", theme::BODY),
             Element::Live(key, _, width) => (*width, text.measure(key, theme::CAPTION_MUTED).1),
@@ -308,7 +316,10 @@ impl Element {
 
     fn rolls(&self) -> bool {
         match self {
-            Element::Rolling(_) | Element::RollingDisplay(_) | Element::Live(..) => true,
+            Element::Rolling(_)
+            | Element::Counter(..)
+            | Element::RollingDisplay(_)
+            | Element::Live(..) => true,
             Element::Spread(left, right, _) => left.rolls() || right.rolls(),
             Element::Row(children) | Element::Stack(children) | Element::Column(children) => {
                 children.iter().any(Element::rolls)
@@ -400,7 +411,7 @@ impl Element {
                 let size = theme::DISPLAY;
                 assets
                     .text
-                    .draw_change(canvas, before, after, size, scale, color, t);
+                    .draw_change(canvas, before, after, size, scale, color, t, rises(a, b));
             }
             (Element::Graph(_, before, _), Element::Graph(_, after, width)) => {
                 let (from, to) = (before.ceiling as f32, after.ceiling as f32);
@@ -417,9 +428,26 @@ impl Element {
                 let scale = style.scale;
                 let before = (a.as_str(), (from.0 * scale, y * scale));
                 let after = (b.as_str(), (to.0 * scale, y * scale));
+                assets.text.draw_change(
+                    canvas,
+                    before,
+                    after,
+                    theme::BODY,
+                    scale,
+                    color,
+                    t,
+                    rises(a, b),
+                );
+            }
+            (Element::Counter(a, earlier), Element::Counter(b, later)) if a != b => {
+                let color = super::faded(style.color, style.opacity);
+                let scale = style.scale;
+                let before = (a.as_str(), (from.0 * scale, y * scale));
+                let after = (b.as_str(), (to.0 * scale, y * scale));
+                let (size, rising) = (theme::BODY, later >= earlier);
                 assets
                     .text
-                    .draw_change(canvas, before, after, theme::BODY, scale, color, t);
+                    .draw_change(canvas, before, after, size, scale, color, t, rising);
             }
             (Element::Live(a, Some(before), width), Element::Live(b, Some(after), _))
                 if a == b && before != after =>
@@ -440,6 +468,7 @@ impl Element {
                     scale,
                     color,
                     t,
+                    rises(before, after),
                 );
             }
             (Element::Live(a, before, _), Element::Live(b, after, _))
@@ -646,7 +675,7 @@ impl Element {
             Element::RollingDisplay(value) => {
                 Element::Display(value.clone()).paint(canvas, assets, style, x, y);
             }
-            Element::Rolling(value) => {
+            Element::Rolling(value) | Element::Counter(value, _) => {
                 Element::Label(value.clone()).paint(canvas, assets, style, x, y);
             }
             Element::Elapsed(banked, since, part) => {

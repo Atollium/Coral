@@ -68,7 +68,6 @@ pub enum Icon {
     Play,
     Pause,
     Plus,
-    Minus,
     Hourglass,
     Stopwatch,
 }
@@ -89,8 +88,6 @@ impl Icon {
             (Icon::Pause, true) => include_str!("../../assets/icons/pause-fill.svg"),
             (Icon::Plus, false) => include_str!("../../assets/icons/plus.svg"),
             (Icon::Plus, true) => include_str!("../../assets/icons/plus-fill.svg"),
-            (Icon::Minus, false) => include_str!("../../assets/icons/minus.svg"),
-            (Icon::Minus, true) => include_str!("../../assets/icons/minus-fill.svg"),
             (Icon::Hourglass, false) => include_str!("../../assets/icons/hourglass.svg"),
             (Icon::Hourglass, true) => include_str!("../../assets/icons/hourglass-fill.svg"),
             (Icon::Stopwatch, false) => include_str!("../../assets/icons/stopwatch.svg"),

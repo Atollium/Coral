@@ -118,7 +118,7 @@ impl Countdown {
         self.length
     }
 
-    pub fn can_shorten(&self, by: Duration, now: Duration) -> bool {
+    fn can_shorten(&self, by: Duration, now: Duration) -> bool {
         self.remaining(now) > by
     }
 
@@ -195,10 +195,6 @@ impl Entry {
             unit,
             half_typed: false,
         }
-    }
-
-    pub fn value(&self, unit: usize) -> u64 {
-        self.units[unit]
     }
 
     pub fn length(&self) -> Duration {

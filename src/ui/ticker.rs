@@ -4,7 +4,7 @@ use resvg::tiny_skia::PixmapMut;
 
 use super::{
     motion::{self, Tween},
-    text::Text,
+    text::{rises, Text},
     theme,
 };
 
@@ -37,28 +37,6 @@ impl Ticker {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn paint(
-        &self,
-        canvas: &mut PixmapMut,
-        text: &mut Text,
-        style: theme::Type,
-        scale: u32,
-        color: u32,
-        (x, y): (u32, u32),
-        now: Instant,
-    ) {
-        let origin = (x * scale, y * scale);
-        if !self.animating(now) {
-            text.draw(canvas, &self.value, style, scale, color, origin.0, origin.1);
-            return;
-        }
-        let before = (self.before.as_str(), origin);
-        let after = (self.value.as_str(), origin);
-        let progress = self.roll.value(now);
-        text.draw_change(canvas, before, after, style, scale, color, progress);
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub fn paint_ending_at(
         &self,
         canvas: &mut PixmapMut,
@@ -81,6 +59,7 @@ impl Ticker {
         let before = (self.before.as_str(), end(&self.before, text));
         let progress = self.roll.value(now);
         let after = (self.value.as_str(), after);
-        text.draw_change(canvas, before, after, style, scale, color, progress);
+        let rising = rises(&self.before, &self.value);
+        text.draw_change(canvas, before, after, style, scale, color, progress, rising);
     }
 }

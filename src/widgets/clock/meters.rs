@@ -150,10 +150,10 @@ impl Meters {
             Element::Badge(symbol).paint(canvas, assets, &style, x, symbol_y);
             let words = mix(mix(theme.muted, theme.text, running), theme.danger, done);
             let color = faded(words, opacity);
-            let at = (x + ICON_SPAN, y);
+            let end = (x + self.content_width, y);
             let text = &mut assets.text;
             line.time
-                .paint(canvas, text, theme::CAPTION, scale, color, at, now);
+                .paint_ending_at(canvas, text, theme::CAPTION, scale, color, end, now);
         }
     }
 }

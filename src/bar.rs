@@ -53,7 +53,6 @@ pub struct Bar {
     pub volume: Option<Button>,
     pub minimize: Option<Button>,
     pub clock: Button,
-    clock_width: u32,
     laid_width: u32,
     pub pointer: Option<(f64, f64)>,
     pub frame_pending: bool,
@@ -152,7 +151,6 @@ impl Coral {
         let launcher = Button::tray(MARGIN, icon(Icon::Launcher));
         let mut clock = Button::sized(Rect::default(), Element::Row(Vec::new()));
         clock.state.subtle = true;
-        let clock_width = clock::widest_width(&mut self.assets.text, CLOCK_TEXT, DATE_TEXT);
         self.bars.push(Bar {
             output,
             layer,
@@ -163,7 +161,6 @@ impl Coral {
             pointer: None,
             launcher,
             clock,
-            clock_width,
             laid_width: 0,
             network: None,
             bluetooth: None,
@@ -184,8 +181,16 @@ impl Coral {
         self.update_taskbar(self.bars.len() - 1);
     }
 
+    fn clock_width(&mut self) -> u32 {
+        let [time, date] = &self.time;
+        let text = &mut self.assets.text;
+        time.width(text, CLOCK_TEXT)
+            .max(date.width(text, DATE_TEXT))
+    }
+
     fn place_clock(&mut self, index: usize) -> u32 {
         let meters = self.timing.meters.width(Instant::now());
+        let clock_width = self.clock_width();
         let bar = &mut self.bars[index];
         let mut right = bar.width.saturating_sub(MARGIN);
         if let Some(minimize) = &mut bar.minimize {
@@ -193,7 +198,7 @@ impl Coral {
             minimize.set_x(right);
             right = right.saturating_sub(button::SPACING);
         }
-        let width = meters + bar.clock_width + 2 * CLOCK_PADDING;
+        let width = meters + clock_width + 2 * CLOCK_PADDING;
         let left = right.saturating_sub(width);
         bar.clock.place(Rect {
             x: left,
@@ -283,6 +288,7 @@ impl Coral {
         let width = bar.width as i32 * bar.scale;
         let height = theme::BAR_HEIGHT as i32 * bar.scale;
         self.place_clock(index);
+        let clock_width = self.clock_width();
         self.keep_bar_focus(index);
         let top_edge = self.edge == Anchor::TOP;
         let opened = self
@@ -354,7 +360,7 @@ impl Coral {
                 let color = size.color(&self.theme);
                 line.paint_ending_at(&mut pixmap, text, size, scale, color, (right, y), now);
             }
-            let column = right.saturating_sub(bar.clock_width);
+            let column = right.saturating_sub(clock_width);
             let meters = &self.timing.meters;
             meters.paint(
                 &mut pixmap,
