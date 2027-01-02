@@ -6,7 +6,7 @@ use std::{
 };
 
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use smithay_client_toolkit::{
     reexports::{calloop::channel::Sender, client::QueueHandle},
     shell::wlr_layer::Anchor,
@@ -23,7 +23,7 @@ use crate::{
 
 const EVENT_SPACE: usize = 4096;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub accent: Accent,
@@ -33,7 +33,7 @@ pub struct Config {
     pub reduced_motion: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Appearance {
     #[default]
@@ -41,7 +41,7 @@ pub enum Appearance {
     Light,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Position {
     #[default]
@@ -49,7 +49,7 @@ pub enum Position {
     Top,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub enum Hours {
     #[default]
     #[serde(rename = "24-hour")]
@@ -88,6 +88,20 @@ impl Config {
         toml::from_str(&text)
             .inspect_err(|error| eprintln!("coral: ignoring {}: {error}", path.display()))
             .ok()
+    }
+
+    pub fn save(change: impl FnOnce(&mut Self)) -> Result<(), String> {
+        let path = file().ok_or("No home folder")?;
+        let mut config = Self::read(Some(&path)).ok_or("Fix config.toml before saving")?;
+        change(&mut config);
+        let text = toml::to_string(&config).map_err(|error| error.to_string())?;
+        path.parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&path, text))
+            .map_err(|error| {
+                eprintln!("coral: could not save {}: {error}", path.display());
+                "Could not save config.toml".into()
+            })
     }
 
     fn overridden_by(mut self, arguments: &[String]) -> Self {
@@ -176,6 +190,7 @@ impl Coral {
         config.apply_globals();
         self.theme = config.theme();
         self.edge = config.edge();
+        self.config = config;
         for bar in &self.bars {
             bar.layer
                 .set_anchor(self.edge | Anchor::LEFT | Anchor::RIGHT);
@@ -183,6 +198,7 @@ impl Coral {
         self.tick_clock(qh);
         self.move_toast(qh);
         self.move_osds(qh);
+        self.refresh_settings(qh);
     }
 }
 

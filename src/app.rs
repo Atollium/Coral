@@ -50,6 +50,8 @@ pub struct Coral {
     pub pool: SlotPool,
     pub edge: Anchor,
     pub theme: theme::Theme,
+    pub config: crate::config::Config,
+    pub settings: Option<crate::widgets::settings::Settings>,
     pub seats: SeatState,
     pub pointer: Option<ThemedPointer>,
     pub cursor: CursorIcon,
@@ -160,6 +162,9 @@ impl CompositorHandler for Coral {
         surface: &wl_surface::WlSurface,
         scale: i32,
     ) {
+        if self.settings_scale(qh, surface, scale) {
+            return;
+        }
         if self.overlay_scale(qh, surface, scale) || self.toast_scale(qh, surface, scale) {
             return;
         }
@@ -193,7 +198,7 @@ impl CompositorHandler for Coral {
         surface: &wl_surface::WlSurface,
         _: u32,
     ) {
-        if self.popup_frame(qh, surface) {
+        if self.popup_frame(qh, surface) || self.settings_frame(qh, surface) {
             return;
         }
         if self.overlay_frame(qh, surface) || self.toast_frame(qh, surface) {

@@ -331,6 +331,10 @@ impl Coral {
                 }
             }
             Outcome::Close => self.close_launcher(qh),
+            Outcome::Settings => {
+                self.close_launcher(qh);
+                self.open_settings(qh);
+            }
             Outcome::Session(action) => {
                 self.close_launcher(qh);
                 action.run();

@@ -51,7 +51,7 @@ Widgets, from the left: Launcher, Notifications, Clipboard, Taskbar, Volume (out
 
 - **Taskbar:** Windows 11 style, see [Taskbar](#taskbar).
 - **Pinned apps:** right-click to pin or unpin. Stored in a state file, separate from the config.
-- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab, which also reach the foot row. Type to search all apps; arrows, Page Up and Page Down move; Enter starts. Escape clears the search, then closes; a click outside closes. Right-click pins to the taskbar. A foot row has the user name and power options; options that end the session ask first, with Cancel focused. No shortcut hints are written in the interface.
+- **Launcher:** apps only. Category tabs at the side, switched with Tab and Shift+Tab, which also reach the foot row. Type to search all apps; arrows, Page Up and Page Down move; Enter starts. Escape clears the search, then closes; a click outside closes. Right-click pins to the taskbar. A foot row has the user name, a settings button and power options; options that end the session ask first, with Cancel focused. No shortcut hints are written in the interface.
 - **Clipboard:** text and images, 50 items, memory only.
 - **Notifications:** pop-ups at the corner nearest the bell, history list, Do Not Disturb.
 - **Shortcuts:** bound in the compositor to commands such as `coral launcher`.
@@ -346,11 +346,15 @@ button(row![icon(Icon::SpeakerHigh), label("40%")])
 
 ## Config
 
-One optional TOML file, reloaded on change. Coral works without it and never rewrites it.
+One optional TOML file, reloaded on change. Coral works without it and rewrites it only when a setting is changed in the settings window, which drops comments.
+
+## Settings
+
+A 520 by 360 window opened from the launcher's foot row, with categories at the side. Appearance has the theme, accent color and reduced motion; Bar has the position and clock format. A change saves at once. Arrows and Tab move, Page Up and Page Down switch category, Enter chooses, Escape closes.
 
 ## Not in version 1
 
-System tray, lock screen, wallpaper, settings window, launcher file search and calculator.
+System tray, lock screen, wallpaper, launcher file search and calculator.
 
 ## License
 

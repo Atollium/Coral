@@ -330,6 +330,9 @@ impl Coral {
         if !matches!(button, 0 | BTN_LEFT | BTN_MIDDLE | BTN_RIGHT) {
             return;
         }
+        if self.settings_pointer(qh, &event.surface, input, button) {
+            return;
+        }
         if self.toast_pointer(qh, &event.surface, input, button, serial) {
             return;
         }

@@ -83,6 +83,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         edge: config.edge(),
         theme: config.theme(),
+        config,
+        settings: None,
         seats: SeatState::new(&globals, &qh),
         pointer: None,
         cursor: CursorIcon::Default,

@@ -1,0 +1,222 @@
+use std::time::Instant;
+
+use resvg::tiny_skia::PixmapMut;
+
+use super::{
+    button::Button,
+    divider, fill_rounded,
+    icon::Icon,
+    layout::Element,
+    popup::Key,
+    state::{Input, Rect},
+    tabs::Tabs,
+    theme::{self, Theme},
+    Assets,
+};
+
+const HEADER: u32 = theme::CONTROL_L;
+const SIDEBAR: u32 = 136;
+const PADDING: u32 = theme::SPACE_S;
+
+pub enum Picked {
+    Idle,
+    Redraw,
+    Tab(usize),
+    Item(usize),
+    Close,
+}
+
+pub struct Dialog {
+    size: (u32, u32),
+    title: Button,
+    close: Button,
+    tabs: Tabs,
+    tab_count: usize,
+    tab: usize,
+    notes: Vec<Button>,
+    items: Vec<Button>,
+    focus: Option<usize>,
+}
+
+impl Dialog {
+    pub fn new(title: &str, tabs: &[(Icon, &str)], size: (u32, u32)) -> Self {
+        let mut heading = Button::sized(
+            Rect {
+                x: PADDING,
+                y: theme::SPACE_XS,
+                width: size.0 - 2 * PADDING - theme::CONTROL,
+                height: theme::CONTROL,
+            },
+            Element::Title(title.into()),
+        );
+        heading.left = true;
+        heading.state.subtle = true;
+        heading.state.on_surface = true;
+        let mut close = Button::sized(
+            Rect {
+                x: size.0 - PADDING - theme::CONTROL,
+                y: theme::SPACE_XS,
+                width: theme::CONTROL,
+                height: theme::CONTROL,
+            },
+            Element::SmallIcon(Icon::Close),
+        );
+        close.state.subtle = true;
+        close.state.on_surface = true;
+        let mut side = Tabs::new(PADDING, HEADER + PADDING, SIDEBAR, &[tabs]);
+        side.select(0);
+        Self {
+            size,
+            title: heading,
+            close,
+            tabs: side,
+            tab_count: tabs.len(),
+            tab: 0,
+            notes: Vec::new(),
+            items: Vec::new(),
+            focus: None,
+        }
+    }
+
+    pub fn content(&self) -> Rect {
+        let x = PADDING + SIDEBAR + 2 * PADDING;
+        let y = HEADER + PADDING;
+        Rect {
+            x,
+            y,
+            width: self.size.0.saturating_sub(x + PADDING),
+            height: self.size.1.saturating_sub(y + PADDING),
+        }
+    }
+
+    pub fn tab(&self) -> usize {
+        self.tab
+    }
+
+    pub fn select(&mut self, tab: usize) {
+        self.tab = tab;
+        self.tabs.select(tab);
+    }
+
+    pub fn fill(&mut self, notes: Vec<Button>, mut items: Vec<Button>) {
+        let now = Instant::now();
+        for (item, old) in items.iter_mut().zip(&self.items) {
+            if item.content != old.content {
+                continue;
+            }
+            item.state.carry(&old.state);
+            if let (Some(new), Some(mut switch)) = (item.switch, old.switch) {
+                switch.set(new == crate::ui::state::Fade::at(true), now);
+                item.switch = Some(switch);
+            }
+        }
+        for item in &mut items {
+            item.state.on_surface = true;
+        }
+        self.notes = notes;
+        self.items = items;
+        self.set_focus(self.focus);
+    }
+
+    fn set_focus(&mut self, focus: Option<usize>) {
+        self.focus = focus;
+        let item = focus.and_then(|at| at.checked_sub(self.tab_count));
+        self.tabs.focus(focus.filter(|&at| at < self.tab_count));
+        for (index, button) in self.items.iter_mut().enumerate() {
+            button.state.focused = item == Some(index);
+        }
+        self.close.state.focused = item == Some(self.items.len());
+    }
+
+    pub fn handle(&mut self, input: Input) -> Picked {
+        let mut redraw = false;
+        if matches!(input, Input::Press) {
+            redraw = self.focus.is_some();
+            self.set_focus(None);
+        }
+        let close = self.close.handle(input);
+        if close.clicked {
+            return Picked::Close;
+        }
+        let (tabs_changed, tab) = self.tabs.handle(input);
+        if let Some(tab) = tab {
+            return Picked::Tab(tab);
+        }
+        redraw |= close.redraw | tabs_changed;
+        for (index, item) in self.items.iter_mut().enumerate() {
+            let response = item.handle(input);
+            if response.clicked {
+                return Picked::Item(index);
+            }
+            redraw |= response.redraw;
+        }
+        if redraw {
+            Picked::Redraw
+        } else {
+            Picked::Idle
+        }
+    }
+
+    pub fn key(&mut self, key: Key) -> Picked {
+        let stops = self.tab_count + self.items.len() + 1;
+        match key {
+            Key::Close => Picked::Close,
+            Key::Next | Key::Right => {
+                self.set_focus(Some(self.focus.map_or(0, |at| (at + 1) % stops)));
+                Picked::Redraw
+            }
+            Key::Previous | Key::Left => {
+                let back = self.focus.map_or(stops - 1, |at| (at + stops - 1) % stops);
+                self.set_focus(Some(back));
+                Picked::Redraw
+            }
+            Key::PageDown => Picked::Tab((self.tab + 1) % self.tab_count),
+            Key::PageUp => Picked::Tab((self.tab + self.tab_count - 1) % self.tab_count),
+            Key::Activate => self.activate(),
+            _ => Picked::Idle,
+        }
+    }
+
+    fn activate(&self) -> Picked {
+        let Some(at) = self.focus else {
+            return Picked::Idle;
+        };
+        match at.checked_sub(self.tab_count) {
+            None => Picked::Tab(at),
+            Some(item) if item < self.items.len() => Picked::Item(item),
+            Some(_) => Picked::Close,
+        }
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.tabs.animating(now)
+            || self.close.animating(now)
+            || self.items.iter().any(|item| item.animating(now))
+    }
+
+    pub fn paint(
+        &self,
+        canvas: &mut PixmapMut,
+        theme: &Theme,
+        assets: &mut Assets,
+        scale: u32,
+        now: Instant,
+    ) {
+        let whole = Rect {
+            x: 0,
+            y: 0,
+            width: canvas.width() / scale,
+            height: canvas.height() / scale,
+        };
+        fill_rounded(canvas, whole, 0, theme.surface, scale);
+        divider(canvas, 0, HEADER, whole.width, false, theme.divider, scale);
+        let side = PADDING + SIDEBAR + PADDING;
+        let below = whole.height.saturating_sub(HEADER);
+        divider(canvas, side, HEADER, below, true, theme.divider, scale);
+        self.tabs.paint(canvas, theme, assets, scale, now);
+        let header = [&self.title, &self.close];
+        for button in header.into_iter().chain(&self.notes).chain(&self.items) {
+            button.paint(canvas, theme, assets, scale, now);
+        }
+    }
+}

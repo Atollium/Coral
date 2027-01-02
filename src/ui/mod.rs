@@ -1,6 +1,7 @@
 pub mod boot_clock;
 pub mod button;
 mod color;
+pub mod dialog;
 pub mod footer;
 pub mod graph;
 pub mod icon;

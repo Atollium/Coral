@@ -155,6 +155,7 @@ reduced_motion = false
 ```
 
 `theme` can be `"light"`, `bar` can be `"top"` and `clock` can be `"12-hour"`.
+The settings window, opened from the gear in the launcher, changes the same file.
 A file with a mistake is ignored and Coral prints why. Saving a change closes
 any open panel.
 

@@ -43,8 +43,9 @@ const CATEGORIES: [(Icon, &str, &[&str]); 8] = [
     (Icon::Gear, "System", &["System", "Settings"]),
     (Icon::Wrench, "Utilities", &["Utility", "Office"]),
 ];
-const POWER: usize = 0;
-const BUTTONS: [Icon; 1] = [Icon::Power];
+const SETTINGS: usize = 0;
+const POWER: usize = 1;
+const BUTTONS: [Icon; 2] = [Icon::Gear, Icon::Power];
 const PINNED: usize = 0;
 const ALL: usize = 1;
 
@@ -78,6 +79,7 @@ pub enum Outcome {
     Launch(usize),
     Pin(usize),
     Session(Action),
+    Settings,
 }
 
 pub struct Launcher {
@@ -378,7 +380,10 @@ impl Launcher {
             self.focus_button(None);
         }
         let (footer, button) = self.footer.handle(input);
-        if button.is_some() {
+        if button == Some(SETTINGS) {
+            return Outcome::Settings;
+        }
+        if button == Some(POWER) {
             self.press_power(false, assets);
         }
         let field = self.panel.input.handle(input, &mut assets.text);
@@ -418,6 +423,9 @@ impl Launcher {
                 return Outcome::Redraw;
             }
             Edit::Submit => {
+                if self.focus == Some(SETTINGS) {
+                    return Outcome::Settings;
+                }
                 if self.focus.is_some() {
                     self.press_power(true, assets);
                     return Outcome::Redraw;

@@ -164,7 +164,11 @@ impl Keyboard {
 
 impl Coral {
     fn press(&mut self, qh: &QueueHandle<Self>, code: u32, serial: u32) {
-        if self.overlay.is_none() && self.entering_duration() {
+        if self.overlay.is_none() && self.settings.as_ref().is_some_and(|s| s.focused) {
+            if let Some(key) = self.keyboard.key(code) {
+                self.settings_key(qh, key);
+            }
+        } else if self.overlay.is_none() && self.entering_duration() {
             for edit in self.keyboard.edits(code) {
                 self.enter_duration(qh, edit, serial);
             }
@@ -281,7 +285,9 @@ impl Dispatch<WlKeyboard, ()> for Coral {
                     )
                 });
             }
-            wl_keyboard::Event::Leave { .. } => {
+            wl_keyboard::Event::Enter { surface, .. } => coral.settings_focus(&surface, true),
+            wl_keyboard::Event::Leave { surface, .. } => {
+                coral.settings_focus(&surface, false);
                 coral.stop_repeat();
                 coral.keyboard.components = Components::default();
             }
