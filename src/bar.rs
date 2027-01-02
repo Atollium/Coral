@@ -314,6 +314,7 @@ impl Coral {
             (&mut bar.copies, Kind::Clipboard),
             (&mut bar.bell, Kind::Notifications),
             (&mut bar.bluetooth, Kind::Bluetooth),
+            (&mut bar.battery, Kind::Battery),
             (&mut bar.volume, Kind::Mixer),
             (&mut bar.network, Kind::Network),
         ] {

@@ -75,7 +75,7 @@ pub struct Coral {
     pub windows: Windows,
     pub can_minimize: bool,
     pub time: [crate::ui::ticker::Ticker; 2],
-    pub battery: Option<crate::services::battery::Reading>,
+    pub battery: Option<crate::services::battery::Battery>,
     pub volume: Option<crate::widgets::volume::Volume>,
     pub network: Option<crate::widgets::network::Widget>,
     pub bluetooth: Option<crate::widgets::bluetooth::Widget>,

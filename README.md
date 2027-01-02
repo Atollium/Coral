@@ -90,7 +90,8 @@ they are unavailable.
 ## Battery
 
 The icon right of Bluetooth shows the charge, in red at 20% or less. Rest on it
-to see the percentage and the time left. It needs UPower and is hidden without a
+to see the percentage and the time left, and click it for energy, health and
+graphs of the charge and power draw over the last 12 hours. It needs UPower and is hidden without a
 battery. On NixOS, set `services.upower.enable = true`.
 
 ## On-screen pop-ups

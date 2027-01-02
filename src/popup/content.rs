@@ -39,6 +39,7 @@ pub enum Kind {
     Notifications,
     Calendar,
     Clipboard,
+    Battery,
 }
 
 impl Kind {
@@ -397,6 +398,15 @@ impl Coral {
             }
             Kind::Notifications => {
                 let (content, actions) = self.notification_panel()?;
+                Some(Built {
+                    content,
+                    actions,
+                    windows: Vec::new(),
+                    passive: false,
+                })
+            }
+            Kind::Battery => {
+                let (content, actions) = self.battery_panel()?;
                 Some(Built {
                     content,
                     actions,

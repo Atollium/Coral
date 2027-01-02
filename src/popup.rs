@@ -194,6 +194,7 @@ impl Coral {
             Kind::Mixer => bar.tool_area(Tool::Volume),
             Kind::Network => bar.tool_area(Tool::Network),
             Kind::Bluetooth => bar.tool_area(Tool::Bluetooth),
+            Kind::Battery => bar.tool_area(Tool::Battery),
             Kind::Notifications => bar.tool_area(Tool::Notifications),
             Kind::Calendar => Some(bar.clock.area()),
             Kind::Clipboard => bar.tool_area(Tool::Clipboard),

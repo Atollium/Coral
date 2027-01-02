@@ -191,8 +191,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     services::battery::start(updates);
     let battery_qh = qh.clone();
     handle.insert_source(battery, move |event, _, coral| {
-        if let channel::Event::Msg(reading) = event {
-            coral.battery_changed(&battery_qh, reading);
+        if let channel::Event::Msg(battery) = event {
+            coral.battery_changed(&battery_qh, battery);
         }
     })?;
     let (updates, backlight) = channel::channel();

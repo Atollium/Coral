@@ -130,5 +130,6 @@ Breaking these is a blocker.
 - [ ] Volume mixer and device lists
 - [ ] Network popup and its pages
 - [ ] Bluetooth popup and its pages
+- [ ] Battery popup
 - [ ] Calendar, timer and stopwatch
 - [ ] On-screen pop-ups

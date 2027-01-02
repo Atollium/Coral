@@ -180,7 +180,7 @@ Uses UPower over the system D-Bus.
 
 - **Icon:** right of Bluetooth: low, medium, high or charging. Red at 20% or less. Hidden without a battery or UPower.
 - **Tooltip:** the charge, and the time left or until full where UPower reports it.
-- **Click:** nothing, so it has no hover or press.
+- **Click:** a popup with the status, time left or to full, energy, health and charge cycles where reported, then the charge and power draw, each with a graph of the last 12 hours from UPower's history.
 
 ## On-screen pop-ups
 

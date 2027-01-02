@@ -570,6 +570,7 @@ impl Coral {
             Kind::Mixer => bar.tool_at(x, y) == Some(Tool::Volume),
             Kind::Network => bar.tool_at(x, y) == Some(Tool::Network),
             Kind::Bluetooth => bar.tool_at(x, y) == Some(Tool::Bluetooth),
+            Kind::Battery => bar.tool_at(x, y) == Some(Tool::Battery),
             Kind::Notifications => bar.tool_at(x, y) == Some(Tool::Notifications),
             Kind::Calendar => bar.clock.area().contains(x, y),
             Kind::Clipboard => bar.tool_at(x, y) == Some(Tool::Clipboard),
@@ -607,6 +608,9 @@ impl Coral {
                 if let Some(bluetooth) = &mut bar.bluetooth {
                     bluetooth.handle(Input::Press);
                 }
+                if let Some(battery) = &mut bar.battery {
+                    battery.handle(Input::Press);
+                }
                 if let Some(volume) = &mut bar.volume {
                     volume.handle(Input::Press);
                 }
@@ -637,6 +641,8 @@ impl Coral {
         let network = network.unwrap_or_default();
         let bluetooth = bar.bluetooth.as_mut().map(|b| b.handle(input));
         let bluetooth = bluetooth.unwrap_or_default();
+        let battery = bar.battery.as_mut().map(|b| b.handle(input));
+        let battery = battery.unwrap_or_default();
         let volume = bar.volume.as_mut().map(|v| v.handle(input));
         let volume = volume.unwrap_or_default();
         let bell = bar.bell.as_mut().map(|b| b.handle(input));
@@ -700,6 +706,13 @@ impl Coral {
                 self.open_popup(qh, index, Kind::Bluetooth, Some(serial));
             }
         }
+        if battery.clicked {
+            if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Battery) {
+                self.close_popup(qh);
+            } else {
+                self.open_popup(qh, index, Kind::Battery, Some(serial));
+            }
+        }
         if volume.clicked {
             if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Mixer) {
                 self.close_popup(qh);
@@ -748,6 +761,7 @@ impl Coral {
             || clock.redraw
             || network.redraw
             || bluetooth.redraw
+            || battery.redraw
             || volume.redraw
             || bell.redraw
             || copies.redraw
@@ -962,7 +976,8 @@ impl Coral {
                 self.leave_keys(qh);
                 self.windows.minimize_all();
             }
-            Stop::Tool(Tool::Launcher | Tool::More | Tool::Battery) => {}
+            Stop::Tool(Tool::Battery) => self.open_from_keys(qh, index, Kind::Battery, serial),
+            Stop::Tool(Tool::Launcher | Tool::More) => {}
         }
     }
 
