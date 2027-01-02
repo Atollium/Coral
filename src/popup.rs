@@ -280,7 +280,7 @@ impl Coral {
         }
     }
 
-    fn take_popup(&mut self, qh: &QueueHandle<Self>) -> Option<OpenPopup> {
+    pub fn take_popup(&mut self, qh: &QueueHandle<Self>) -> Option<OpenPopup> {
         let open = self.popup.take()?;
         self.captures.clear();
         if open.kind == Kind::Network {

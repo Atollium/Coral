@@ -14,8 +14,8 @@ use crate::ui::ticker::Ticker;
 
 static TWELVE_HOURS: AtomicBool = AtomicBool::new(false);
 
-pub fn use_twelve_hours() {
-    TWELVE_HOURS.store(true, Ordering::Relaxed);
+pub fn use_twelve_hours(twelve: bool) {
+    TWELVE_HOURS.store(twelve, Ordering::Relaxed);
 }
 
 pub fn hours_and_minutes(time: &ZonedDateTime) -> String {

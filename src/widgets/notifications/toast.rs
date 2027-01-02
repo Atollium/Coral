@@ -270,6 +270,16 @@ impl Coral {
         self.draw_toast(qh);
     }
 
+    pub fn move_toast(&mut self, qh: &QueueHandle<Self>) {
+        let Some(toast) = &self.toast else {
+            return;
+        };
+        toast.layer.set_anchor(self.edge | Anchor::LEFT);
+        if !toast.leaving {
+            self.update_toast(qh);
+        }
+    }
+
     fn retire_toast(&mut self, qh: &QueueHandle<Self>) {
         self.hover_toast(qh, None);
         let Some(toast) = &mut self.toast else {

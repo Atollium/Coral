@@ -467,6 +467,13 @@ impl Coral {
         self.restack_osds(qh);
     }
 
+    pub fn move_osds(&mut self, qh: &QueueHandle<Self>) {
+        for osd in &self.osds {
+            osd.layer.set_anchor(self.edge);
+        }
+        self.restack_osds(qh);
+    }
+
     fn restack_osds(&mut self, qh: &QueueHandle<Self>) {
         let now = Instant::now();
         let staying = self.osds.iter_mut().filter(|osd| !osd.leaving);

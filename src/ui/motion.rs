@@ -54,8 +54,8 @@ impl Curve {
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
-pub fn reduce() {
-    REDUCED.store(true, Ordering::Relaxed);
+pub fn set_reduced(reduced: bool) {
+    REDUCED.store(reduced, Ordering::Relaxed);
 }
 
 pub fn reduced() -> bool {

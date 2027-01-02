@@ -143,8 +143,8 @@ config file.
 
 ## Config
 
-Coral reads `~/.config/coral/config.toml` when it starts. The file and every
-line in it are optional. These are the defaults:
+Coral reads `~/.config/coral/config.toml` and applies changes as you save it.
+The file and every line in it are optional. These are the defaults:
 
 ```toml
 accent = "blue"
@@ -155,7 +155,8 @@ reduced_motion = false
 ```
 
 `theme` can be `"light"`, `bar` can be `"top"` and `clock` can be `"12-hour"`.
-A file with a mistake is ignored, and Coral prints why.
+A file with a mistake is ignored and Coral prints why. Saving a change closes
+any open panel.
 
 ## Commands
 
@@ -227,7 +228,7 @@ Widgets:
 
 Also:
 
-- [ ] Config file, reloaded on change
+- [x] Config file, reloaded on change
 
 ## Contributing
 

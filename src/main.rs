@@ -25,17 +25,13 @@ use smithay_client_toolkit::{
     },
     registry::RegistryState,
     seat::{pointer::CursorIcon, SeatState},
-    shell::{
-        wlr_layer::{Anchor, LayerShell},
-        xdg::XdgShell,
-    },
+    shell::{wlr_layer::LayerShell, xdg::XdgShell},
     shm::{slot::SlotPool, Shm},
     subcompositor::SubcompositorState,
 };
 
 use app::Coral;
-use config::{Appearance, Config, Hours, Position};
-use ui::theme;
+use config::Config;
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -61,24 +57,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(ipc::send(&line)?);
     }
-    let has_flag = |flag: &str| args.iter().any(|arg| arg == flag);
-    let config = Config::load();
-    if config.reduced_motion || has_flag("--reduced-motion") {
-        ui::motion::reduce();
-    }
-    if config.clock == Hours::Twelve {
-        widgets::clock::use_twelve_hours();
-    }
-    let theme = if config.theme == Appearance::Light || has_flag("--light") {
-        theme::Theme::light(config.accent)
-    } else {
-        theme::Theme::dark(config.accent)
-    };
-    let edge = if config.bar == Position::Top || has_flag("--top") {
-        Anchor::TOP
-    } else {
-        Anchor::BOTTOM
-    };
+    let config = Config::load(&args);
+    config.apply_globals();
 
     let connection = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init(&connection)?;
@@ -101,8 +81,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         xdg: XdgShell::bind(&globals, &qh)?,
         shm,
         pool,
-        edge,
-        theme,
+        edge: config.edge(),
+        theme: config.theme(),
         seats: SeatState::new(&globals, &qh),
         pointer: None,
         cursor: CursorIcon::Default,
@@ -207,6 +187,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle.insert_source(backlight, move |event, _, coral| {
         if let channel::Event::Msg(change) = event {
             coral.show_osd(&backlight_qh, widgets::osd::brightness_notice(change));
+        }
+    })?;
+    let (updates, configs) = channel::channel();
+    config::watch(args, config, updates);
+    let config_qh = qh.clone();
+    handle.insert_source(configs, move |event, _, coral| {
+        if let channel::Event::Msg(config) = event {
+            coral.apply_config(&config_qh, config);
         }
     })?;
     handle.insert_source(pictures, |event, _, coral| {
