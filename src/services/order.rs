@@ -1,6 +1,9 @@
 use std::{env, fs, io, path::PathBuf};
 
-use super::windows::App;
+use super::{
+    apps::{self, desktop_id},
+    windows::App,
+};
 
 #[derive(Debug, PartialEq)]
 pub struct Entry {
@@ -32,12 +35,12 @@ fn shift(list: &mut Vec<String>, app: &str, index: usize) {
 }
 
 impl Order {
-    pub fn load() -> Self {
+    pub fn load(installed: &[apps::App]) -> Self {
         let text = file().and_then(|path| fs::read_to_string(path).ok());
         let mut order = Self::default();
         for line in text.unwrap_or_default().lines() {
             if !line.is_empty() {
-                order.pin(line);
+                order.pin(&desktop_id(installed, line));
             }
         }
         order

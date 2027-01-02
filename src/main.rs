@@ -74,6 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh)?;
     let pool = SlotPool::new(4096, &shm)?;
     let (decoded, pictures) = channel::channel();
+    let mut catalog = services::apps::Catalog::default();
     let mut coral = Coral {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -101,9 +102,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         timing: widgets::clock::timer::Timing::default(),
         keyboard: keyboard::Keyboard::default(),
         control: control::Control::default(),
-        order: services::order::Order::load(),
+        order: services::order::Order::load(&catalog.apps()),
         captures: services::capture::Captures::bind(&globals, &qh),
-        catalog: services::apps::Catalog::default(),
+        catalog,
         handle: handle.clone(),
         qh: qh.clone(),
         popup: None,

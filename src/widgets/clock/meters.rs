@@ -17,6 +17,12 @@ use crate::ui::{
 const ICON_SPAN: u32 = theme::ICON_XS + theme::SPACE_XS;
 const GAP: u32 = theme::SPACE_S + theme::SPACE_XS;
 
+#[derive(Clone, Copy)]
+pub enum Beside {
+    Before(u32),
+    After(u32),
+}
+
 pub struct Readout {
     pub symbol: Icon,
     pub time: String,
@@ -117,16 +123,21 @@ impl Meters {
         theme: &Theme,
         assets: &mut Assets,
         scale: u32,
-        right: u32,
+        beside: Beside,
+        presence: f32,
         now: Instant,
     ) {
-        let x = right.saturating_sub(self.content_width + GAP);
+        let x = match beside {
+            Beside::Before(edge) => edge.saturating_sub(self.content_width + GAP),
+            Beside::After(edge) => edge + GAP,
+        };
         let full = (self.content_width + GAP) as f32;
         let room = (self.width.value(now) / full).min(1.0);
         let height = assets.text.measure("", theme::CAPTION).1;
         for line in &self.lines {
             let level = line.shown.level(now);
-            let opacity = if line.present { level * room } else { level };
+            let shown = if line.present { level * room } else { level };
+            let opacity = shown * presence;
             let Some(symbol) = line.symbol.filter(|_| opacity > 0.0) else {
                 continue;
             };

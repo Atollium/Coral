@@ -6,11 +6,12 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::{
     zwlr_foreign_toplevel_manager_v1::{self as manager, ZwlrForeignToplevelManagerV1 as Manager},
 };
 
-use crate::app::Coral;
+use crate::{app::Coral, services::apps::desktop_id};
 
 struct Window<H> {
     handle: H,
     app_id: String,
+    desktop_id: String,
     title: String,
     focused: bool,
     focused_at: u64,
@@ -19,10 +20,10 @@ struct Window<H> {
 
 impl<H> Window<H> {
     fn app(&self) -> &str {
-        if self.app_id.is_empty() {
+        if self.desktop_id.is_empty() {
             &self.title
         } else {
-            &self.app_id
+            &self.desktop_id
         }
     }
 }
@@ -67,6 +68,7 @@ impl<H: Clone + PartialEq> Windows<H> {
         self.list.push(Window {
             handle,
             app_id: String::new(),
+            desktop_id: String::new(),
             title: String::new(),
             focused: false,
             focused_at: 0,
@@ -182,7 +184,9 @@ impl Dispatch<Handle, ()> for Coral {
     ) {
         match event {
             handle::Event::AppId { app_id } => {
+                let apps = coral.catalog.apps();
                 if let Some(w) = coral.windows.get(window) {
+                    w.desktop_id = desktop_id(&apps, &app_id);
                     w.app_id = app_id;
                 }
             }
@@ -225,6 +229,7 @@ mod tests {
         windows.add(handle);
         let window = windows.get(&handle).unwrap();
         window.app_id = app_id.into();
+        window.desktop_id = app_id.into();
         window.ready = true;
     }
 

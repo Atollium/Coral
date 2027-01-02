@@ -22,7 +22,7 @@ use crate::{
         apps,
         windows::{self, Click},
     },
-    ui::{motion, popup::Key, state::Input},
+    ui::{motion, popup::Key, sheet, state::Input},
     widgets::network::Page,
 };
 
@@ -320,6 +320,9 @@ impl Coral {
                 self.scroll_notes(qh, vertical.absolute);
                 return;
             }
+            if self.settings_scroll(qh, &event.surface, vertical.absolute) {
+                return;
+            }
             self.scroll(qh, &event.surface, vertical.absolute);
             return;
         }
@@ -382,6 +385,9 @@ impl Coral {
         let mut response = open.content.handle(input);
         response.redraw |= typed;
         let chosen = response.chosen.map(|i| open.actions[i].clone());
+        if let Some(progress) = response.scrolled {
+            self.scroll_popup_to(qh, progress);
+        }
         if let Some(action) = chosen {
             self.choose(qh, action, self.control.popup_button, Some(serial));
         } else {
@@ -392,6 +398,24 @@ impl Coral {
                 self.control.over = None;
                 self.close_later(qh);
             }
+        }
+    }
+
+    fn scroll_popup_to(&mut self, qh: &QueueHandle<Self>, progress: f32) {
+        let Some(open) = &self.popup else {
+            return;
+        };
+        let Some(list) = &open.content.list else {
+            return;
+        };
+        let target = (progress * sheet::furthest(list.count) as f32).round();
+        let amount = (f64::from(target) - list.first as f64) * sheet::NOTCH;
+        match open.kind {
+            Kind::Clipboard => self.scroll_clipboard(qh, amount),
+            Kind::Network => self.scroll_networks(qh, amount),
+            Kind::Bluetooth => self.scroll_devices(qh, amount),
+            Kind::Notifications => self.scroll_notes(qh, amount),
+            _ => {}
         }
     }
 

@@ -336,7 +336,8 @@ impl Button {
         }
         let (background, color) = self.state.colors(theme, now);
         let color = self.dimmed(color, theme, now);
-        let symbol = if self.state.on_surface && !self.inked {
+        let greyed = self.state.disabled && !self.state.readable;
+        let symbol = if self.state.on_surface && !self.inked && !greyed {
             let lit = if self.state.marked {
                 theme.accent
             } else {

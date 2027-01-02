@@ -43,6 +43,7 @@ pub struct Response {
     pub redraw: bool,
     pub chosen: Option<usize>,
     pub close: bool,
+    pub scrolled: Option<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +181,18 @@ impl Popup {
         if matches!(input, Input::Press) {
             response.redraw |= self.focus.is_some();
             self.set_focus(None);
+        }
+        let mut input = input;
+        if let Some(track) = self.track(0) {
+            let reply = self.scrollbar.handle(input, track);
+            response.redraw |= reply.redraw;
+            response.scrolled = reply.to;
+            if reply.taken {
+                if !matches!(input, Input::At(..)) {
+                    return response;
+                }
+                input = Input::Gone;
+            }
         }
         let top = self.items.iter().rposition(|item| item.state.hovered());
         for (i, item) in self.items.iter_mut().enumerate() {
@@ -372,6 +385,19 @@ impl Popup {
         }
     }
 
+    fn track(&self, lift: i32) -> Option<Rect> {
+        let list = self.list.as_ref()?;
+        let right = self
+            .visible
+            .map_or(self.size.0, |panel| panel.x + panel.width);
+        Some(Rect {
+            x: right - PADDING + 1,
+            y: list.top.saturating_add_signed(lift),
+            width: scrollbar::WIDTH,
+            height: list.bottom.saturating_sub(list.top),
+        })
+    }
+
     fn paint_scrollbar(
         &self,
         canvas: &mut PixmapMut,
@@ -381,14 +407,12 @@ impl Popup {
         scale: u32,
         now: Instant,
     ) {
-        let Some(list) = &self.list else {
+        let Some(track) = self.track(lift) else {
             return;
         };
         let track = Rect {
             x: panel.x + panel.width - PADDING + 1,
-            y: list.top.saturating_add_signed(lift),
-            width: scrollbar::WIDTH,
-            height: list.bottom.saturating_sub(list.top),
+            ..track
         };
         self.scrollbar.paint(canvas, theme, track, scale, now);
     }

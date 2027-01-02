@@ -38,6 +38,21 @@ impl Ticker {
     }
 
     #[allow(clippy::too_many_arguments)]
+    pub fn paint_starting_at(
+        &self,
+        canvas: &mut PixmapMut,
+        text: &mut Text,
+        style: theme::Type,
+        scale: u32,
+        color: u32,
+        (left, y): (u32, u32),
+        now: Instant,
+    ) {
+        let origin = |_: u32| (left * scale, y);
+        self.paint(canvas, text, style, scale, color, origin, now);
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn paint_ending_at(
         &self,
         canvas: &mut PixmapMut,
@@ -48,10 +63,22 @@ impl Ticker {
         (right, y): (u32, u32),
         now: Instant,
     ) {
-        let end = |value: &str, text: &mut Text| {
-            let width = text.measure(value, style).0;
-            (right.saturating_sub(width) * scale, y)
-        };
+        let origin = |width: u32| (right.saturating_sub(width) * scale, y);
+        self.paint(canvas, text, style, scale, color, origin, now);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint(
+        &self,
+        canvas: &mut PixmapMut,
+        text: &mut Text,
+        style: theme::Type,
+        scale: u32,
+        color: u32,
+        origin: impl Fn(u32) -> (u32, u32),
+        now: Instant,
+    ) {
+        let end = |value: &str, text: &mut Text| origin(text.measure(value, style).0);
         let after = end(&self.value, text);
         if !self.animating(now) {
             text.draw(canvas, &self.value, style, scale, color, after.0, after.1);

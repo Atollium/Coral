@@ -186,7 +186,12 @@ impl Coral {
                     width: CARD_WIDTH,
                     height: CARD_HEIGHT,
                 };
-                (area, Element::Column(vec![row, Element::Thumbnail(None)]))
+                let nothing = Box::new(Element::Row(Vec::new()));
+                let heading = Element::Spread(Box::new(row), nothing, THUMBNAIL.0);
+                (
+                    area,
+                    Element::Column(vec![heading, Element::Thumbnail(None)]),
+                )
             } else {
                 let area = Rect {
                     x: PADDING,

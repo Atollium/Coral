@@ -25,7 +25,10 @@ use crate::{
         theme,
     },
     ui::{faded, motion, motion::Tween},
-    widgets::{clock, taskbar::Taskbar},
+    widgets::{
+        clock::{self, meters::Beside},
+        taskbar::Taskbar,
+    },
 };
 
 const MARGIN: u32 = theme::SPACE_S;
@@ -183,6 +186,15 @@ impl Bar {
         if !self.moved.animating(now) {
             self.moves.clear();
         }
+    }
+
+    fn clock_on_right(&self, widgets: Widgets, now: Instant) -> bool {
+        let leaving = self
+            .moves
+            .iter()
+            .find(|moved| moved.0 == Widget::Clock)
+            .filter(|_| self.moved.value(now) < 0.5);
+        leaving.map_or(widgets.on_right(Widget::Clock), |moved| moved.2)
     }
 
     /// The keyboard's stop for a widget this bar shows and can use.
@@ -453,7 +465,10 @@ impl Coral {
             let text = &mut self.assets.text;
             let time_height = text.measure("", CLOCK_TEXT).1;
             let date_height = text.measure("", DATE_TEXT).1;
-            let right = bar.clock.area().x + bar.clock.area().width - CLOCK_PADDING;
+            let area = bar.clock.area();
+            let on_right = bar.clock_on_right(self.config.widgets, now);
+            let start = area.x + CLOCK_PADDING;
+            let right = (area.x + area.width).saturating_sub(CLOCK_PADDING);
             let shown = self.date_shown.value(now).clamp(0.0, 1.0);
             // In device pixels, so the time moves in the smallest steps there are.
             let both = time_height as f32 + date_height as f32 * shown;
@@ -464,22 +479,29 @@ impl Coral {
                 (date, DATE_TEXT, below, shown),
             ] {
                 let color = faded(size.color(&self.theme), opacity * bar.clock.presence);
-                let end = (right, y.round() as u32);
-                line.paint_ending_at(&mut pixmap, text, size, scale, color, end, now);
+                let y = y.round() as u32;
+                if on_right {
+                    let end = (right, y);
+                    line.paint_ending_at(&mut pixmap, text, size, scale, color, end, now);
+                } else {
+                    let from = (start, y);
+                    line.paint_starting_at(&mut pixmap, text, size, scale, color, from, now);
+                }
             }
-            let column = right.saturating_sub(clock_width);
-            let meters = &self.timing.meters;
-            // The timers have no fade of their own, so they change sides at the midpoint.
-            if bar.clock.presence >= 0.5 {
-                meters.paint(
-                    &mut pixmap,
-                    &self.theme,
-                    &mut self.assets,
-                    scale,
-                    column,
-                    now,
-                );
-            }
+            let beside = if on_right {
+                Beside::Before(right.saturating_sub(clock_width))
+            } else {
+                Beside::After(start + clock_width)
+            };
+            self.timing.meters.paint(
+                &mut pixmap,
+                &self.theme,
+                &mut self.assets,
+                scale,
+                beside,
+                bar.clock.presence,
+                now,
+            );
         }
 
         let surface = bar.layer.wl_surface();

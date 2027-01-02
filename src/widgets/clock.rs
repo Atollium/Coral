@@ -1,5 +1,5 @@
 pub mod calendar;
-mod meters;
+pub mod meters;
 pub mod timer;
 mod timing;
 

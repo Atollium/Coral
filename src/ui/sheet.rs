@@ -27,7 +27,7 @@ const HEIGHT: u32 = 2 * MARGIN
     + 3 * BETWEEN
     + 2 * SECTION
     + (theme::ROW + theme::ROW_GAP) * (LISTED as u32 + 5);
-const NOTCH: f64 = 15.0;
+pub const NOTCH: f64 = 15.0;
 const ANSWER: u32 = 104;
 
 pub struct Sheet<A> {

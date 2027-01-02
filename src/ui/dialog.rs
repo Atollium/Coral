@@ -9,6 +9,7 @@ use super::{
     layout::Element,
     motion::{self, Tween},
     popup::Key,
+    scrollbar::{self, Scrollbar},
     state::{Input, Rect},
     tabs::Tabs,
     theme::{self, Theme},
@@ -39,6 +40,12 @@ pub struct Dialog {
     items: Vec<Button>,
     focus: Option<usize>,
     turned: Tween,
+    scroll: u32,
+    tall: u32,
+    pointer: Input,
+    glide: Tween,
+    bar: Scrollbar,
+    reserved: u32,
 }
 
 impl Dialog {
@@ -79,6 +86,12 @@ impl Dialog {
             items: Vec::new(),
             focus: None,
             turned: Tween::new(1.0),
+            scroll: 0,
+            tall: 0,
+            pointer: Input::Gone,
+            glide: Tween::new(0.0),
+            bar: Scrollbar::default(),
+            reserved: 0,
         }
     }
 
@@ -116,6 +129,9 @@ impl Dialog {
         self.turned = Tween::new(0.0);
         self.turned.go(1.0, motion::SLOW, Instant::now());
         self.items.clear();
+        self.scroll = 0;
+        self.glide = Tween::new(0.0);
+        self.bar = Scrollbar::default();
     }
 
     pub fn fill(&mut self, notes: Vec<Button>, mut items: Vec<Button>) {
@@ -154,13 +170,101 @@ impl Dialog {
         }
         self.notes = notes;
         self.items = items;
+        let lowest = self
+            .notes
+            .iter()
+            .chain(&self.items)
+            .map(|button| button.area().y + button.area().height)
+            .max();
+        let filled = lowest.map_or(0, |lowest| lowest + PADDING);
+        self.tall = filled.max(self.reserved);
+        self.scroll_to(self.scroll.min(self.most_scroll()));
         self.set_focus(self.focus);
+    }
+
+    pub fn reserve(&mut self, height: u32) {
+        self.reserved = height;
+    }
+
+    pub fn can_scroll(&self, amount: f64) -> bool {
+        let up = amount < 0.0 && self.scroll > 0;
+        up || (amount > 0.0 && self.scroll < self.most_scroll())
+    }
+
+    pub fn nudge(&mut self, amount: f64) {
+        self.scroll(amount);
+        self.glide = Tween::new(self.scroll as f32);
+    }
+
+    fn most_scroll(&self) -> u32 {
+        self.tall.saturating_sub(self.size.1)
+    }
+
+    pub fn scrolled(&self) -> f64 {
+        f64::from(self.scroll)
+    }
+
+    pub fn scroll(&mut self, amount: f64) -> f64 {
+        let before = self.scroll;
+        let wanted = (f64::from(before) + amount).round();
+        self.scroll_to(wanted.clamp(0.0, f64::from(self.most_scroll())) as u32);
+        let pointer = self.within_page(self.pointer);
+        for item in &mut self.items {
+            item.handle(pointer);
+        }
+        f64::from(self.scroll) - f64::from(before)
+    }
+
+    fn scroll_to(&mut self, scroll: u32) {
+        let now = Instant::now();
+        self.scroll = scroll;
+        self.glide.go(scroll as f32, motion::QUICK, now);
+        let view = self.size.1 as usize;
+        let mut bar = Scrollbar::new(scroll as usize, view, self.tall as usize);
+        bar.follow(self.bar, now);
+        self.bar = bar;
+    }
+
+    fn track(&self) -> Rect {
+        Rect {
+            x: self
+                .size
+                .0
+                .saturating_sub(scrollbar::WIDTH + theme::SPACE_XS),
+            y: HEADER + theme::DIVIDER,
+            width: scrollbar::WIDTH,
+            height: self.size.1.saturating_sub(HEADER + theme::DIVIDER),
+        }
+    }
+
+    fn within_page(&self, input: Input) -> Input {
+        match input {
+            Input::At(x, y) if y > f64::from(HEADER) => Input::At(x, y + self.scrolled()),
+            Input::At(..) => Input::Gone,
+            other => other,
+        }
+    }
+
+    fn reveal_focus(&mut self) {
+        let item = self.focus.and_then(|at| at.checked_sub(self.tab_count));
+        let Some(area) = item.and_then(|item| self.items.get(item)).map(Button::area) else {
+            return;
+        };
+        let lowest_start = area.y.saturating_sub(HEADER + PADDING);
+        let highest_start = (area.y + area.height + PADDING).saturating_sub(self.size.1);
+        let shown = self
+            .scroll
+            .min(lowest_start)
+            .max(highest_start)
+            .min(self.most_scroll());
+        self.scroll_to(shown);
     }
 
     /// Keeps keyboard focus on an item that has changed places.
     pub fn follow(&mut self, item: usize) {
         if self.focus.is_some() {
             self.set_focus(Some(self.tab_count + item));
+            self.reveal_focus();
         }
     }
 
@@ -176,10 +280,25 @@ impl Dialog {
 
     pub fn handle(&mut self, input: Input) -> Picked {
         let mut redraw = false;
+        if matches!(input, Input::At(..) | Input::Gone) {
+            self.pointer = input;
+        }
         if matches!(input, Input::Press) {
             redraw = self.focus.is_some();
             self.set_focus(None);
         }
+        let track = self.track();
+        let reply = self.bar.handle(input, track);
+        if let Some(progress) = reply.to {
+            self.scroll_to((progress * self.most_scroll() as f32).round() as u32);
+            self.glide = Tween::new(self.scroll as f32);
+        }
+        redraw |= reply.redraw;
+        let input = match input {
+            Input::At(..) if reply.taken => Input::Gone,
+            _ if reply.taken => return Picked::Redraw,
+            other => other,
+        };
         let close = self.close.handle(input);
         if close.clicked {
             return Picked::Close;
@@ -189,6 +308,7 @@ impl Dialog {
             return Picked::Tab(tab);
         }
         redraw |= close.redraw | tabs_changed;
+        let input = self.within_page(input);
         for (index, item) in self.items.iter_mut().enumerate() {
             let response = item.handle(input);
             if response.clicked {
@@ -209,11 +329,13 @@ impl Dialog {
             Key::Close => Picked::Close,
             Key::Next | Key::Right => {
                 self.set_focus(Some(self.focus.map_or(0, |at| (at + 1) % stops)));
+                self.reveal_focus();
                 Picked::Redraw
             }
             Key::Previous | Key::Left => {
                 let back = self.focus.map_or(stops - 1, |at| (at + stops - 1) % stops);
                 self.set_focus(Some(back));
+                self.reveal_focus();
                 Picked::Redraw
             }
             Key::PageDown => Picked::Tab((self.tab + 1) % self.tab_count),
@@ -237,6 +359,8 @@ impl Dialog {
     pub fn animating(&self, now: Instant) -> bool {
         self.tabs.animating(now)
             || self.turned.animating(now)
+            || self.glide.animating(now)
+            || self.bar.animating(now)
             || self.close.animating(now)
             || self
                 .items
@@ -263,12 +387,18 @@ impl Dialog {
             height: canvas.height() / scale,
         };
         fill_rounded(canvas, whole, 0, theme.surface, scale);
-        let Some(mut page) = Pixmap::new(canvas.width(), canvas.height()) else {
+        let offset = self.glide.value(now).max(0.0).round() as u32;
+        let hidden = offset * scale;
+        let Some(mut page) = Pixmap::new(canvas.width(), canvas.height() + hidden) else {
             return;
         };
         let mut layer = page.as_mut();
         // Text needs opaque pixels under it, or every glyph gets a black box.
-        fill_rounded(&mut layer, whole, 0, theme.surface, scale);
+        let full = Rect {
+            height: whole.height + offset,
+            ..whole
+        };
+        fill_rounded(&mut layer, full, 0, theme.surface, scale);
         under(&mut layer, assets);
         for button in self.notes.iter().chain(&self.items) {
             button.paint(&mut layer, theme, assets, scale, now);
@@ -280,12 +410,19 @@ impl Dialog {
             ..PixmapPaint::default()
         };
         let down = (TURN * (1.0 - turned) * scale as f32).round() as i32;
-        canvas.draw_pixmap(0, down, page.as_ref(), &paint, Transform::identity(), None);
+        let top = down - hidden as i32;
+        canvas.draw_pixmap(0, top, page.as_ref(), &paint, Transform::identity(), None);
+        let header = Rect {
+            height: HEADER,
+            ..whole
+        };
+        fill_rounded(canvas, header, 0, theme.surface, scale);
         divider(canvas, 0, HEADER, whole.width, false, theme.divider, scale);
         let side = PADDING + SIDEBAR + PADDING;
         let below = whole.height.saturating_sub(HEADER);
         divider(canvas, side, HEADER, below, true, theme.divider, scale);
         self.tabs.paint(canvas, theme, assets, scale, now);
+        self.bar.paint(canvas, theme, self.track(), scale, now);
         for button in [&self.title, &self.close] {
             button.paint(canvas, theme, assets, scale, now);
         }

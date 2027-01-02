@@ -266,12 +266,6 @@ impl Catalog {
 }
 
 impl App {
-    pub fn pin_id(&self) -> &str {
-        field(&self.entry, "StartupWMClass")
-            .filter(|class| !class.is_empty() && !class.contains('/'))
-            .unwrap_or(&self.id)
-    }
-
     pub fn icon(&self) -> Option<PathBuf> {
         resolve(&data_dirs(), theme().as_deref(), &self.icon)
     }
@@ -279,6 +273,18 @@ impl App {
     pub fn launch(&self) {
         describe(&self.entry, &self.name, None).launch();
     }
+}
+
+pub fn desktop_id(apps: &[App], name: &str) -> String {
+    let same = |other: &str| other.eq_ignore_ascii_case(name);
+    let class = |app: &App| field(&app.entry, "StartupWMClass").is_some_and(same);
+    let short = |app: &App| app.id.rsplit('.').next().is_some_and(same);
+    apps.iter()
+        .find(|app| app.id == name)
+        .or_else(|| apps.iter().find(|app| same(&app.id)))
+        .or_else(|| apps.iter().find(|app| class(app)))
+        .or_else(|| apps.iter().find(|app| short(app)))
+        .map_or_else(|| name.to_string(), |app| app.id.clone())
 }
 
 fn resolve(dirs: &[PathBuf], theme: Option<&str>, name: &str) -> Option<PathBuf> {
@@ -401,6 +407,29 @@ mod tests {
         }
         assert_eq!(find(&dirs, None, "nothing"), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn window_names_resolve_to_desktop_ids() {
+        let app = |id: &str, entry: &str| App {
+            name: id.into(),
+            description: String::new(),
+            id: id.into(),
+            terms: String::new(),
+            categories: String::new(),
+            icon: String::new(),
+            entry: entry.into(),
+        };
+        let apps = [
+            app(
+                "brave-browser",
+                "[Desktop Entry]\nStartupWMClass=Brave-browser\n",
+            ),
+            app("org.example.Editor", "[Desktop Entry]\n"),
+        ];
+        assert_eq!(desktop_id(&apps, "Brave-browser"), "brave-browser");
+        assert_eq!(desktop_id(&apps, "editor"), "org.example.Editor");
+        assert_eq!(desktop_id(&apps, "unknown"), "unknown");
     }
 
     #[test]

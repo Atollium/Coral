@@ -78,6 +78,14 @@ impl List {
         }
     }
 
+    fn track(&self) -> Rect {
+        Rect {
+            x: self.area.x + self.area.width + 1,
+            width: scrollbar::WIDTH,
+            ..self.area
+        }
+    }
+
     pub fn height(&self) -> u32 {
         self.area.height
     }
@@ -142,6 +150,7 @@ impl List {
     pub fn drag(&mut self, input: Input) -> Reorder {
         match input {
             Input::At(x, y) => self.follow(x, y),
+            Input::Press if self.bar.over() => Reorder::Idle,
             Input::Press => {
                 self.hold();
                 Reorder::Idle
@@ -360,11 +369,22 @@ impl List {
     }
 
     pub fn handle(&mut self, input: Input) -> (bool, Option<usize>) {
-        let mut taken = false;
+        let track = self.track();
+        let reply = self.bar.handle(input, track);
+        if let Some(progress) = reply.to {
+            let last = self.len.saturating_sub(self.visible);
+            self.offset = (progress * last as f32).round() as usize;
+        }
+        let input = match input {
+            Input::At(..) if reply.taken => Input::Gone,
+            _ if reply.taken => return (true, None),
+            other => other,
+        };
+        let mut taken = reply.redraw;
         match input {
             Input::At(x, y) => {
                 if self.pointer.is_some_and(|at| at != (x, y)) {
-                    taken = std::mem::take(&mut self.keyed);
+                    taken |= std::mem::take(&mut self.keyed);
                 }
                 self.pointer = Some((x, y));
             }
@@ -401,12 +421,7 @@ impl List {
         scale: u32,
         now: Instant,
     ) {
-        let track = Rect {
-            x: self.area.x + self.area.width + 1,
-            width: scrollbar::WIDTH,
-            ..self.area
-        };
-        self.bar.paint(canvas, theme, track, scale, now);
+        self.bar.paint(canvas, theme, self.track(), scale, now);
         let (width, height) = (self.area.width * scale, self.area.height * scale);
         let all = (self.rows.len() as u32 * STEP * scale).max(1);
         let (Some(mut rows), Some(mut view)) =

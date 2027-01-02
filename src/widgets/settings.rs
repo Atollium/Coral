@@ -43,14 +43,16 @@ use crate::{
 const SIZE: (u32, u32) = (560, 500);
 const TABS: [(Icon, &str); 3] = [
     (Icon::Brightness, "Appearance"),
-    (Icon::Blocks, "Widgets"),
+    (Icon::Panel, "Bar"),
     (Icon::Gear, "About"),
 ];
 const APPEARANCE: usize = 0;
-const WIDGETS: usize = 1;
+const BAR: usize = 1;
 const ROW: u32 = theme::CONTROL + theme::SPACE_XXS;
 // How far the pointer goes before a press on a row becomes a drag.
 const SLACK: f64 = 4.0;
+const EDGE: f64 = theme::CONTROL_L as f64;
+const EDGE_SPEED: f64 = 6.0;
 const CONTROLS: u32 = 2 * (theme::CONTROL + theme::SPACE_XS);
 const KEYS: u8 = 3;
 const INSET: u32 = theme::SPACE_S;
@@ -355,6 +357,7 @@ struct Control {
     icon: Icon,
     choice: Choice,
     slot: u8,
+    disabled: bool,
 }
 
 fn controls(widget: Widget, row: Rect, shown: bool) -> impl Iterator<Item = Control> {
@@ -367,14 +370,16 @@ fn controls(widget: Widget, row: Rect, shown: bool) -> impl Iterator<Item = Cont
         icon: Icon::Gear,
         choice: Choice::Configure(widget),
         slot: 1,
+        disabled: false,
     });
-    let eye = widget.hideable().then(|| Control {
+    let eye = Control {
         area: at(1),
         icon: if shown { Icon::Eye } else { Icon::EyeOff },
         choice: Choice::Toggle(widget),
         slot: 2,
-    });
-    gear.into_iter().chain(eye)
+        disabled: !widget.hideable(),
+    };
+    gear.into_iter().chain([eye])
 }
 
 #[derive(Clone, Copy)]
@@ -552,20 +557,6 @@ impl Page {
         self.open();
         self.switch("Reduced motion", Choice::ReducedMotion, config);
         self.close();
-        self.open();
-        self.caption("Bar position");
-        self.tiles(
-            [
-                (Choice::Bar(Position::Bottom), |area| {
-                    Art::Screen(area, Position::Bottom)
-                }),
-                (Choice::Bar(Position::Top), |area| {
-                    Art::Screen(area, Position::Top)
-                }),
-            ],
-            config,
-        );
-        self.close();
     }
 
     fn segments(&mut self, options: [(&str, Choice); 2], config: &Config) {
@@ -635,7 +626,8 @@ impl Page {
                     let content = Element::SmallIcon(control.icon);
                     let button = self.add(control.area, content, control.choice);
                     button.key = Some(widget as u8 * KEYS + control.slot);
-                    button.inked = shown;
+                    button.state.disabled = control.disabled;
+                    button.inked = shown && !control.disabled;
                 }
             }
             self.bottom += ROW;
@@ -643,7 +635,21 @@ impl Page {
         self.close();
     }
 
-    fn widgets(&mut self, widgets: Widgets) {
+    fn bar(&mut self, config: &Config, widgets: Widgets) {
+        self.open();
+        self.caption("Bar position");
+        self.tiles(
+            [
+                (Choice::Bar(Position::Bottom), |area| {
+                    Art::Screen(area, Position::Bottom)
+                }),
+                (Choice::Bar(Position::Top), |area| {
+                    Art::Screen(area, Position::Top)
+                }),
+            ],
+            config,
+        );
+        self.close();
         let heading = theme::CONTROL_S;
         self.slots.left = self.bottom + heading;
         self.side("Left", widgets.left(), widgets);
@@ -743,6 +749,27 @@ impl Settings {
         self.window.wl_surface() == surface
     }
 
+    fn edge_speed(&self) -> f64 {
+        if !self.drag.is_some_and(|drag| drag.moving) {
+            return 0.0;
+        }
+        let on_screen = self.pointer.1 - self.dialog.scrolled();
+        let top = f64::from(self.dialog.content().y);
+        let bottom = f64::from(self.size.1);
+        let speed = if on_screen < top + EDGE {
+            -EDGE_SPEED
+        } else if on_screen > bottom - EDGE {
+            EDGE_SPEED
+        } else {
+            return 0.0;
+        };
+        if self.dialog.can_scroll(speed) {
+            speed
+        } else {
+            0.0
+        }
+    }
+
     fn show_detail(&mut self, detail: Option<Widget>) {
         self.detail = detail;
         self.settling = None;
@@ -765,9 +792,9 @@ impl Settings {
             .map(|drag| drag.widget);
         match self.dialog.tab() {
             APPEARANCE => page.appearance(config),
-            WIDGETS => match self.detail {
+            BAR => match self.detail {
                 Some(widget) => page.detail(widget, config),
-                None => page.widgets(self.preview.unwrap_or(config.widgets)),
+                None => page.bar(config, self.preview.unwrap_or(config.widgets)),
             },
             _ => page.about(self.confirming),
         }
@@ -798,6 +825,7 @@ impl Settings {
         self.art = page.art;
         self.slots = page.slots;
         self.rows = page.rows;
+        self.dialog.reserve(page.bottom);
         self.dialog.fill(page.notes, page.items);
     }
 }
@@ -960,6 +988,28 @@ impl Coral {
         true
     }
 
+    pub fn settings_scroll(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        amount: f64,
+    ) -> bool {
+        let Some(settings) = self.settings.as_mut().filter(|s| s.owns(surface)) else {
+            return false;
+        };
+        let (x, y) = settings.pointer;
+        let on_screen = y - settings.dialog.scrolled();
+        settings.dialog.scroll(amount);
+        self.follow_scroll(qh, x, on_screen);
+        true
+    }
+
+    fn follow_scroll(&mut self, qh: &QueueHandle<Self>, x: f64, on_screen: f64) {
+        if !self.drag_row(qh, Input::At(x, on_screen)) {
+            self.draw_settings(qh);
+        }
+    }
+
     /// Follows a row being dragged. True when the input needs nothing more.
     fn drag_row(&mut self, qh: &QueueHandle<Self>, input: Input) -> bool {
         let Some(settings) = &mut self.settings else {
@@ -967,11 +1017,16 @@ impl Coral {
         };
         match input {
             Input::At(x, y) => {
+                let y = y + settings.dialog.scrolled();
                 settings.pointer = (x, y);
                 let Some(mut drag) = settings.drag else {
                     return false;
                 };
-                drag.y = y - drag.grab;
+                let scrolled = settings.dialog.scrolled();
+                let page_top = scrolled + f64::from(settings.dialog.content().y);
+                let highest = page_top.max(f64::from(settings.slots.left));
+                let lowest = scrolled + f64::from(settings.size.1 - theme::CONTROL);
+                drag.y = (y - drag.grab).min(lowest).max(highest);
                 let far = (x - drag.start.0).abs().max((y - drag.start.1).abs()) > SLACK;
                 let began = !drag.moving && far;
                 drag.moving |= far;
@@ -997,6 +1052,10 @@ impl Coral {
             }
             Input::Press => {
                 let (x, y) = settings.pointer;
+                let top = f64::from(settings.dialog.content().y);
+                if y - settings.dialog.scrolled() < top {
+                    return false;
+                }
                 let row = settings.rows.iter().find(|(_, row)| {
                     row.contains(x, y) && x < f64::from(row.x + row.width - CONTROLS)
                 });
@@ -1030,12 +1089,12 @@ impl Coral {
                 }
             }
             Input::Gone => {
-                settings.settling = None;
                 if settings.drag.take().is_none() {
                     return false;
                 }
                 settings.preview = None;
                 settings.refresh(&self.config);
+                self.draw_settings(qh);
                 return false;
             }
         }
@@ -1072,7 +1131,15 @@ impl Coral {
             return false;
         };
         settings.frame_pending = false;
-        self.draw_settings(qh);
+        let speed = settings.edge_speed();
+        if speed == 0.0 {
+            self.draw_settings(qh);
+            return true;
+        }
+        let (x, y) = settings.pointer;
+        let on_screen = y - settings.dialog.scrolled();
+        settings.dialog.nudge(speed);
+        self.follow_scroll(qh, x, on_screen);
         true
     }
 
@@ -1123,7 +1190,8 @@ impl Coral {
                         let content = Element::SmallIcon(control.icon);
                         let mut button = Button::sized(control.area, content);
                         button.state.on_surface = true;
-                        button.inked = visible;
+                        button.state.disabled = control.disabled;
+                        button.inked = visible && !control.disabled;
                         button.presence = 1.0 - level;
                         button
                     })
@@ -1162,6 +1230,7 @@ impl Coral {
         let surface = settings.window.wl_surface();
         if !settings.frame_pending
             && (settings.dialog.animating(now)
+                || settings.edge_speed() != 0.0
                 || settings.accent.2.animating(now)
                 || settings.lift.animating(now)
                 || settings.settling.is_some()

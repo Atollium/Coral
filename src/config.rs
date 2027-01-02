@@ -53,7 +53,7 @@ pub enum Widget {
 
 impl Widget {
     pub fn hideable(self) -> bool {
-        self != Self::Launcher
+        !matches!(self, Self::Launcher | Self::Clock)
     }
 }
 
